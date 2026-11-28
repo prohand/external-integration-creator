@@ -14,7 +14,10 @@ const state = {
   search: '',
   category: '',
   limits: { free: 60, progress: 60, exists: 60 },
+  selection: new Map(), // ideas chosen for a batch: key -> name
 };
+
+const BATCH_MAX = 10;
 
 // --- helpers -----------------------------------------------------------------
 
@@ -68,12 +71,32 @@ function renderCard(item, column) {
 
   return h(
     'article',
-    { class: `card card-${column}` },
+    { class: `card card-${column}${state.selection.has(item.key) ? ' card-picked' : ''}` },
     h(
       'div',
       { class: 'card-head' },
       h('h3', {}, item.name),
       item.prio ? h('span', { class: 'badge', title: 'Priorité dans le tracker' }, item.prio) : null,
+      column === 'free'
+        ? h('label', { class: 'card-pick', title: 'Ajouter au lot' },
+            h('input', {
+              type: 'checkbox',
+              checked: state.selection.has(item.key),
+              'aria-label': `Ajouter ${item.name} au lot`,
+              onchange: (e) => {
+                if (e.target.checked && state.selection.size >= BATCH_MAX) {
+                  e.target.checked = false;
+                  alert(`${BATCH_MAX} idées au plus par lot.`);
+                  return;
+                }
+                if (e.target.checked) state.selection.set(item.key, item.name);
+                else state.selection.delete(item.key);
+                e.target.closest('.card').classList.toggle('card-picked', e.target.checked);
+                renderBatchBar();
+              },
+            }),
+            h('span', { class: 'small' }, 'Lot'))
+        : null,
     ),
     h(
       'div',
@@ -242,9 +265,75 @@ function renderDashboard() {
     data.warning ? h('div', { class: 'alert alert-warn' }, data.warning) : null,
     totals,
     h('div', { id: 'columns', class: 'columns' }),
+    h('div', { id: 'batch-bar' }),
   );
   renderColumns();
+  renderBatchBar();
 }
+
+/** Bar shown while ideas are chosen: launch them together. */
+function renderBatchBar() {
+  const host = document.getElementById('batch-bar');
+  if (!host) return;
+  const n = state.selection.size;
+  if (!n) {
+    host.replaceChildren();
+    return;
+  }
+  const s = state.status;
+  const simulated = s.dryRun || !s.realLaunch;
+  const announce = h('input', { type: 'checkbox', checked: !simulated, disabled: simulated });
+  const claude = h('input', { type: 'checkbox', checked: s.claudeTokenSet, disabled: !s.claudeTokenSet });
+  const launch = h('button', {
+    class: 'button button-primary',
+    type: 'button',
+    disabled: n < 2,
+    onclick: async (e) => {
+      const names = [...state.selection.values()];
+      const message = simulated
+        ? `Simuler le lancement de ${n} intégrations ?\n\n- ${names.join('\n- ')}\n\nRien ne sera créé.`
+        : `Lancer ${n} intégrations ?\n\n- ${names.join('\n- ')}\n\n${n} dépôts publics seront créés sur ${s.owner ?? '?'}, l’un après l’autre.` +
+          `${announce.checked ? '\nÀ la fin, un seul message « Je prends : » est posté sur le forum pour les intégrations lancées.' : ''}` +
+          `${claude.checked ? `\n\nClaude travaillera sur les ${n} dépôts en même temps : cela consomme vite les limites de l’abonnement.` : ''}`;
+      if (!confirm(message)) return;
+      e.currentTarget.disabled = true;
+      try {
+        const batch = await api('batches', {
+          method: 'POST',
+          body: { ideaKeys: [...state.selection.keys()], simulate: simulated, announce: announce.checked, claude: claude.checked },
+        });
+        state.selection.clear();
+        state.dashboard = null;
+        location.hash = `#/lot/${batch.id}`;
+      } catch (err) {
+        alert(err.message);
+        e.target.disabled = false;
+      }
+    },
+  }, n < 2 ? 'Choisissez au moins 2 idées' : `Lancer le lot (${n})`);
+  host.replaceChildren(
+    h('div', { class: 'batch-bar' },
+      h('div', { class: 'batch-bar-main' },
+        h('strong', {}, `${n} idée${n > 1 ? 's' : ''} dans le lot`),
+        h('span', { class: 'muted small' }, [...state.selection.values()].join(', ')),
+      ),
+      h('label', { class: 'check-line small' }, announce, ' Un message « Je prends : » sur le forum à la fin'),
+      h('label', { class: 'check-line small' }, claude, ' Confier à Claude'),
+      h('button', {
+        class: 'button small',
+        type: 'button',
+        onclick: () => {
+          state.selection.clear();
+          renderColumns();
+          renderBatchBar();
+        },
+      }, 'Vider'),
+      launch,
+    ),
+  );
+}
+
+
 
 function resetLimits() {
   state.limits = { free: 60, progress: 60, exists: 60 };
@@ -1344,6 +1433,54 @@ async function showFollow(id, tab) {
 
 // --- my integrations ---------------------------------------------------------------------
 
+/** A batch: its launches one after the other, then the forum message. */
+async function showBatch(id) {
+  closeStream();
+  const head = pageHead({ back: { href: '#/mes-integrations', label: 'Mes intégrations' }, title: 'Lot de lancements' });
+  setView(head, loading());
+  const labels = { waiting: 'En attente', gone: 'Oubliée', ...OVERALL_LABELS };
+  const render = (batch) => {
+    const finished = batch.launches.filter((l) => !['waiting', 'running'].includes(l.status)).length;
+    const forum = batch.forum;
+    setView(
+      pageHead({
+        back: { href: '#/mes-integrations', label: 'Mes intégrations' },
+        title: `Lot de ${batch.launches.length} lancements${batch.simulate ? ' (simulation)' : ''}`,
+        intro: `Lancé le ${formatDate(batch.createdAt)} par ${batch.launchedBy.username}. Les lancements se font l’un après l’autre.`,
+      }),
+      h('div', { class: 'step-progress' },
+        h('progress', { max: batch.launches.length, value: finished, 'aria-label': 'Avancement du lot' }),
+        h('span', { class: 'muted small' }, `${finished} / ${batch.launches.length} terminés`)),
+      h('ul', { class: 'mine' }, batch.launches.map((l) =>
+        h('li', { class: 'mine-item' },
+          h('span', { class: 'mine-avatar', 'aria-hidden': 'true' }, (l.displayName || '?').trim().charAt(0).toUpperCase()),
+          h('div', { class: 'mine-main' },
+            l.status === 'gone' ? h('span', { class: 'mine-name' }, l.displayName) : h('a', { href: `#/suivi/${l.id}`, class: 'mine-name' }, l.displayName),
+            h('span', { class: 'muted small' }, l.message ?? l.repo ?? '')),
+          statusBadge(l.status, labels)))),
+      batch.status !== 'done'
+        ? h('div', { class: 'alert alert-info' }, batch.announce && !batch.simulate
+            ? 'Le message « Je prends : » sera posté sur le forum quand tous les lancements seront finis.'
+            : 'Lancements en cours…')
+        : forum?.status === 'posted'
+          ? h('div', { class: 'alert alert-ok' }, `Message « Je prends : » posté sur le forum pour ${forum.count} intégration${forum.count > 1 ? 's' : ''} : `, extLink(forum.url, `message n° ${forum.postNumber}`))
+          : forum
+            ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, forum.message, ' ', h('a', { href: '#/mes-integrations' }, 'Mes intégrations'))
+            : h('div', { class: 'alert alert-ok' }, batch.simulate ? 'Simulation terminée : rien n’a été créé ni posté.' : 'Lot terminé.'),
+    );
+    return batch.status === 'done';
+  };
+  const tick = async () => {
+    if (!location.hash.startsWith(`#/lot/${id}`)) return;
+    try {
+      if (!render(await api(`batches/${encodeURIComponent(id)}`))) setTimeout(tick, 2000);
+    } catch (err) {
+      setView(head, errorBox(err.message));
+    }
+  };
+  tick();
+}
+
 async function showMine() {
   closeStream();
   const head = pageHead({
@@ -1398,8 +1535,20 @@ async function showMine() {
         : null,
     ),
   );
+  const batches = await api('batches').catch(() => []);
+  const batchList = batches.length
+    ? h('section', { class: 'panel' },
+        h('h2', {}, 'Lots récents'),
+        h('ul', { class: 'list' }, batches.map((b) =>
+          h('li', {},
+            h('span', { class: 'list-main' },
+              h('a', { href: `#/lot/${b.id}` }, `Lot de ${b.launches.length} : ${b.launches.map((l) => l.displayName).join(', ')}`),
+              h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ' · simulation' : ''}`)),
+            statusBadge(b.status === 'done' ? 'done' : 'running', OVERALL_LABELS)))))
+    : null;
   setView(
     head,
+    batchList,
     h('div', { id: 'forum-batch' }),
     rows.length
       ? h('ul', { class: 'mine' }, rows)
@@ -1727,6 +1876,7 @@ function route() {
     lancer: 'dashboard',
     'mes-integrations': 'mine',
     suivi: 'mine',
+    lot: 'mine',
     reglages: 'settings',
     compte: 'account',
     utilisateurs: 'users',
@@ -1744,6 +1894,7 @@ function route() {
   if (page === 'lancer') return showLaunch(decodeURIComponent(rest.join('/')));
   if (page === 'suivi') return showFollow(decodeURIComponent(rest[0] ?? ''), rest[1]);
   if (page === 'mes-integrations') return showMine();
+  if (page === 'lot') return showBatch(decodeURIComponent(rest[0] ?? ''));
   if (page === 'reglages') return showSettings();
   if (page === 'compte') return showAccount();
   if (page === 'utilisateurs') return showUsers();

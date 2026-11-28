@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Cache } from './cache.js';
 import { STORE_CATEGORIES } from './categories.js';
@@ -447,23 +448,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!chosen.length) throw new ApiError(400, 'Aucune intégration à annoncer.');
     const raw = String(body?.raw ?? '').trim();
     if (raw.length < 10 || raw.length > 20_000) throw new ApiError(400, 'Message vide ou trop long.');
-    const forum = forumOf(who);
-    if (!forum) throw new ApiError(400, 'Connectez d’abord votre compte du forum (page Mon compte).');
-    if (config.dryRun) return { simulated: true, count: chosen.length };
-
-    const post = await createPost(
-      config,
-      { key: forum.key, clientId: forum.clientId },
-      { topicId: forumTopicId(), raw },
-    );
-    const announced = { postNumber: post.postNumber, url: post.url, at: new Date().toISOString() };
-    await db.update((s) => {
-      for (const integ of s.integrations) {
-        if (chosen.some((c) => c.id === integ.id)) batch.mark(integ, announced);
-      }
-    });
-    shortCache.clear();
-    return { ...announced, count: chosen.length };
+    return postAnnouncement(who, kind, chosen, raw);
   });
 
   async function findIdea(key) {
@@ -518,6 +503,13 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.post('/api/launches', ({ body, auth: who }) => startLaunch(validateLaunch(body ?? {}), who));
 
   async function startLaunch(request, who) {
+    const integ = await runner.create(await prepareLaunch(request, who));
+    runner.start(integ.id);
+    return runner.view(runner.find(integ.id));
+  }
+
+  /** Every check of a launch, without writing anything: the fields of the new launch. */
+  async function prepareLaunch(request, who) {
     const simulate = config.dryRun || request.simulate;
     if (!simulate && !REAL_LAUNCH_READY) {
       throw new ApiError(501, 'Le lancement réel arrive à la phase 3 : cochez « Simulation » pour l’instant.');
@@ -535,7 +527,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const repoSettings = loadRepoSettings();
     const referenceRepo = request.referenceRepo ?? (state.settings.referenceRepo || '');
     if (referenceRepo && !simulate) await checkReference(referenceRepo);
-    const integ = await runner.create({
+    return {
       ...request,
       referenceRepo,
       simulate,
@@ -544,10 +536,141 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       launchedBy: { id: who.user.id, username: who.user.username },
       claudeTokenSource: request.actions.claude ? claudeSource(who.user.id) : null,
       maxTurns: state.settings.claudeMaxTurns ?? repoSettings.claude?.max_turns ?? 40,
-    });
-    runner.start(integ.id);
-    return runner.view(runner.find(integ.id));
+    };
   }
+
+  // --- batches: several ideas launched one after the other, then ONE forum message ---
+  const BATCH_MAX = 10;
+  const findBatch = (id) => {
+    const batch = (db.read().batches ?? []).find((b) => b.id === id);
+    if (!batch) throw new ApiError(404, 'Lot introuvable.');
+    return batch;
+  };
+  const patchBatch = (id, changes) =>
+    db.update((s) => {
+      const batch = (s.batches ?? []).find((b) => b.id === id);
+      if (batch) Object.assign(batch, changes);
+    });
+  const neverStarted = (integ) => Object.values(integ.steps ?? {}).every((step) => step.status === 'todo');
+
+  function batchView(batch) {
+    const integrations = db.read().integrations;
+    return {
+      ...batch,
+      launches: batch.ids.map((id) => {
+        const integ = integrations.find((i) => i.id === id);
+        if (!integ) return { id, displayName: '(oubliée)', status: 'gone' };
+        const { status, stepList } = runner.summary(integ);
+        const failed = stepList.find((st) => st.status === 'error');
+        return {
+          id,
+          displayName: integ.displayName,
+          repo: `${integ.owner}/${integ.repoName}`,
+          status: neverStarted(integ) && !runner.active.has(id) ? 'waiting' : status,
+          message: failed ? `${failed.title} : ${failed.message}` : null,
+        };
+      }),
+    };
+  }
+
+  /** Posts a batched announcement with the person's forum account. */
+  async function postAnnouncement(who, kind, chosen, raw) {
+    const batch = BATCHES[kind];
+    const forum = forumOf(who);
+    if (!forum) throw new ApiError(400, 'Connectez d’abord votre compte du forum (page Mon compte).');
+    if (config.dryRun) return { simulated: true, count: chosen.length };
+    const post = await createPost(config, { key: forum.key, clientId: forum.clientId }, { topicId: forumTopicId(), raw });
+    const announced = { postNumber: post.postNumber, url: post.url, at: new Date().toISOString() };
+    await db.update((s) => {
+      for (const integ of s.integrations) {
+        if (chosen.some((c) => c.id === integ.id)) batch.mark(integ, announced);
+      }
+    });
+    shortCache.clear();
+    return { ...announced, count: chosen.length };
+  }
+
+  /** The launches of a batch, one after the other, then the forum message. */
+  async function runBatch(id) {
+    for (const integId of findBatch(id).ids) {
+      let integ;
+      try {
+        integ = runner.find(integId);
+      } catch {
+        continue; // forgotten meanwhile
+      }
+      if (!neverStarted(integ) || runner.active.has(integId)) continue;
+      await runner.start(integId);
+    }
+    const batch = findBatch(id);
+    let forum = null;
+    if (batch.announce && !batch.simulate) {
+      const who = { virtual: batch.virtual, user: { id: batch.launchedBy.id, username: batch.launchedBy.username } };
+      const chosen = BATCHES.reserve.pending(db.read()).filter((i) => batch.ids.includes(i.id));
+      if (!chosen.length) {
+        forum = { status: 'nothing', message: 'Rien à annoncer (lancements en erreur, ou annonce décochée).' };
+      } else if (!forumOf(who)) {
+        forum = { status: 'pending', message: 'Compte du forum non connecté : le message « Je prends » est à poster depuis « Mes intégrations ».' };
+      } else {
+        try {
+          const post = await postAnnouncement(who, 'reserve', chosen, reserveBatchMessage(chosen));
+          forum = { status: 'posted', count: chosen.length, ...post };
+        } catch (err) {
+          forum = { status: 'error', message: `Message du forum non posté : ${err.message} (à poster depuis « Mes intégrations »).` };
+        }
+      }
+    }
+    await patchBatch(id, { status: 'done', finishedAt: new Date().toISOString(), forum });
+    log.info(`Lot ${id} terminé${forum ? ` (forum : ${forum.status})` : ''}`);
+  }
+
+  /** After a restart: the batches still running go on with the launches never started. */
+  async function resumeBatches() {
+    for (const batch of db.read().batches ?? []) {
+      if (batch.status === 'running') runBatch(batch.id).catch((err) => log.error(`Lot ${batch.id} interrompu`, { error: err.message }));
+    }
+  }
+
+  router.post('/api/batches', async ({ body, auth: who }) => {
+    const keys = [...new Set((Array.isArray(body?.ideaKeys) ? body.ideaKeys : []).map(String))];
+    if (keys.length < 2 || keys.length > BATCH_MAX) throw new ApiError(400, `Choisissez de 2 à ${BATCH_MAX} idées.`);
+    const simulate = config.dryRun || body?.simulate === true;
+    const actions = { claude: body?.claude !== false, forum: body?.announce !== false };
+
+    // Everything is checked first: nothing is created if one idea is not ready.
+    const prepared = [];
+    for (const key of keys) {
+      const idea = await findIdea(key);
+      if (!idea) throw new ApiError(404, `Idée introuvable dans le tracker : ${key}.`);
+      if (idea.bucket !== 'free') throw new ApiError(409, `« ${idea.name} » n’est plus libre (${idea.status}).`);
+      const request = validateLaunch({ ...autofillFromIdea(idea), simulate, actions });
+      prepared.push(await prepareLaunch(request, who));
+    }
+    const repos = prepared.map((f) => f.repoName.toLowerCase());
+    const twice = repos.find((r, i) => repos.indexOf(r) !== i);
+    if (twice) throw new ApiError(409, `Deux idées donnent le même dépôt (${twice}) : lancez-les séparément.`);
+
+    const batch = {
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      launchedBy: { id: who.user.id, username: who.user.username },
+      virtual: Boolean(who.virtual),
+      simulate,
+      announce: actions.forum,
+      status: 'running',
+      ids: [],
+      forum: null,
+    };
+    for (const fields of prepared) batch.ids.push((await runner.create({ ...fields, batchId: batch.id })).id);
+    await db.update((s) => {
+      s.batches = [...(s.batches ?? []), batch].slice(-50);
+    });
+    runBatch(batch.id).catch((err) => log.error(`Lot ${batch.id} interrompu`, { error: err.message }));
+    return batchView(findBatch(batch.id));
+  });
+
+  router.get('/api/batches', () => (db.read().batches ?? []).slice(-10).reverse().map(batchView));
+  router.get('/api/batches/:id', ({ params }) => batchView(findBatch(params.id)));
 
   router.get('/api/launches/:id', ({ params }) => runner.view(runner.find(params.id)));
 
@@ -808,5 +931,5 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     claudeCheck.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck };
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches };
 }

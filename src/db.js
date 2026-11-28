@@ -12,6 +12,7 @@ const EMPTY = () => ({
   secrets: {},
   reservations: [],
   integrations: [],
+  batches: [], // launches started together (see /api/batches)
 });
 
 export class Db {

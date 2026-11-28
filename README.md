@@ -284,6 +284,18 @@ Pour ménager les limites de l'abonnement, chaque exécution de Claude est limit
 
 ---
 
+## Lancer plusieurs intégrations d'un coup (lots)
+
+Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez de 2 à 10 idées : une barre apparaît en bas de l'écran, avec le bouton **Lancer le lot**.
+
+- Tout est vérifié avant de commencer (idées encore libres, noms de dépôts) : si une idée pose problème, rien n'est créé.
+- Les lancements se font **l'un après l'autre** (pour ménager les limites de GitHub), chacun avec les mêmes étapes qu'un lancement normal.
+- À la fin, **un seul message « Je prends : »** est posté dans le sujet du forum pour toutes les intégrations bien lancées (case cochée par défaut, compte du forum connecté). Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
+- La case **Confier à Claude** peut être décochée : avec Claude, les dépôts sont développés en même temps, ce qui consomme vite les limites de l'abonnement.
+- La page du lot montre l'avancement ; les lots récents sont listés dans **Mes intégrations**. Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
+
+---
+
 ## Suivre le développement en direct
 
 L'onglet **Développement** d'une intégration montre ce qui se passe dans le dépôt :
