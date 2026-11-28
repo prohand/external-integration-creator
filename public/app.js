@@ -1701,10 +1701,15 @@ async function showSettings() {
           { hint: 'Pour ménager les limites de l’abonnement.' },
         ),
       ),
-      // Accounts turned off (NO_PASSWORD): no « Mon compte », the forum account is here.
-      authDisabled()
-        ? h('fieldset', {}, h('legend', {}, 'Forum Gladys'), forumAccount({ onChange: async () => { state.status = await api('status'); } }))
-        : null,
+      h('fieldset', {}, h('legend', {}, 'Forum Gladys'),
+        field('Sujet des intégrations (lien)', text('forumTopic', { placeholder: s.forumTopicUrl, spellcheck: 'false' }), {
+          hint: h('span', {},
+            'Le sujet où sont listées les idées et où chacun écrit « Je prends … ». Il est lu pour savoir si une intégration est déjà prise, et l’appli y poste ses annonces. Vide = valeur par défaut. Actuel : ',
+            h('a', { href: s.forumTopicUrl, target: '_blank', rel: 'noopener noreferrer' }, s.forumTopicUrl), '.'),
+        }),
+        // Accounts turned off (NO_PASSWORD): no « Mon compte », the forum account is here.
+        authDisabled() ? forumAccount({ showTopic: false, onChange: async () => { state.status = await api('status'); } }) : null,
+      ),
       message,
       h('div', { class: 'form-actions form-actions-sticky' }, h('button', { class: 'button button-primary', type: 'submit' }, 'Enregistrer')),
     ),

@@ -26,6 +26,7 @@ import {
   searchTopicMentions,
   startUserApiKey,
 } from './sources/forum.js';
+import { extractClaims, fetchTopicPosts } from './sources/forum-topic.js';
 import { releaseBatchMessage, reserveBatchMessage } from './launch/texts.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
@@ -110,11 +111,29 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       shortCache.get(`mentions:${term.toLowerCase()}`, () =>
         searchTopicMentions(config, forumTopicId(), term),
       ),
+    // "Je prends X" of the community topic (only the new posts are downloaded).
+    claims: () => {
+      const id = forumTopicId();
+      return shortCache.get(`claims:${id}`, async () => {
+        if (!topicPosts.has(id)) topicPosts.set(id, new Map());
+        const posts = await fetchTopicPosts(config, id, topicPosts.get(id));
+        return extractClaims(posts, { forumUrl: config.forumUrl, topicId: id });
+      });
+    },
   };
+  const topicPosts = new Map(); // topic id -> Map(post id -> post)
 
-  /** Community topic where launches are announced in batches. */
+  /** Community topic: the list of ideas, where launches are announced in batches. */
   function forumTopicId() {
-    return loadRepoSettings().forum?.topic_id ?? 10385;
+    return db.state.settings?.forumTopic || loadRepoSettings().forum?.topic_id || 10385;
+  }
+  const forumTopicUrl = () => `${config.forumUrl}/t/${forumTopicId()}`;
+
+  /** Forum account name of a person (their own "Je prends" do not block them). */
+  function forumUserOf(userId) {
+    const own = auth.findUser(userId)?.forum?.username;
+    if (own) return own;
+    return db.state.secrets?.forumUserApiKey ? (db.state.settings?.forumUsername ?? '') : '';
   }
 
   async function board(opts) {
@@ -154,6 +173,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     storeIndex: async () => (await sources.store()).value,
     forumSearch: async (term) => (await sources.forum(term)).value,
     forumMentions: async (term) => (await sources.mentions(term)).value,
+    forumClaims: async () => (await sources.claims()).value,
     github,
   };
 
@@ -175,6 +195,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
         secrets: { ...state.secrets, claudeToken: claudeTokenFor(integ.launchedBy?.id) },
         repoSettings: loadRepoSettings(),
         deps: checkDeps,
+        forumUser: forumUserOf(integ.launchedBy?.id),
         template: config.template,
         log: addLine,
         db,
@@ -232,6 +253,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       claudeTokenSet: Boolean(claudeTokenFor(who.user.id)),
       claudeTokenSource: claudeSource(who.user.id),
       referenceRepo: state.settings.referenceRepo || '',
+      forumTopicUrl: forumTopicUrl(),
       forumReady: Boolean(forumOf(who)),
       cacheMinutes: config.cacheTtlMs / 60_000,
       categories: STORE_CATEGORIES,
@@ -298,6 +320,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const forumPendingOf = (who) =>
     who.virtual ? (db.state.secrets?.forumPending ?? null) : (auth.findUser(who.user.id)?.forumPending ?? null);
   const forumView = (who) => ({
+    topicUrl: forumTopicUrl(),
     connected: Boolean(forumOf(who)),
     username: forumOf(who)?.username ?? '',
     pending: Boolean(forumPendingOf(who)),
@@ -399,7 +422,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.get('/api/forum/batch', ({ auth: who }) => {
     const state = db.read();
     const out = {
-      topicUrl: `${config.forumUrl}/t/${forumTopicId()}`,
+      topicUrl: forumTopicUrl(),
       connected: Boolean(forumOf(who)),
       forumUsername: forumOf(who)?.username ?? '',
       dryRun: config.dryRun,
@@ -459,12 +482,15 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     return { ...filled, idea: idea ? card(idea) : null, owner };
   });
 
-  router.get('/api/check-name', async ({ query }) => {
+  router.get('/api/check-name', async ({ query, auth: who }) => {
     const displayName = String(query.get('displayName') ?? '').trim();
     const repoName = String(query.get('repoName') ?? '').trim();
     if (!displayName && !repoName) throw new ApiError(400, 'Nom manquant.');
     const owner = await resolveOwner();
-    const report = await checkName({ displayName, repoName, owner, ideaKey: query.get('ideaKey') }, checkDeps);
+    const report = await checkName(
+      { displayName, repoName, owner, ideaKey: query.get('ideaKey'), forumUser: forumOf(who)?.username ?? '' },
+      checkDeps,
+    );
     return {
       ...report,
       owner,

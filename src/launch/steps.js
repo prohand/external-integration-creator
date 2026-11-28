@@ -65,6 +65,7 @@ async function stepCheckName(ctx) {
       repoName: integ.repoName,
       owner: integ.owner,
       ideaKey: integ.ideaKey,
+      forumUser: ctx.forumUser,
     },
     ctx.deps,
   );

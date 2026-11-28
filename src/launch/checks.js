@@ -1,10 +1,12 @@
 // -----------------------------------------------------------------------------
 // Re-checks, right before (and while) launching, that nobody took the name:
 // the tracker can be 30 minutes late. Sources: tracker board, store catalog,
-// forum topics "Intégration externe - X", and GitHub (the repository must 404).
+// forum topics "Intégration externe - X", the claims ("Je prends X") of the
+// community topic, and GitHub (the repository must 404).
 // -----------------------------------------------------------------------------
 
 import { namesMatch } from '../names.js';
+import { claimsFor } from '../sources/forum-topic.js';
 
 const LABELS = {
   tracker: 'Tracker communautaire',
@@ -28,9 +30,10 @@ async function safely(source, fn) {
 }
 
 /**
- * @param {object} target - { displayName, repoName, owner, ideaKey, ownRepo }
+ * @param {object} target - { displayName, repoName, owner, ideaKey, ownRepo, forumUser }
  *   ownRepo: the repository was created by this launch (it may exist).
- * @param {object} deps - { board(), storeIndex(), forumSearch(term), forumMentions(term), github }
+ *   forumUser: forum account of the person who launches (their own claims do not count).
+ * @param {object} deps - { board(), storeIndex(), forumSearch(term), forumMentions(term), forumClaims(), github }
  */
 export async function checkName(target, deps) {
   const { displayName, repoName, owner, ideaKey } = target;
@@ -64,20 +67,37 @@ export async function checkName(target, deps) {
     }),
 
     safely('forum', async () => {
-      const [topics, mentions] = await Promise.all([
+      const [topics, mentions, claims] = await Promise.all([
         deps.forumSearch(displayName),
         deps.forumMentions ? deps.forumMentions(displayName) : [],
+        deps.forumClaims ? deps.forumClaims() : [],
       ]);
       const hit = topics.find((t) => sameName(t.name));
       if (hit) return result('forum', false, `Sujet existant : « ${hit.title} »`, hit.url);
-      const check = result('forum', true, 'Aucun sujet « Intégration externe » à ce nom');
-      // Mentions in the community topic: maybe a "Je prends", to read.
-      if (mentions.length) {
-        check.notes = mentions.slice(0, 3).map((m) => ({
+
+      // "Je prends X" in the community topic: taken, unless by the person who launches.
+      const me = String(target.forumUser ?? '').toLowerCase();
+      const taken = claimsFor(claims, [displayName, repoName]);
+      const others = taken.filter((c) => !me || c.username.toLowerCase() !== me);
+      const describe = (c) =>
+        `« ${c.text} » par ${c.username} au n° ${c.postNumber}${c.createdAt ? ` (${String(c.createdAt).slice(0, 10)})` : ''}`;
+      if (others.length) {
+        const check = result('forum', false, `Réservée dans le sujet du forum : ${describe(others[0])}`, others[0].url);
+        if (others.length > 1) check.notes = others.slice(1, 4).map((c) => ({ text: `Aussi : ${describe(c)}`, link: c.url }));
+        return check;
+      }
+      const check = taken.length
+        ? result('forum', true, `Réservée par vous dans le sujet du forum (n° ${taken[0].postNumber})`, taken[0].url)
+        : result('forum', true, 'Aucun sujet « Intégration externe » ni « Je prends » à ce nom');
+      // Other mentions in the community topic: to read.
+      const claimed = new Set(taken.map((c) => c.postNumber));
+      const unread = mentions.filter((m) => !claimed.has(m.postNumber));
+      if (unread.length && !taken.length) {
+        check.notes = unread.slice(0, 3).map((m) => ({
           text: `Citée au n° ${m.postNumber} par ${m.username}${m.createdAt ? ` (${m.createdAt.slice(0, 10)})` : ''} : ${m.excerpt}`,
           link: m.url,
         }));
-        check.message = `Aucun sujet à ce nom, mais citée ${mentions.length} fois dans le sujet des intégrations : à vérifier`;
+        check.message = `Aucune réservation à ce nom, mais citée ${unread.length} fois dans le sujet des intégrations : à vérifier`;
       }
       return check;
     }),

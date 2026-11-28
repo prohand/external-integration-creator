@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { ApiError } from './web.js';
 import { registerSecret } from './log.js';
 import { parseReferenceRepo } from './launch/reference.js';
+import { parseTopicId } from './sources/forum-topic.js';
 
 export const REPO_SETTINGS_FILE = new URL('../config/repo-settings.json', import.meta.url);
 
@@ -29,6 +30,7 @@ export const DEFAULT_SETTINGS = {
   claudeMaxTurns: null, // null = config/repo-settings.json (claude.max_turns)
   extraTopics: '',
   referenceRepo: '', // "owner/repo": CI and repository options copied from it ('' = template + config file)
+  forumTopic: '', // id of the community topic ('' = config/repo-settings.json, forum.topic_id)
 };
 
 export function publicSettings(state) {
@@ -80,6 +82,11 @@ export function validateSettingsUpdate(body) {
     const repo = parseReferenceRepo(body.referenceRepo);
     if (repo === null) throw new ApiError(400, 'Dépôt de référence invalide : écrivez propriétaire/dépôt (ex. mon-compte/gladys-mon-integration).');
     settings.referenceRepo = repo;
+  }
+  if (body.forumTopic !== undefined) {
+    const id = parseTopicId(body.forumTopic);
+    if (id === null) throw new ApiError(400, 'Sujet du forum invalide : collez le lien du sujet (…/t/nom-du-sujet/10385) ou son numéro.');
+    settings.forumTopic = id;
   }
   for (const name of SECRET_NAMES) {
     const value = body[name];

@@ -35,6 +35,8 @@ await app.claudeSetup.cleanup(); // leftovers of a token generation stopped by a
 await app.claudeCheck.cleanup(); // same for a token test
 await app.runner.recover();
 await app.publisher.recover();
+// Downloads the community topic in the background: the first name check is then quick.
+app.sources.claims().catch((err) => log.warn(`Sujet du forum non lu : ${err.message}`));
 
 app.server.listen(config.port, config.host, () => {
   log.info(

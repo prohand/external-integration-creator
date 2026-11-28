@@ -6,7 +6,7 @@
 
 import { api, errorBox, h, loading } from './ui.js';
 
-export function forumAccount({ onChange } = {}) {
+export function forumAccount({ onChange, showTopic = true } = {}) {
   const box = h('div', { class: 'forum-account' }, loading());
 
   const load = async () => {
@@ -21,9 +21,19 @@ export function forumAccount({ onChange } = {}) {
     onChange?.(account);
   };
 
+  // Link to the community topic: the list of ideas, and the « Je prends » of everyone.
+  const topicLink = (account) =>
+    account.topicUrl && showTopic
+      ? h('p', { class: 'small' },
+          'Sujet des intégrations : ',
+          h('a', { href: account.topicUrl, target: '_blank', rel: 'noopener noreferrer' }, account.topicUrl),
+          h('span', { class: 'muted' }, ' — la liste des idées et les « Je prends » de chacun, lus pour savoir si une intégration est déjà prise.'))
+      : '';
+
   function render(account) {
     if (account.connected) {
       box.replaceChildren(
+        topicLink(account),
         h('p', { class: 'alert alert-ok' }, `Connecté en tant que ${account.username || '(inconnu)'} : vos messages « Je prends » sont postés à ce nom.`),
         h('button', {
           class: 'button small',
@@ -84,6 +94,7 @@ export function forumAccount({ onChange } = {}) {
       },
     }, account.pending ? 'Recommencer la connexion' : 'Connecter mon compte du forum');
     box.replaceChildren(
+      topicLink(account),
       h('p', { class: 'muted small' },
         'Votre propre compte du forum Gladys : l’appli demande au forum une clé personnelle (lecture et écriture). ' +
           'Aucune adresse de retour : rien n’est exposé sur Internet.'),

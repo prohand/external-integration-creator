@@ -328,7 +328,13 @@ L'appli fait pareil :
 
 - au lancement, l'intégration est mise de côté pour le **prochain lot** ;
 - dans **Mes intégrations**, le bloc « Annonces sur le forum » prépare le message « Je prends : » avec toutes les intégrations en attente. Vous choisissez lesquelles annoncer, vous relisez et modifiez le texte, puis vous cliquez sur **Poster sur le forum** (avec une confirmation) ;
-- avant chaque lancement, l'appli cherche aussi le nom dans ce sujet. S'il y est cité (un « Je prends » récent, par exemple), elle affiche les messages concernés pour que vous les lisiez.
+- avant chaque lancement (et pendant la saisie du nom), l'appli lit ce sujet pour savoir si l'intégration est **déjà prise** :
+  - un message qui la réserve (« Je prends X », « Je prends X et Y », « Je prends : » suivi d'une liste, « Je me lance sur X », « J'ai pris X », « Je suis sur X »…) compte comme **pris** : le nom est refusé, avec le lien vers le message ;
+  - vos propres « Je prends » (compte du forum connecté) ne vous bloquent pas ;
+  - le premier message (la liste des idées) est ignoré, et une simple mention (une question, par exemple) est seulement affichée « à vérifier » ;
+  - le sujet est téléchargé au démarrage de l'appli, puis seuls les nouveaux messages sont lus (au plus une fois par minute).
+
+Le lien du sujet est affiché dans **Mon compte → Forum Gladys**. Les administrateurs peuvent le changer dans **Réglages → Forum Gladys** (coller le lien du sujet ou son numéro ; vide = valeur de `config/repo-settings.json`).
 
 Pour poster, l'appli utilise **votre propre compte** du forum, avec une clé personnelle (Discourse « User API Key »). C'est un réglage **personnel** : chaque utilisateur de l'appli connecte son compte, et ses messages « Je prends : » sont postés à son nom. Pas besoin d'une clé d'administrateur :
 
