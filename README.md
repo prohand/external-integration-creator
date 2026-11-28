@@ -182,7 +182,7 @@ L'appli utilise un jeton **fine-grained** (plus sûr qu'un jeton classique : les
 
    | Droit | Niveau | À quoi il sert |
    | --- | --- | --- |
-   | Watching | Read and write | régler le suivi (« Watch ») du nouveau dépôt et l'abonnement à ses issues et pull requests (sans ce droit, l'étape « Suivi du dépôt » est en avertissement) |
+   | Watching | Read-only | lire les dépôts suivis (test du jeton). Avec un jeton fine-grained, GitHub ne permet **pas** de régler le suivi d'un dépôt, même en « Read and write » : l'étape « Suivi du dépôt » est sautée et le réglage se fait à la main (rappel dans **Mes intégrations**) |
 
 9. Cliquez sur **Generate token** et copiez le jeton (`github_pat_…`).
 10. Dans l'appli, collez-le et cliquez sur **Enregistrer** : il est gardé dans `/data` et n'est **jamais réaffiché**. Pas besoin de redémarrer. Deux possibilités :
@@ -446,7 +446,7 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 
    - **Topic** : chaque nouveau dépôt reçoit le topic `gladys-assistant-integration` dès le lancement (réglable dans `config/repo-settings.json`, `topics.launch`).
    - **Collaborateurs** : par défaut `guim31`, `cicoub13`, `William-De71` et `LM1LC3N7` reçoivent une invitation sur chaque nouveau dépôt, avec le droit « Écriture ». Le droit choisi ne compte que pour un dépôt d'organisation (sur un compte personnel, GitHub donne toujours l'écriture). Le compte propriétaire n'est jamais invité.
-   - **Suivi (Watch)** : le choix « Personnalisé » de GitHub (Issues, Pull requests, Releases, Alertes de sécurité) n'existe pas dans son API (ni REST, ni GraphQL). Le mode par défaut, **« Issues et pull requests »**, s'en approche : le dépôt est en « participation et @mentions », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes en arrière-plan), y compris les pull requests de correctifs de sécurité de Dependabot. Les releases ne sont pas suivies, ni les alertes de sécurité sans correctif. Autres choix : toute l'activité, participation seulement, ignorer.
+   - **Suivi (Watch)** : ne s'applique qu'avec un **jeton classique** (`ghp_…`) ; avec un jeton fine-grained, GitHub ne permet pas de régler le suivi d'un dépôt (l'étape est sautée, voir le rappel ci-dessous). Le choix « Personnalisé » de GitHub (Issues, Pull requests, Releases, Alertes de sécurité) n'existe pas dans son API (ni REST, ni GraphQL). Le mode par défaut, **« Issues et pull requests »**, s'en approche : le dépôt est en « participation et @mentions », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes en arrière-plan), y compris les pull requests de correctifs de sécurité de Dependabot. Les releases ne sont pas suivies, ni les alertes de sécurité sans correctif. Autres choix : toute l'activité, participation seulement, ignorer.
    - **Rappel « Security alerts »** : comme GitHub ne permet pas de cocher « Security alerts » automatiquement, **Mes intégrations** liste chaque nouveau dépôt (lancements réels) avec un lien direct : **Watch → Custom → Security alerts → Apply**, puis **Fait**. Le bouton **Tout marquer comme fait** vide la liste d'un coup. La page d'un lot terminé le rappelle aussi.
 7. **Mon compte** (réglages personnels) : mot de passe, double authentification, jeton Claude personnel, compte du forum, sessions. Voir [Comptes](#comptes-double-authentification-et-passkeys).
 8. **Utilisateurs** (administrateurs) : comptes, rôles, journal.

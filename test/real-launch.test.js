@@ -430,3 +430,21 @@ test('Claude model and effort chosen in Réglages go into claude.yml', async () 
     await world.close();
   }
 });
+
+test('fine-grained token: the watch step is skipped (GitHub does not allow it), the rest goes on', async () => {
+  const FINE = 'github_pat_FineGrained0123456789abcdefABCD';
+  const world = await startWorld({ githubToken: FINE });
+  world.github.tokens[FINE] = 'alice';
+  try {
+    const done = await world.settle((await world.call('POST', 'launches', REAL)).body.id);
+    const steps = stepsOf(done);
+    assert.equal(done.status, 'done', summary(done));
+    assert.equal(steps.watch.status, 'skipped');
+    assert.match(steps.watch.message, /Jeton fine-grained : GitHub ne permet pas de régler le suivi/);
+    assert.equal(done.watchMode, 'manual');
+    assert.equal(world.github.authors.some((w) => w.path.endsWith('/subscription')), false, 'no subscription call');
+    assert.equal((await world.call('GET', 'watch-reminders')).body.length, 1, 'the manual reminder is there');
+  } finally {
+    await world.close();
+  }
+});

@@ -347,6 +347,16 @@ async function stepTopics(ctx) {
 async function stepWatch(ctx) {
   const mode = ctx.settings.watch ?? DEFAULT_SETTINGS.watch;
   const path = `${repoPath(ctx.integ)}/subscription`;
+  // A fine-grained token cannot change a subscription (its "Watching" permission
+  // only lists them): nothing to try, the reminder of « Mes intégrations » says what to do.
+  if (String(ctx.gh.token ?? '').startsWith('github_pat_')) {
+    ctx.integ.watchMode = 'manual';
+    return {
+      status: 'skipped',
+      message:
+        'Jeton fine-grained : GitHub ne permet pas de régler le suivi avec ce type de jeton. Le dépôt garde le suivi par défaut ; réglez « Watch → Custom » à la main (rappel dans « Mes intégrations »).',
+    };
+  }
   ctx.integ.watchMode = mode;
   if (mode === 'custom') {
     // Not watched; the issues and pull requests are subscribed one by one (src/live/threads.js).

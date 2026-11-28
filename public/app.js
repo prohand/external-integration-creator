@@ -1597,9 +1597,9 @@ async function renderWatchReminders() {
     h('section', { class: 'panel' },
       h('h2', {}, `Alertes de sécurité à activer sur GitHub : ${n} dépôt${n > 1 ? 's' : ''}`),
       h('p', { class: 'muted small' },
-        'GitHub ne permet pas de le faire automatiquement. Pour chaque dépôt : ouvrez-le, cliquez sur ',
-        h('strong', {}, 'Watch'), ' → ', h('strong', {}, 'Custom'), ', cochez ', h('strong', {}, 'Security alerts'),
-        ' (et Issues, Pull requests si vous le souhaitez), puis ', h('strong', {}, 'Apply'), '. Cliquez ensuite sur « Fait ».'),
+        'GitHub ne permet pas de le faire automatiquement (et pas du tout avec un jeton fine-grained). Pour chaque dépôt : ouvrez-le, cliquez sur ',
+        h('strong', {}, 'Watch'), ' → ', h('strong', {}, 'Custom'), ', cochez ', h('strong', {}, 'Issues'), ', ', h('strong', {}, 'Pull requests'),
+        ' et ', h('strong', {}, 'Security alerts'), ', puis ', h('strong', {}, 'Apply'), '. Cliquez ensuite sur « Fait ».'),
       h('ul', { class: 'list' }, list.map((r) =>
         h('li', {},
           h('span', { class: 'list-main' },
@@ -1907,7 +1907,7 @@ async function showSettings() {
           ['participating', 'Participation et @mentions seulement'],
           ['ignore', 'Ignorer'],
         ]), {
-          hint: 'Le choix « Personnalisé » de GitHub n’existe pas dans son API. « Issues et pull requests » s’en approche : le dépôt est en « participation seulement », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes), y compris les correctifs de sécurité de Dependabot. Les releases ne sont pas suivies.',
+          hint: 'Ne s’applique qu’avec un jeton classique (ghp_…) : avec un jeton fine-grained (github_pat_…), GitHub ne permet pas de régler le suivi, il se fait à la main (rappel dans « Mes intégrations »). Le choix « Personnalisé » de GitHub n’existe pas dans son API ; « Issues et pull requests » s’en approche : dépôt en « participation seulement » et abonnement à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes).',
         }),
       ),
       h(
