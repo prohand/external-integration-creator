@@ -1918,9 +1918,12 @@ async function showSettings() {
           'Jeton Claude commun',
           'claudeToken',
           settings.claudeTokenSet,
-          'Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token »). Jamais réaffiché.',
+          `Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token », la ligne qui commence par sk-ant-oat01-). Jamais réaffiché.${settings.claudeTokenHint ? ` Enregistré : ${settings.claudeTokenHint}.` : ''}`,
           values,
         ),
+        settings.claudeTokenBadFormat
+          ? h('div', { class: 'alert alert-error' }, `Le jeton commun enregistré (${settings.claudeTokenHint}) n’a pas le format d’un jeton Claude (sk-ant-oat01-…) : remplacez-le.`)
+          : null,
         admin && settings.claudeTokenSet ? claudeTester({ target: 'shared' }) : null,
         admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
         field(

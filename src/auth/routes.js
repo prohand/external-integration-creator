@@ -5,6 +5,7 @@
 //   /api/users/*    user management (administrators)
 // -----------------------------------------------------------------------------
 
+import { claudeTokenProblem } from '../claude-setup.js';
 import { registerSecret } from '../log.js';
 import { ApiError } from '../web.js';
 import { randomCode, randomToken, sha256hex } from './crypto.js';
@@ -434,9 +435,8 @@ export function registerAuthRoutes(router, { auth, config, hasSharedClaudeToken 
       let token = null;
       if (value !== null && value !== '') {
         token = String(value ?? '').trim();
-        if (token.length < 20 || token.length > 500 || /\s/.test(token)) {
-          throw new ApiError(400, 'Jeton Claude invalide : copiez la ligne entière affichée par « claude setup-token ».');
-        }
+        const problem = token.length > 500 ? 'Jeton Claude trop long.' : claudeTokenProblem(token);
+        if (problem) throw new ApiError(400, problem);
       }
       await auth.updateUser(a.user.id, (u) => {
         if (token) u.claudeToken = token;

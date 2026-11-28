@@ -8,6 +8,7 @@ import { ApiError } from './web.js';
 import { registerSecret } from './log.js';
 import { parseReferenceRepo } from './launch/reference.js';
 import { parseTopicId } from './sources/forum-topic.js';
+import { claudeTokenHint, claudeTokenProblem } from './claude-setup.js';
 
 export const REPO_SETTINGS_FILE = new URL('../config/repo-settings.json', import.meta.url);
 
@@ -54,9 +55,12 @@ export function publicSettings(state) {
   const secrets = Object.fromEntries(
     SECRET_NAMES.map((name) => [`${name}Set`, Boolean(state.secrets?.[name])]),
   );
+  const claude = state.secrets?.claudeToken;
   return {
     ...settings,
     ...secrets,
+    claudeTokenHint: claudeTokenHint(claude),
+    claudeTokenBadFormat: Boolean(claude) && Boolean(claudeTokenProblem(claude)),
   };
 }
 
@@ -127,6 +131,10 @@ export function validateSettingsUpdate(body) {
       const secret = String(value).trim();
       if (secret.length < 8 || secret.length > 500 || /\s/.test(secret)) {
         throw new ApiError(400, 'Clé invalide.');
+      }
+      if (name === 'claudeToken') {
+        const problem = claudeTokenProblem(secret);
+        if (problem) throw new ApiError(400, problem);
       }
       if (name === 'githubToken' && !GITHUB_TOKEN.test(secret)) {
         throw new ApiError(400, 'Jeton GitHub invalide : il commence par github_pat_ (fine-grained) ou ghp_ (classique).');

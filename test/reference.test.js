@@ -58,7 +58,7 @@ test('real launch with a reference repository: its CI and options are copied', a
     assert.equal((await world.call('PUT', 'settings', { referenceRepo: 'not a repo' })).status, 400);
     const saved = await world.call('PUT', 'settings', {
       referenceRepo: 'https://github.com/bob/gladys-reference',
-      claudeToken: 'sk-ant-oat01-real-secret',
+      claudeToken: 'sk-ant-oat01-real-secret-0123456789abcdefABCD',
     });
     assert.equal(saved.body.referenceRepo, 'bob/gladys-reference');
     assert.equal((await world.call('GET', 'status')).body.referenceRepo, 'bob/gladys-reference');

@@ -34,7 +34,7 @@ test('every form field is filled from the tracker idea, and valid', () => {
 test('one click launches from the dashboard idea', async () => {
   const world = await startWorld();
   try {
-    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x' });
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF' });
     const { status, body } = await world.call('POST', 'launches/quick', { ideaKey: 'idea:28' });
     assert.equal(status, 200, JSON.stringify(body));
     const done = await world.settle(body.id);

@@ -41,7 +41,7 @@ function explain(text) {
   const t = String(text ?? '');
   if (/expired/i.test(t)) return `Jeton expiré : générez-en un nouveau. (${t})`;
   if (/invalid|unauthori[sz]ed|401|authentication|\/login/i.test(t)) {
-    return `Jeton refusé par Claude (invalide ou révoqué) : générez-en un nouveau. (${t})`;
+    return `Jeton refusé par Claude (invalide ou révoqué) : générez-en un nouveau avec « claude setup-token » et collez la longue ligne qui commence par « sk-ant-oat01- » (pas le code affiché après la connexion). (${t})`;
   }
   if (/rate.?limit|usage limit|429/i.test(t)) return `Le jeton marche, mais la limite de l’abonnement est atteinte pour le moment. (${t})`;
   return t;

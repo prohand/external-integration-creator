@@ -36,11 +36,33 @@ const PASSTHROUGH_ENV = [
   'SSL_CERT_FILE',
 ];
 
+// A long-lived token of `claude setup-token`: "sk-ant-oat01-…".
+const TOKEN_FORMAT = /^sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}$/;
+
+/** Why a pasted value is not a Claude token (null when it looks like one). */
+export function claudeTokenProblem(value) {
+  const text = String(value ?? '').trim();
+  if (TOKEN_FORMAT.test(text)) return null;
+  const base = 'Ce n’est pas un jeton Claude : un jeton commence par « sk-ant-oat01- » et c’est la longue ligne affichée à la fin de « claude setup-token ».';
+  if (text.includes('#')) return `${base} Ce que vous avez collé ressemble au code affiché après la connexion (avec un « # ») : ce code n’est pas le jeton.`;
+  if (/\s/.test(text)) return `${base} Il contient un espace ou un retour à la ligne : copiez-le en entier, sur une seule ligne.`;
+  return base;
+}
+
+/** "sk-ant-oat01-…AbCd": enough to recognize a token, never enough to use it. */
+export function claudeTokenHint(token) {
+  const text = String(token ?? '');
+  if (!text) return null;
+  const prefix = /^sk-ant-[a-z0-9]+-/.exec(text)?.[0];
+  return prefix ? `${prefix}…${text.slice(-4)}` : `(format inconnu, ${text.length} caractères)`;
+}
+
 /** Terminal output -> plain text (colors, cursor moves, links removed). */
 export function plainText(raw) {
   return String(raw)
     .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '') // OSC (links, titles)
     .replace(/\x1b\[[0-9;?<>=]*[ -/]*[@-~]/g, ' ') // CSI (colors, cursor)
+    .replace(/\x1b[()*+][0-9A-Za-z]/g, '') // character sets ("(B" left in the messages)
     .replace(/\x1b[@-_]/g, '')
     .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
 }

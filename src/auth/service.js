@@ -6,6 +6,7 @@
 // viewer (reads only).
 // -----------------------------------------------------------------------------
 
+import { claudeTokenHint, claudeTokenProblem } from '../claude-setup.js';
 import { randomBytes } from 'node:crypto';
 import { log, registerSecret } from '../log.js';
 import { ApiError } from '../web.js';
@@ -616,6 +617,8 @@ export class AuthService {
       lastLoginAt: user.lastLoginAt,
       sessions: this.sessionsOf(user.id).length,
       claudeTokenSet: Boolean(user.claudeToken),
+      claudeTokenHint: claudeTokenHint(user.claudeToken),
+      claudeTokenBadFormat: Boolean(user.claudeToken) && Boolean(claudeTokenProblem(user.claudeToken)),
     };
   }
 }
