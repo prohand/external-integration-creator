@@ -108,7 +108,7 @@ test('wrong code, cancel, failed download: error shown, folder deleted', { skip:
     await until(admin, (b) => b.state === 'waiting_code');
     await admin('POST', 'claude-token/generate/code', { code: 'wrong-code-1' });
     const failed = await until(admin, (b) => b.state === 'error');
-    assert.match(failed.error, /Invalid code/);
+    assert.match(failed.error, /Code refusé par Claude \(That code wasn't accepted/);
     await app.claudeSetup.job.removed;
     assert.deepEqual(await leftovers(), []);
 

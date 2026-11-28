@@ -2,7 +2,6 @@
 // (colors, cursor moves, a hyperlink), then waits for the code.
 // Runs only with the argument "setup-token" (node --test also loads this file).
 // With "-p": fake `claude -p … --output-format json`, the token in CLAUDE_CODE_OAUTH_TOKEN.
-import { createInterface } from 'node:readline';
 
 if (process.argv[2] === 'setup-token') fakeSetupToken();
 if (process.argv[2] === '-p') fakePrint();
@@ -33,9 +32,19 @@ out(`Browser didn't open? Use the URL below to sign in (c to copy)\r\n\r\n`);
 out(`${ESC}]8;id=x1;${url}\x07${ESC}[2m${url}${ESC}[22m${ESC}]8;;\x07\r\n\r\n`);
 out(`${ESC}[2GPaste${ESC}[8Gcode${ESC}[13Ghere${ESC}[18Gif${ESC}[21Gprompted\r\n`);
 
-const rl = createInterface({ input: process.stdin });
-rl.on('line', (line) => {
-  const code = line.trim();
+// Like the real one (Ink, raw mode): Enter counts only when it arrives on its
+// own; sent in the same chunk as the code, it is taken as pasted text.
+if (process.stdin.isTTY) process.stdin.setRawMode(true);
+let typed = '';
+process.stdin.on('data', (chunk) => {
+  const text = chunk.toString('utf8');
+  if (text !== '\r') {
+    typed += text.replace(/[\r\n]/g, '');
+    out(`\r${'*'.repeat(Math.max(0, typed.length - 6))}${typed.slice(-6)}`);
+    return;
+  }
+  const code = typed.trim();
+  out(`\r\n${ESC}[2m✢ Finishing sign-in…${ESC}[22m\r\n`);
   if (code === 'good-code#123') {
     setTimeout(() => {
       out(`${ESC}[32m✓ Long-lived authentication token created successfully!${ESC}[39m\r\n`);
@@ -43,8 +52,9 @@ rl.on('line', (line) => {
       setTimeout(() => process.exit(0), 50);
     }, 50);
   } else {
-    out(`${ESC}[31mOAuth error: Invalid code${ESC}[39m\r\n`);
-    process.exit(1);
+    // The real CLI does not exit: it waits for Enter to retry.
+    out(`${ESC}[31m✘ OAuth error: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code.${ESC}[39m\r\n`);
+    out(`${ESC}[2mPress Enter to retry${ESC}[22m\r\n`);
   }
 });
 setTimeout(() => process.exit(2), 20_000);
