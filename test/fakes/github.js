@@ -83,6 +83,8 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     keyPair,
     filesOf,
     addRepo,
+    tokens: {}, // other tokens accepted: token -> login
+    authors: [], // every write: { method, path, login }
   };
 
   let ids = 100;
@@ -191,15 +193,19 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
         body: { message: 'Resource not accessible by personal access token' },
       };
     }
-    if (headers.authorization !== 'Bearer test-token' && method !== 'GET') {
+    // Tokens: "test-token" is alice's; fake.tokens adds others (token -> login).
+    const token = String(headers.authorization ?? '').replace(/^Bearer /, '');
+    const who = token === 'test-token' ? login : fake.tokens[token];
+    if (!who && method !== 'GET') {
       return { status: 401, body: { message: 'Bad credentials' } };
     }
+    if (method !== 'GET') fake.authors.push({ method, path, login: who });
 
-    if (method === 'GET' && path === '/user' && headers.authorization !== 'Bearer test-token') {
+    if (method === 'GET' && path === '/user' && !who) {
       return { status: 401, body: { message: 'Bad credentials' } };
     }
     if (method === 'GET' && path === '/user') {
-      return { body: { login }, headers: { 'github-authentication-token-expiration': '2027-02-25 10:00:00 UTC' } };
+      return { body: { login: who }, headers: { 'github-authentication-token-expiration': '2027-02-25 10:00:00 UTC' } };
     }
     if (method === 'GET' && path === '/user/subscriptions') return { body: [] };
     if (method === 'POST' && path === '/graphql') {

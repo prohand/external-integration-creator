@@ -880,6 +880,78 @@ export function claudeTester({ target }) {
   return box;
 }
 
+/** Personal GitHub token and target account: this person's launches use them. */
+function githubSection(account, refresh) {
+  const message = h('div');
+  const result = h('div');
+  const token = h('input', {
+    type: 'password',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    placeholder: account.githubTokenSet ? `Réglé (${account.githubTokenHint}) : collez-en un autre pour le remplacer` : 'github_pat_…',
+  });
+  const owner = h('input', { type: 'text', value: account.githubOwner, spellcheck: 'false', placeholder: 'Vide = le compte du jeton (ou le compte commun)' });
+  const save = async (body) => {
+    message.replaceChildren();
+    try {
+      await api('account/github', { method: 'PUT', body });
+      refresh();
+    } catch (err) {
+      message.replaceChildren(errorBox(err.message));
+    }
+  };
+  const check = async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    result.replaceChildren(loading('Test du jeton…'));
+    try {
+      const r = await api('github/check', { method: 'POST', body: { target: 'personal' } });
+      result.replaceChildren(
+        r.login ? h('p', { class: 'small' }, `Compte du jeton : ${r.login} · type : ${r.tokenType}${r.expiresAt ? ` · expire le ${formatDate(r.expiresAt)}` : ''}`) : '',
+        h('div', { class: `alert ${r.ok ? 'alert-ok' : 'alert-warn'}` }, r.message),
+        r.permissions?.length
+          ? h('ul', { class: 'list' }, r.permissions.map((p) =>
+              h('li', {},
+                h('span', { class: 'list-main' }, `${p.status === 'ok' ? '✓' : p.status === 'missing' ? '✗' : '?'} ${p.label}`),
+                h('span', { class: 'muted small' }, p.note ?? `sert à ${p.use}`))))
+          : '',
+      );
+    } catch (err) {
+      result.replaceChildren(errorBox(err.message));
+    }
+    button.disabled = false;
+  };
+  const status = account.githubTokenSet
+    ? h('div', { class: 'alert alert-ok' }, `Vos lancements utilisent votre propre jeton GitHub (${account.githubTokenHint}).`)
+    : account.sharedGithubToken
+      ? h('div', { class: 'alert alert-info' }, 'Aucun jeton personnel : vos lancements utilisent le jeton GitHub commun (Réglages).')
+      : h('div', { class: 'alert alert-warn' }, 'Aucun jeton GitHub : ni personnel, ni commun. Les lancements réels sont impossibles.');
+  return h(
+    'div',
+    { class: 'mfa-method' },
+    h('div', { class: 'mfa-head' },
+      h('h3', {}, 'Jeton GitHub personnel'),
+      h('span', { class: `badge ${account.githubTokenSet ? 'st-done' : ''}` }, account.githubTokenSet ? 'réglé' : 'non réglé'),
+    ),
+    h('p', { class: 'muted small' },
+      'Facultatif. Un jeton fine-grained (github_pat_…) avec les droits listés dans le README. Les dépôts que vous lancez sont créés avec ce jeton, et leur suivi (Claude, publication) l’utilise ensuite. Jamais réaffiché.'),
+    status,
+    h('div', { class: 'row' },
+      token,
+      h('button', { class: 'button button-primary small', type: 'button', onclick: () => token.value.trim() && save({ token: token.value.trim() }) }, 'Enregistrer'),
+      account.githubTokenSet
+        ? h('button', { class: 'button small', type: 'button', onclick: () => confirm('Effacer votre jeton GitHub ? Vos lancements utiliseront le jeton commun.') && save({ token: null }) }, 'Effacer')
+        : null,
+    ),
+    h('label', { class: 'field' },
+      h('span', { class: 'field-label' }, 'Compte ou organisation cible'),
+      h('span', { class: 'row' }, owner, h('button', { class: 'button small', type: 'button', onclick: () => save({ owner: owner.value.trim() }) }, 'Enregistrer'))),
+    message,
+    h('button', { class: 'button small', type: 'button', onclick: check }, 'Tester le jeton GitHub que j’utilise'),
+    result,
+  );
+}
+
 /** Personal Claude token: launches by this person use their own subscription. */
 function claudeSection(account, refresh) {
   const message = h('div');
@@ -966,7 +1038,7 @@ export async function showAccount() {
   if (authDisabled()) {
     return setView(pageHead({ title: 'Mon compte' }), h('div', { class: 'alert alert-info' }, 'Comptes désactivés (NO_PASSWORD=true) : c’est le reverse proxy qui authentifie.'));
   }
-  const head = pageHead({ title: 'Mon compte', intro: 'Vos réglages à vous : sécurité, jeton Claude, compte du forum et sessions.' });
+  const head = pageHead({ title: 'Mon compte', intro: 'Vos réglages à vous : sécurité, jetons GitHub et Claude, compte du forum et sessions.' });
   setView(head, loading());
   let account;
   try {
@@ -990,6 +1062,7 @@ export async function showAccount() {
     h('section', { class: 'panel' }, h('h2', {}, 'Double authentification'),
       !account.mfa ? h('div', { class: 'alert alert-warn' }, 'Aucune double authentification : votre compte n’est protégé que par le mot de passe.') : null,
       mfaSection(account, { onChange: refresh })),
+    account.role === 'viewer' ? null : h('section', { class: 'panel' }, h('h2', {}, 'GitHub'), githubSection(account, refresh)),
     account.role === 'viewer' ? null : h('section', { class: 'panel' }, h('h2', {}, 'Claude'), claudeSection(account, refresh)),
     account.role === 'viewer'
       ? null

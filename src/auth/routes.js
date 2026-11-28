@@ -5,6 +5,7 @@
 //   /api/users/*    user management (administrators)
 // -----------------------------------------------------------------------------
 
+import { GITHUB_TOKEN } from '../settings.js';
 import { claudeTokenProblem } from '../claude-setup.js';
 import { registerSecret } from '../log.js';
 import { ApiError } from '../web.js';
@@ -24,7 +25,10 @@ const ISSUER = 'Gladys Integration Creator';
 const FRESH_MS = 10 * 60_000; // "recent login": no password asked again
 const IP_HOST = /^(\d{1,3}(\.\d{1,3}){3}|\[.*\])$/;
 
-export function registerAuthRoutes(router, { auth, config, hasSharedClaudeToken = () => false }) {
+export function registerAuthRoutes(
+  router,
+  { auth, config, hasSharedClaudeToken = () => false, hasSharedGithubToken = () => false, onGithubChange = () => {} },
+) {
   const PUBLIC = { public: true };
   const SELF = { role: 'viewer', restricted: true };
   const ADMIN = { role: 'admin' };
@@ -229,6 +233,7 @@ export function registerAuthRoutes(router, { auth, config, hasSharedClaudeToken 
         access: a.access,
         requireMfa: auth.security().requireMfa,
         sharedClaudeToken: hasSharedClaudeToken(),
+        sharedGithubToken: hasSharedGithubToken(),
         totpSince: user.totp?.enabledAt ?? null,
         recoveryCreatedAt: user.recoveryCreatedAt ?? null,
         passkeyList: (user.passkeys ?? []).map((p) => ({
@@ -448,6 +453,46 @@ export function registerAuthRoutes(router, { auth, config, hasSharedClaudeToken 
         ip: client.ip,
       });
       return { claudeTokenSet: Boolean(token), sharedClaudeToken: hasSharedClaudeToken() };
+    },
+    { role: 'member' },
+  );
+
+  // Personal GitHub token and target account: this person's launches use them
+  // instead of the shared ones (Réglages). undefined = keep, '' or null = clear.
+  router.put(
+    '/api/account/github',
+    async ({ auth: a, body, client }) => {
+      notDisabled();
+      const changes = {};
+      if (body?.token !== undefined) {
+        const token = body.token === null ? '' : String(body.token).trim();
+        if (token && !GITHUB_TOKEN.test(token)) {
+          throw new ApiError(400, 'Jeton GitHub invalide : il commence par github_pat_ (fine-grained) ou ghp_ (classique).');
+        }
+        changes.token = token;
+      }
+      if (body?.owner !== undefined) {
+        const owner = String(body.owner ?? '').trim();
+        if (owner && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) throw new ApiError(400, 'Compte ou organisation GitHub invalide.');
+        changes.owner = owner;
+      }
+      await auth.updateUser(a.user.id, (u) => {
+        if (changes.token !== undefined) {
+          if (changes.token) u.githubToken = changes.token;
+          else delete u.githubToken;
+        }
+        if (changes.owner !== undefined) {
+          if (changes.owner) u.githubOwner = changes.owner;
+          else delete u.githubOwner;
+        }
+      });
+      if (changes.token) registerSecret(changes.token);
+      onGithubChange();
+      if (changes.token !== undefined) {
+        auth.audit(changes.token ? 'Jeton GitHub personnel enregistré' : 'Jeton GitHub personnel effacé', { actor: a.user.username, ip: client.ip });
+      }
+      const user = auth.findUser(a.user.id);
+      return { ...auth.publicUser(user), sharedGithubToken: hasSharedGithubToken() };
     },
     { role: 'member' },
   );

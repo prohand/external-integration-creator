@@ -139,7 +139,7 @@ async function quickLaunch(item, button) {
   const s = state.status;
   const simulated = s.dryRun || !s.realLaunch;
   if (!simulated && !s.owner) {
-    alert('Réglez d’abord le jeton GitHub (.env) ou le compte cible (Réglages).');
+    alert('Réglez d’abord un jeton GitHub (le vôtre dans « Mon compte », ou le jeton commun dans « Réglages ») et le compte cible.');
     return;
   }
   const repo = `${s.owner ?? 'votre-compte'}/${defaultRepoName(item.name)}`;
@@ -1761,7 +1761,7 @@ function tokenCheckBox() {
     button.disabled = true;
     result.replaceChildren(loading('Test du jeton…'));
     try {
-      const r = await api('github/check', { method: 'POST' });
+      const r = await api('github/check', { method: 'POST', body: { target: 'shared' } });
       result.replaceChildren(
         r.login
           ? h(
@@ -1790,9 +1790,9 @@ function tokenCheckBox() {
   return h(
     'section',
     { class: 'panel panel-narrow' },
-    h('h2', {}, 'Tester le jeton GitHub'),
+    h('h2', {}, 'Tester le jeton GitHub commun'),
     h('p', { class: 'muted small' }, 'Chaque droit est essayé sur un de vos dépôts avec une requête invalide : rien n’est modifié.'),
-    h('button', { class: 'button', type: 'button', onclick: run }, 'Tester le jeton GitHub'),
+    h('button', { class: 'button', type: 'button', onclick: run }, 'Tester le jeton GitHub commun'),
     result,
   );
 }
@@ -1855,7 +1855,7 @@ async function showSettings() {
       ],
     }),
     statTiles([
-      { label: 'Jeton GitHub', value: settings.githubTokenSet ? 'Réglé' : 'Non réglé', tone: settings.githubTokenSet ? 'ok' : 'error' },
+      { label: 'Jeton GitHub commun', value: settings.githubTokenSet ? 'Réglé' : 'Non réglé', tone: settings.githubTokenSet ? 'ok' : undefined },
       { label: 'Jeton Claude commun', value: settings.claudeTokenSet ? 'Réglé' : 'Non réglé', tone: settings.claudeTokenSet ? 'ok' : undefined },
       { label: 'Mode simulation', value: s.dryRun ? 'Oui (DRY_RUN)' : 'Non', tone: s.dryRun ? 'warn' : undefined },
       { label: 'Cache des sources', value: `${s.cacheMinutes} min` },
@@ -1870,15 +1870,18 @@ async function showSettings() {
         'fieldset',
         {},
         h('legend', {}, 'GitHub'),
+        authDisabled()
+          ? null
+          : h('p', { class: 'muted small' }, 'Chacun peut mettre son propre jeton GitHub et son compte cible dans « Mon compte » : ses lancements les utilisent. Les réglages ci-dessous servent aux personnes qui n’en ont pas.'),
         secretField(
-          'Jeton GitHub (fine-grained)',
+          'Jeton GitHub commun (fine-grained)',
           'githubToken',
           settings.githubTokenSet,
-          'github_pat_… Les droits nécessaires sont listés dans le README. Jamais réaffiché.',
+          `github_pat_… Les droits nécessaires sont listés dans le README. Jamais réaffiché.${settings.githubTokenHint ? ` Enregistré : ${settings.githubTokenHint}.` : ''}`,
           values,
         ),
-        field('Compte ou organisation cible', text('owner', { placeholder: s.owner ? `${s.owner} (propriétaire du jeton)` : 'ex. mon-compte' }), {
-          hint: 'Vide = le compte du jeton GitHub.',
+        field('Compte ou organisation cible (commun)', text('owner', { placeholder: 'ex. mon-compte' }), {
+          hint: 'Vide = le compte du jeton GitHub utilisé.',
         }),
         field('Dépôt de référence (CI et options du dépôt)', text('referenceRepo', { placeholder: 'ex. mon-compte/gladys-mon-integration', spellcheck: 'false' }), {
           hint: 'Facultatif. Vide = CI du modèle et config/repo-settings.json. Sinon, chaque nouveau dépôt reprend de ce dépôt : workflows (.github/workflows), Dependabot, options de fusion, sécurité, permissions des Actions et étiquettes. Le jeton GitHub doit pouvoir le lire. Modifiable à chaque lancement.',

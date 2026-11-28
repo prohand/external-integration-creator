@@ -46,4 +46,9 @@ export class Cache {
     if (key === undefined) this.entries.clear();
     else this.entries.delete(key);
   }
+
+  /** Forgets every entry whose key starts with `prefix`. */
+  clearPrefix(prefix) {
+    for (const key of [...this.entries.keys()]) if (key.startsWith(prefix)) this.entries.delete(key);
+  }
 }

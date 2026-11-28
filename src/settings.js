@@ -24,7 +24,15 @@ export function loadRepoSettings(file = REPO_SETTINGS_FILE) {
 export const SECRET_NAMES = ['githubToken', 'claudeToken'];
 
 // GitHub tokens: fine-grained (github_pat_…) or classic (ghp_…).
-const GITHUB_TOKEN = /^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$/;
+export const GITHUB_TOKEN = /^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$/;
+
+/** "github_pat_…AbCd": enough to recognize a GitHub token, never enough to use it. */
+export function githubTokenHint(token) {
+  const text = String(token ?? '');
+  if (!text) return null;
+  const prefix = /^(github_pat_|ghp_)/.exec(text)?.[0] ?? '';
+  return `${prefix}…${text.slice(-4)}`;
+}
 
 export const DEFAULT_SETTINGS = {
   owner: '',
@@ -60,6 +68,7 @@ export function publicSettings(state) {
     ...settings,
     ...secrets,
     claudeTokenHint: claudeTokenHint(claude),
+    githubTokenHint: githubTokenHint(state.secrets?.githubToken),
     claudeTokenBadFormat: Boolean(claude) && Boolean(claudeTokenProblem(claude)),
   };
 }

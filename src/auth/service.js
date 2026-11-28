@@ -6,6 +6,7 @@
 // viewer (reads only).
 // -----------------------------------------------------------------------------
 
+import { githubTokenHint } from '../settings.js';
 import { claudeTokenHint, claudeTokenProblem } from '../claude-setup.js';
 import { randomBytes } from 'node:crypto';
 import { log, registerSecret } from '../log.js';
@@ -169,6 +170,7 @@ export class AuthService {
     for (const user of this.users()) {
       if (user.totp?.secret) registerSecret(user.totp.secret);
       if (user.claudeToken) registerSecret(user.claudeToken);
+      if (user.githubToken) registerSecret(user.githubToken);
       if (user.forum?.key) registerSecret(user.forum.key);
     }
     if (this.users().length) {
@@ -619,6 +621,9 @@ export class AuthService {
       claudeTokenSet: Boolean(user.claudeToken),
       claudeTokenHint: claudeTokenHint(user.claudeToken),
       claudeTokenBadFormat: Boolean(user.claudeToken) && Boolean(claudeTokenProblem(user.claudeToken)),
+      githubTokenSet: Boolean(user.githubToken),
+      githubTokenHint: githubTokenHint(user.githubToken),
+      githubOwner: user.githubOwner ?? '',
     };
   }
 }
