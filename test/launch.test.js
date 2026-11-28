@@ -20,7 +20,8 @@ test('a simulated launch runs every step and creates nothing', async () => {
     for (const step of done.stepList) assert.equal(step.status, 'done', `${step.id}: ${step.message}`);
     assert.match(byId['check-name'].message, /Nom libre partout/);
     assert.match(byId['create-repo'].message, /Simulation/);
-    assert.match(byId.customize.message, /Simulation : un commit de 13 fichiers/);
+    assert.match(byId.customize.message, /Simulation : un commit de 14 fichiers/);
+    assert.match(byId.customize.data.preview[".github/scripts/cover.mjs"], /docs\/cover.svg/, "cover script for Claude");
     assert.ok(byId.customize.data.preview['docs/de.md'].length >= 300);
     assert.equal(byId.customize.data.preview['package-lock.json'], undefined);
     assert.ok(byId['repo-settings'].log.some((l) => l.message === 'Simulation : PATCH /repos/alice/gladys-oral-b'));

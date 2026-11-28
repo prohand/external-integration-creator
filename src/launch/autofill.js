@@ -15,6 +15,23 @@ export function shorten(text, max = 100) {
   return `${(space > 40 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, '')}…`;
 }
 
+// The store refuses a manifest name of more than 30 characters.
+export const NAME_MAX = 30;
+
+/**
+ * Name for Gladys (30 characters at most): "Navitia (réseaux de transport
+ * français)" -> "Navitia"; otherwise cut at a word boundary.
+ */
+export function storeName(name) {
+  const clean = String(name ?? '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= NAME_MAX) return clean;
+  const short = clean.replace(/\s*[(\[][^)\]]*[)\]]\s*/g, ' ').replace(/\s+[-–—:\/|]\s+.*$/, '').trim();
+  if (short.length >= 2 && short.length <= NAME_MAX) return short;
+  const cut = clean.slice(0, NAME_MAX + 1);
+  const space = cut.lastIndexOf(' ');
+  return (space >= 2 ? cut.slice(0, space) : clean.slice(0, NAME_MAX)).replace(/[\s,;:.(-]+$/, '');
+}
+
 /** Generic but valid store descriptions (10 to 100 characters). */
 export function genericDescriptions(name) {
   const n = shorten(name, 60);
@@ -45,7 +62,7 @@ export function autofillFromIdea(idea) {
   const en = shorten(idea.description, 100);
   return {
     ideaKey: idea.key,
-    displayName: shorten(idea.name, 60),
+    displayName: storeName(idea.name),
     repoName: defaultRepoName(idea.name),
     description: { ...generic, ...(en.length >= 10 ? { en } : {}) },
     categories: idea.categories?.length ? idea.categories : ['services'],

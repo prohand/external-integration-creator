@@ -171,7 +171,7 @@ npm run lint
 npm run format:check
 \`\`\`
 
-Open in a codespace: https://codespaces.new/${owner}/${repo}
+Edit in the browser: https://github.dev/${owner}/${repo} · Open in a codespace: https://codespaces.new/${owner}/${repo}
 
 The Docker image is published by the **Release** workflow as \`${image}\`. SDK reference: [SDK README](${SDK_URL}#readme). Manifest and release process: [template README](https://github.com/GladysAssistant/integration-template-js#readme).
 
@@ -207,6 +207,12 @@ export function sdkRules(sdk) {
 - Identifiants externes : \`gladys.externalIds(type, platformId)\`.
 - Tests : le faux Gladys du SDK (\`createFakeGladys()\` de \`${SDK_PACKAGE}/testing\`), sans réseau.
 - Retirer le code d'exemple du modèle qui ne sert pas à cette intégration (appareils de démonstration, \`src/weather.js\`, scènes et widgets d'exemple), avec ses entrées du manifeste, ses tests et sa documentation.
+
+Image de couverture (obligatoire, ne pas garder celle du modèle) :
+
+- Dessiner \`docs/cover.svg\` pour cette intégration : 800×534 (\`viewBox="0 0 800 534"\`), le nom de l'intégration en grand, un pictogramme simple qui évoque ce qu'elle fait, des couleurs proches de celles du produit. Ne pas copier de logo ou d'image d'un site : tout est dessiné dans le SVG.
+- La convertir : \`npm install --no-save @resvg/resvg-js\`, puis \`node .github/scripts/cover.mjs\`, qui écrit \`cover.png\` et vérifie la taille (800×534) et le poids (150 Ko au plus).
+- Commiter \`docs/cover.svg\` et \`cover.png\`.
 `;
 }
 
@@ -238,6 +244,53 @@ Règles pour ce projet :
 export function claudeMdText(templateClaudeMd, info) {
   const base = String(templateClaudeMd ?? '# CLAUDE.md\n').replace(/\n## Objectif\n[\s\S]*?(?=\n## |$)/, '\n');
   return `${base.trimEnd()}\n\n${claudeObjectiveSection(info)}`;
+}
+
+// --- cover image ----------------------------------------------------------------
+
+/**
+ * .github/scripts/cover.mjs, added to every new repository: Claude draws
+ * docs/cover.svg for the integration, this script turns it into cover.png.
+ */
+export function coverScriptText() {
+  return `// Builds cover.png (800×534, 150 KB at most: rules of the Gladys store) from
+// docs/cover.svg, the cover drawn for this integration.
+//
+//   npm install --no-save @resvg/resvg-js
+//   node .github/scripts/cover.mjs [docs/cover.svg] [cover.png]
+
+import { readFileSync, writeFileSync } from 'node:fs';
+
+const input = process.argv[2] ?? 'docs/cover.svg';
+const output = process.argv[3] ?? 'cover.png';
+const MAX_BYTES = 150 * 1024;
+
+let Resvg;
+try {
+  ({ Resvg } = await import('@resvg/resvg-js'));
+} catch {
+  console.error('Install the converter first: npm install --no-save @resvg/resvg-js');
+  process.exit(1);
+}
+
+const image = new Resvg(readFileSync(input, 'utf8'), {
+  fitTo: { mode: 'width', value: 800 },
+  font: { loadSystemFonts: true },
+}).render();
+if (image.width !== 800 || image.height !== 534) {
+  console.error(\`The cover is \${image.width}×\${image.height}: draw the SVG at 800×534.\`);
+  process.exit(1);
+}
+const png = image.asPng();
+if (png.length > MAX_BYTES) {
+  console.error(
+    \`The cover weighs \${png.length} bytes (150 KB at most): use fewer gradients or images.\`,
+  );
+  process.exit(1);
+}
+writeFileSync(output, png);
+console.log(\`\${output}: \${image.width}×\${image.height}, \${Math.round(png.length / 1024)} KB\`);
+`;
 }
 
 // --- workflows -----------------------------------------------------------------
@@ -308,7 +361,7 @@ jobs:
             actions: read
           claude_args: >-
             --max-turns ${maxTurns}${extra}
-            --allowedTools "Bash(npm ci),Bash(npm install *),Bash(npm test),Bash(npm run *),Bash(node --test *),Bash(npx --yes github:GladysAssistant/integration-store *)"
+            --allowedTools "Bash(npm ci),Bash(npm install *),Bash(npm test),Bash(npm run *),Bash(node --test *),Bash(node .github/scripts/cover.mjs*),Bash(npx --yes github:GladysAssistant/integration-store *)"
 `;
 }
 
@@ -371,7 +424,7 @@ export const ISSUE_CHECKLIST = [
   'Tests à jour (`npm test`)',
   '`npm run lint` et `npm run format:check` passent',
   'Documentation `docs/fr.md`, `docs/en.md`, `docs/de.md`, `docs/es.md`',
-  'Image de couverture `cover.png`',
+  'Image de couverture `cover.png` dessinée pour l’intégration (`docs/cover.svg`, puis `node .github/scripts/cover.mjs`)',
   '`CHANGELOG.md` à jour',
   'Pull request fusionnée',
   'Contrôle du store OK',

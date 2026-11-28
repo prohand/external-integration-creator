@@ -59,3 +59,16 @@ test('one click launches from the dashboard idea', async () => {
     await world.close();
   }
 });
+
+test('the name for Gladys fits the 30 characters of the store', async () => {
+  const { storeName } = await import('../src/launch/autofill.js');
+  assert.equal(storeName('Navitia (réseaux de transport français)'), 'Navitia');
+  assert.equal(storeName('Oral-B'), 'Oral-B');
+  assert.equal(storeName('Météo-France Vigilance - alertes officielles'), 'Météo-France Vigilance');
+  const long = storeName('Un nom vraiment beaucoup trop long pour le store');
+  assert.ok(long.length <= 30 && long.length >= 2, long);
+  assert.equal(autofillFromIdea({ key: 'idea:1', name: 'Navitia (réseaux de transport français)', categories: [] }).displayName, 'Navitia');
+  assert.equal((() => {
+    try { validateLaunch({ ...autofillFromIdea({ key: 'idea:1', name: 'X', categories: [] }), displayName: 'A'.repeat(31) }); return 'ok'; } catch (err) { return err.details.displayName; }
+  })(), 'De 2 à 30 caractères (règle du store Gladys).');
+});

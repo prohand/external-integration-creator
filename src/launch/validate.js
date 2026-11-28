@@ -21,7 +21,8 @@ export function parseKeywords(value) {
 export function validateLaunch(body) {
   const errors = {};
   const displayName = String(body.displayName ?? '').replace(/\s+/g, ' ').trim();
-  if (displayName.length < 2 || displayName.length > 60) errors.displayName = 'De 2 à 60 caractères.';
+  // The store refuses more than 30 characters (manifest.name).
+  if (displayName.length < 2 || displayName.length > 30) errors.displayName = 'De 2 à 30 caractères (règle du store Gladys).';
 
   const repoName = String(body.repoName ?? '').trim();
   if (!isValidRepoName(repoName)) {

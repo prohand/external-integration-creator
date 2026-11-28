@@ -37,6 +37,7 @@ await app.runner.recover();
 await app.publisher.recover();
 await app.resumeBatches(); // batches stopped by a restart go on
 app.threads.start(); // watch mode « Issues et pull requests »
+app.autopilot.start(); // automatic merge and publication (Réglages)
 // Downloads the community topic in the background: the first name check is then quick.
 app.sources.claims().catch((err) => log.warn(`Sujet du forum non lu : ${err.message}`));
 

@@ -29,6 +29,7 @@ import {
 } from './sources/forum.js';
 import { extractClaims, fetchTopicPosts } from './sources/forum-topic.js';
 import { ThreadWatcher } from './live/threads.js';
+import { AutoPilot } from './live/autopilot.js';
 import { releaseBatchMessage, reserveBatchMessage } from './launch/texts.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
@@ -807,8 +808,14 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
 
   // --- publication ("Publier") ---
   router.post('/api/launches/:id/publish', async ({ params }) => {
-    const integ = realInteg(params.id, { needIssue: false });
+    await startPublication(realInteg(params.id, { needIssue: false }));
+    return runner.view(runner.find(params.id));
+  });
+
+  /** « Publier » (button, or automatic once the pull request is merged). */
+  async function startPublication(integ) {
     if (runner.active.has(integ.id)) throw new ApiError(409, 'Le lancement est encore en cours.');
+    if (publisher.active.has(integ.id)) throw new ApiError(409, 'La publication est déjà en cours.');
     const launch = runner.summary(integ).status;
     if (!['done', 'warning'].includes(launch)) {
       throw new ApiError(409, 'Le lancement doit être terminé avant de publier (voir les étapes en erreur).');
@@ -817,8 +824,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : la publication est désactivée.');
     await publisher.reset(integ.id, { publishAttempt: { startedAt: new Date().toISOString() } });
     publishThenAnnounce(publisher.start(integ.id), integ.id);
-    return runner.view(runner.find(integ.id));
-  });
+  }
 
   router.post('/api/launches/:id/publish/:step/retry', ({ params }) => {
     publishThenAnnounce(publisher.retry(params.id, params.step), params.id);
@@ -856,6 +862,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!snap?.branch) throw new ApiError(409, 'Aucune branche de travail trouvée.');
     if (snap.pr && snap.pr.state === 'open') return { url: snap.pr.url, number: snap.pr.number, existing: true };
     if (config.dryRun) return { simulated: true };
+    return openClaudePr(integ, snap);
+  });
+
+  /** Pull request of Claude's branch, opened with the launcher's token (its CI then runs). */
+  async function openClaudePr(integ, snap) {
     const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/pulls`, {
       title: `${integ.displayName} : première version`,
       head: snap.branch,
@@ -864,6 +875,24 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     });
     monitor.soon(integ.id, 1000);
     return { url: data.html_url, number: data.number };
+  }
+
+  // --- automatic end of development (Réglages → « Fin du développement ») ---
+  const autopilot = new AutoPilot({
+    db,
+    ghFor: (integ) => ghFor(integ.launchedBy?.id),
+    mode: () => (config.dryRun ? 'off' : (db.state.settings?.autoPublish ?? DEFAULT_SETTINGS.autoPublish)),
+    eligible: (integ) =>
+      !integ.release &&
+      Boolean(integ.issueNumber) &&
+      !runner.active.has(integ.id) &&
+      !publisher.active.has(integ.id) &&
+      ['done', 'warning'].includes(runner.summary(integ).status),
+    actions: {
+      openPr: openClaudePr,
+      askClaude: (integ, text) => postClaudeMessage(integ, text),
+      startPublication,
+    },
   });
 
   router.delete('/api/launches/:id', async ({ params }) => {
@@ -1055,10 +1084,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   server.on('close', () => {
     monitor.stopAll();
     threads.stop();
+    autopilot.stop();
     hub.closeAll();
     claudeSetup.close();
     claudeCheck.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads };
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads, autopilot };
 }

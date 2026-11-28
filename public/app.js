@@ -571,7 +571,7 @@ async function showLaunch(key) {
     type: 'text',
     value: form.displayName,
     required: true,
-    maxlength: 60,
+    maxlength: 30, // store rule (manifest.name)
     oninput: (e) => {
       form.displayName = e.target.value;
       if (!form.repoEdited) {
@@ -1026,6 +1026,8 @@ function renderFollow() {
     links.repo && linkOrText(links.repo, 'Dépôt', sim),
     links.issue && linkOrText(links.issue, 'Issue de suivi', sim),
     links.actions && linkOrText(links.actions, 'Actions', sim),
+    // github.dev: GitHub's editor in the browser, always available (Codespaces needs a quota).
+    links.repo && linkOrText(links.repo.replace(/^https:\/\/github\.com\//, 'https://github.dev/'), 'Ouvrir dans github.dev', sim),
     links.codespaces && linkOrText(links.codespaces, 'Ouvrir dans Codespaces', sim),
     links.forum && linkOrText(links.forum, 'Annonce sur le forum', sim),
     links.release && extLink(links.release, `Release v${integ.release?.version ?? ''}`),
@@ -1963,6 +1965,13 @@ async function showSettings() {
         }),
       ),
       h('fieldset', {}, h('legend', {}, 'Forum Gladys'),
+        field('Fin du développement', choice('autoPublish', [
+          ['merge', 'Tout automatique : fusion des pull requests à CI verte, puis publication'],
+          ['publish', 'Publication automatique dès que vous fusionnez la pull request'],
+          ['off', 'Manuelle (bouton « Publier »)'],
+        ]), {
+          hint: 'Tout automatique : quand Claude a fini, l’appli ouvre sa pull request et lance la CI ; si la CI échoue, elle demande à Claude de corriger (3 fois au plus) ; si elle est verte, elle fusionne, puis publie (contrôle du store, release, topic, store) et annonce la sortie. Les pull requests de Dependabot à CI verte sont aussi fusionnées. Vérifié toutes les 5 minutes.',
+        }),
         field('Annonces sur le forum', choice('forumAnnounce', [
           ['auto', 'Automatiques'],
           ['manual', 'Manuelles (depuis « Mes intégrations »)'],

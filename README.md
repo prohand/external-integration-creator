@@ -176,6 +176,7 @@ L'appli utilise un jeton **fine-grained** (plus sûr qu'un jeton classique : les
    | Secrets | Read and write | enregistrer le secret `CLAUDE_CODE_OAUTH_TOKEN` |
    | Issues | Read and write | issue de suivi, étiquettes, messages à Claude |
    | Actions | Read and write | lancer la release, la CI, suivre les exécutions |
+   | Pull requests | Read and write | ouvrir la pull request de Claude et, en « tout automatique », fusionner les pull requests à CI verte (Claude, Dependabot) |
    | Metadata | Read-only | obligatoire (coché d'office) |
 
 8. **Account permissions** :
@@ -326,7 +327,17 @@ Bon à savoir :
 
 ## Publier dans le store
 
-Quand le travail de Claude est fusionné sur la branche principale, un clic sur **Publier** (écran de suivi, onglet Lancement) enchaîne :
+**Fin du développement automatique** (Réglages → Forum et publication → **Fin du développement**, vérifié toutes les 5 minutes) :
+
+- **Tout automatique** (par défaut) : quand Claude a fini et poussé sa branche, l'appli ouvre la pull request et lance la CI. Si la CI échoue, elle demande à Claude de corriger (une fois par commit, 3 fois au plus). Si la CI est verte, elle fusionne la pull request, puis lance la publication ci-dessous et l'annonce de la sortie sur le forum. Les pull requests de **Dependabot** dont les vérifications sont toutes vertes sont aussi fusionnées, sur tous les dépôts lancés.
+- **Publication automatique** : vous relisez et fusionnez vous-même la pull request ; la publication part dès qu'elle est fusionnée.
+- **Manuelle** : le bouton **Publier**.
+
+Le nom affiché dans Gladys est limité à **30 caractères** (règle du store) : le formulaire le refuse au-delà, et le lancement en un clic le raccourcit (« Navitia (réseaux de transport français) » → « Navitia »).
+
+**Image de couverture** : c'est Claude qui la dessine pendant le développement (`docs/cover.svg`, 800×534, sans logo copié), puis la convertit en `cover.png` avec le script `.github/scripts/cover.mjs` ajouté au dépôt (taille et poids vérifiés : 150 Ko au plus).
+
+La publication (automatique, ou un clic sur **Publier** dans l'écran de suivi, onglet Lancement) enchaîne :
 
 1. **Vérifier que tout est prêt** : aucune pull request ouverte, et du code développé sur la branche principale. Sinon, l'appli refuse : elle ne publie jamais le code de démonstration du modèle.
 2. **Contrôle du store** : le workflow `store-check.yml` lance `npx github:GladysAssistant/integration-store . --skip-image-check` sur GitHub. Les erreurs trouvées sont affichées telles quelles.
