@@ -39,8 +39,7 @@ test('a real launch creates and sets up the repository, end to end', async () =>
       'vulnerability-alerts',
     ]);
     assert.deepEqual(repo.workflowPermissions, { default_workflow_permissions: 'read', can_approve_pull_request_reviews: true });
-    assert.ok(repo.topics.includes('gladys-integration-wip'));
-    assert.ok(!repo.topics.includes('gladys-assistant-integration'), 'not the official topic yet');
+    assert.deepEqual(repo.topics, ['gladys-assistant-integration']);
     assert.equal(repo.subscribed, true);
     assert.deepEqual([...repo.labels.keys()], ['claude', 'en cours', 'publication']);
     assert.equal(openSecret(world.github, repo.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-real-secret');
@@ -305,6 +304,36 @@ test('each person launches with their own Claude token, else the shared one', as
     assert.equal(last.status, 'done', summary(last));
     const repo2 = world.github.repos.get('alice/gladys-autre');
     assert.equal(openSecret(world.github, repo2.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-shared-secret');
+  } finally {
+    await world.close();
+  }
+});
+
+test('collaborators are invited and the watch mode follows the settings', async () => {
+  const world = await startWorld();
+  try {
+    assert.equal((await world.call('GET', 'settings')).body.collaborators, 'guim31, cicoub13, William-De71, LM1LC3N7', 'default list');
+    assert.equal((await world.call('PUT', 'settings', { collaborators: 'pas valide!' })).status, 400);
+    await world.call('PUT', 'settings', {
+      collaborators: '@guim31, cicoub13 alice ghost-account',
+      collaboratorPermission: 'maintain',
+      watch: 'participating',
+    });
+    const { body } = await world.call('POST', 'launches', REAL);
+    const done = await world.settle(body.id);
+    const steps = stepsOf(done);
+    const repo = world.github.repos.get('alice/gladys-oral-b');
+    assert.deepEqual(repo.collaborators, { guim31: 'maintain', cicoub13: 'maintain' }, 'the owner is not invited');
+    assert.equal(steps.collaborators.status, 'warning', 'one account does not exist');
+    assert.match(steps.collaborators.message, /Invitation envoyée à guim31, cicoub13 · échec : ghost-account/);
+    assert.equal(repo.subscribed, false);
+    assert.match(steps.watch.message, /participation et @mentions/);
+
+    await world.call('PUT', 'settings', { collaborators: '', watch: 'ignore' });
+    const other = await world.call('POST', 'launches', { ...REAL, displayName: 'Autre', repoName: 'gladys-autre', ideaKey: null });
+    const second = stepsOf(await world.settle(other.body.id));
+    assert.equal(second.collaborators.status, 'skipped');
+    assert.equal(world.github.repos.get('alice/gladys-autre').ignored, true);
   } finally {
     await world.close();
   }

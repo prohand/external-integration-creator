@@ -91,7 +91,7 @@ test('real launch with a reference repository: its CI and options are copied', a
     assert.deepEqual([...repo.labels.keys()], ['bug', 'zigbee']);
     assert.match(steps['repo-settings'].message, /dépôt de référence bob\/gladys-reference/);
     // Topics stay those of the config file (specific to each integration).
-    assert.ok(repo.topics.includes('gladys-integration-wip'));
+    assert.deepEqual(repo.topics, ['gladys-assistant-integration']);
     assert.equal(done.referenceRepo, 'bob/gladys-reference');
   } finally {
     await world.close();

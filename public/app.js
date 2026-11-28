@@ -1757,6 +1757,12 @@ async function showSettings() {
       },
       ...props,
     });
+  const choice = (name, options) =>
+    h('select', {
+      onchange: (e) => {
+        values[name] = e.target.value;
+      },
+    }, options.map(([value, label]) => h('option', { value, selected: settings[name] === value }, label)));
   const message = h('div');
 
   const onSubmit = async (e) => {
@@ -1816,7 +1822,26 @@ async function showSettings() {
           hint: 'Facultatif. Vide = CI du modèle et config/repo-settings.json. Sinon, chaque nouveau dépôt reprend de ce dépôt : workflows (.github/workflows), Dependabot, options de fusion, sécurité, permissions des Actions et étiquettes. Le jeton GitHub doit pouvoir le lire. Modifiable à chaque lancement.',
         }),
         field('Topics en plus', text('extraTopics', { placeholder: 'ex. domotique, zigbee' }), {
-          hint: 'Ajoutés aux dépôts, en plus de gladys-integration-wip.',
+          hint: 'Ajoutés aux dépôts, en plus de gladys-assistant-integration.',
+        }),
+        field('Collaborateurs invités sur chaque nouveau dépôt', text('collaborators', { placeholder: 'ex. guim31, cicoub13', spellcheck: 'false' }), {
+          hint: 'Comptes GitHub, séparés par des virgules. Chacun reçoit une invitation à accepter (par e-mail ou sur GitHub). Vide = personne.',
+        }),
+        field('Droit des collaborateurs', choice('collaboratorPermission', [
+          ['pull', 'Lecture'],
+          ['triage', 'Tri (issues et pull requests)'],
+          ['push', 'Écriture (recommandé)'],
+          ['maintain', 'Maintenance'],
+          ['admin', 'Administration'],
+        ]), {
+          hint: 'Ne compte que pour un dépôt d’organisation : sur un compte personnel, GitHub donne toujours le droit d’écriture.',
+        }),
+        field('Suivi des nouveaux dépôts (Watch)', choice('watch', [
+          ['all', 'Toute l’activité'],
+          ['participating', 'Participation et @mentions seulement'],
+          ['ignore', 'Ignorer'],
+        ]), {
+          hint: 'Le choix « Personnalisé » de GitHub (cocher Issues, Pull requests, Releases, Alertes de sécurité…) n’existe pas dans l’API de GitHub : réglez-le à la main avec le bouton Watch du dépôt.',
         }),
       ),
       h(

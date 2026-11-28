@@ -12,7 +12,7 @@ import { sealSecret } from '../crypto.js';
 import { checkName } from './checks.js';
 import { SOURCE_FILES, buildFiles, dockerImage } from './files.js';
 import { issueBody, issueTitle } from './texts.js';
-import { parseTopics } from '../settings.js';
+import { DEFAULT_SETTINGS, parseLogins, parseTopics } from '../settings.js';
 import { mergeSettings, readReference } from './reference.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -332,22 +332,61 @@ async function stepActionsPermissions(ctx) {
 async function stepTopics(ctx) {
   const { gh, integ } = ctx;
   const cfg = ctx.repoSettings.topics ?? {};
-  const wip = cfg.wip ?? 'gladys-integration-wip';
-  const official = cfg.official ?? 'gladys-assistant-integration';
+  const launch = cfg.launch ?? [cfg.official ?? 'gladys-assistant-integration'];
   let existing = [];
   if (!ctx.dryRun) existing = (await gh.get(`${repoPath(integ)}/topics`)).names ?? [];
   const names = [
-    ...new Set([...existing, wip, ...(cfg.extra ?? []), ...parseTopics(ctx.settings.extraTopics)]),
-  ]
-    .filter((t) => t !== official) // not yet: the store would index an empty integration
-    .slice(0, 20);
+    ...new Set([...existing.filter((t) => t !== cfg.wip), ...launch, ...(cfg.extra ?? []), ...parseTopics(ctx.settings.extraTopics)]),
+  ].slice(0, 20);
   await gh.put(`${repoPath(integ)}/topics`, { names });
   return { message: `${sim(ctx)}Topics : ${names.join(', ')}` };
 }
 
+// GitHub's API has three modes only: the "Custom" choice (Issues, Pull requests,
+// Releases, Security alerts…) is not available outside github.com.
 async function stepWatch(ctx) {
-  await ctx.gh.put(`${repoPath(ctx.integ)}/subscription`, { subscribed: true, ignored: false });
-  return { message: `${sim(ctx)}Dépôt suivi (Watch).` };
+  const mode = ctx.settings.watch ?? DEFAULT_SETTINGS.watch;
+  const path = `${repoPath(ctx.integ)}/subscription`;
+  if (mode === 'participating') {
+    await ctx.gh.delete(path, { allow: [404] });
+    return { message: `${sim(ctx)}Suivi : participation et @mentions seulement (Watch retiré).` };
+  }
+  if (mode === 'ignore') {
+    await ctx.gh.put(path, { subscribed: false, ignored: true });
+    return { message: `${sim(ctx)}Suivi : notifications ignorées.` };
+  }
+  await ctx.gh.put(path, { subscribed: true, ignored: false });
+  return { message: `${sim(ctx)}Suivi : toute l’activité (Watch).` };
+}
+
+// --- collaborators -----------------------------------------------------------------------------
+
+async function stepCollaborators(ctx) {
+  const { gh, integ } = ctx;
+  const settings = { ...DEFAULT_SETTINGS, ...ctx.settings };
+  const permission = settings.collaboratorPermission;
+  const me = ctx.dryRun ? '' : String((await gh.get('/user').catch(() => null))?.login ?? '').toLowerCase();
+  const logins = parseLogins(settings.collaborators).filter(
+    (l) => l.toLowerCase() !== integ.owner.toLowerCase() && l.toLowerCase() !== me,
+  );
+  if (!logins.length) return { status: 'skipped', message: 'Aucun collaborateur à inviter (page Réglages).' };
+  const invited = [];
+  const already = [];
+  const failed = [];
+  for (const login of logins) {
+    try {
+      const { status } = await gh.put(`${repoPath(integ)}/collaborators/${encodeURIComponent(login)}`, { permission });
+      (status === 204 ? already : invited).push(login);
+    } catch (err) {
+      failed.push(`${login} (${err.message})`);
+    }
+  }
+  const parts = [];
+  if (invited.length) parts.push(`${sim(ctx)}invitation envoyée à ${invited.join(', ')}`);
+  if (already.length) parts.push(`déjà collaborateurs : ${already.join(', ')}`);
+  if (failed.length) parts.push(`échec : ${failed.join(' ; ')}`);
+  const message = `${parts.join(' · ')} (droit : ${permission}).`;
+  return { status: failed.length ? 'warning' : 'done', message: message.charAt(0).toUpperCase() + message.slice(1) };
 }
 
 async function stepLabels(ctx) {
@@ -466,7 +505,8 @@ export const STEPS = [
   { id: 'security', title: 'Sécurité', option: 'security', run: stepSecurity },
   { id: 'actions', title: 'Permissions des Actions', option: 'actionsPermissions', run: stepActionsPermissions },
   { id: 'topics', title: 'Topics', option: 'topics', run: stepTopics },
-  { id: 'watch', title: 'Suivre le dépôt (Watch)', option: 'watch', run: stepWatch },
+  { id: 'watch', title: 'Suivi du dépôt (Watch)', option: 'watch', run: stepWatch },
+  { id: 'collaborators', title: 'Inviter les collaborateurs', option: 'collaborators', run: stepCollaborators },
   { id: 'labels', title: 'Étiquettes', option: 'labels', run: stepLabels },
   { id: 'claude-secret', title: 'Secret Claude', option: 'claude', run: stepClaudeSecret },
   { id: 'forum', title: 'Annonce sur le forum (par lot)', option: 'forum', run: stepForumBatch },
@@ -478,8 +518,9 @@ export const OPTIONS = [
   { key: 'settings', label: 'Appliquer les réglages du dépôt (squash, auto-merge, détection des secrets…)' },
   { key: 'security', label: 'Activer les alertes et correctifs de sécurité' },
   { key: 'actionsPermissions', label: 'Régler les permissions des GitHub Actions' },
-  { key: 'topics', label: 'Ajouter les topics (gladys-integration-wip…)' },
-  { key: 'watch', label: 'Suivre le dépôt (Watch)' },
+  { key: 'topics', label: 'Ajouter le topic gladys-assistant-integration' },
+  { key: 'watch', label: 'Régler le suivi du dépôt (Watch, voir Réglages)' },
+  { key: 'collaborators', label: 'Inviter les collaborateurs (voir Réglages)' },
   { key: 'labels', label: 'Créer les étiquettes claude, en cours, publication' },
   { key: 'claude', label: 'Confier le développement à Claude (workflow, secret, @claude)' },
   { key: 'forum', label: 'Annoncer sur le forum, dans le prochain message « Je prends » (par lot)' },

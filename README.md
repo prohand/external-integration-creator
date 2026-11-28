@@ -170,7 +170,7 @@ L'appli utilise un jeton **fine-grained** (plus sûr qu'un jeton classique : les
 
    | Droit | Niveau | À quoi il sert |
    | --- | --- | --- |
-   | Administration | Read and write | créer le dépôt, appliquer ses réglages, topics, alertes de sécurité |
+   | Administration | Read and write | créer le dépôt, appliquer ses réglages, topics, alertes de sécurité, inviter les collaborateurs |
    | Contents | Read and write | personnaliser les fichiers (un seul commit), lire le code |
    | Workflows | Read and write | ajouter `.github/workflows/claude.yml` |
    | Secrets | Read and write | enregistrer le secret `CLAUDE_CODE_OAUTH_TOKEN` |
@@ -326,7 +326,7 @@ Quand le travail de Claude est fusionné sur la branche principale, un clic sur 
 2. **Contrôle du store** : le workflow `store-check.yml` lance `npx github:GladysAssistant/integration-store . --skip-image-check` sur GitHub. Les erreurs trouvées sont affichées telles quelles.
 3. **Release** : le workflow `release.yml` du modèle, en `minor` (réglable dans `config/repo-settings.json`, `publish.release_type`). L'appli suit l'exécution jusqu'au bout (construction de l'image comprise).
 4. **Image téléchargeable sans compte** : l'appli vérifie que `ghcr.io/<compte>/<dépôt>:<version>` se télécharge sans identifiant. Si le paquet est privé, elle affiche le lien vers ses réglages : **Danger Zone → Change visibility → Public**, puis **Relancer**.
-5. **Topic officiel** : `gladys-integration-wip` est remplacé par `gladys-assistant-integration`. L'indexeur du store peut alors trouver l'intégration.
+5. **Topic officiel** : vérifie que `gladys-assistant-integration` est bien là (il est mis dès le lancement ; un ancien `gladys-integration-wip` est retiré). L'indexeur du store peut alors trouver l'intégration.
 6. **Indexeur du store** : l'appli lit `rejected.json` et affiche la raison si l'indexeur refuse l'intégration. Si elle n'est pas encore indexée, **Relancer** vérifie à nouveau plus tard.
 7. **Annonce de la sortie** : l'intégration rejoint le prochain message de sortie du forum (« … sont sorties en v1.1.0 »), à poster depuis **Mes intégrations**, comme le message « Je prends : ».
 
@@ -436,7 +436,11 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 4. **Suivi, onglet Développement** : voir [Suivre le développement en direct](#suivre-le-développement-en-direct).
    Le bouton **Publier**, sous les étapes du lancement : voir [Publier dans le store](#publier-dans-le-store).
 5. **Mes intégrations** : toutes vos intégrations lancées et leur état, et le message « Je prends : » à poster sur le forum pour celles pas encore annoncées. Une simulation peut être oubliée.
-6. **Réglages communs** (pour toute l'appli, modifiables par les administrateurs) : jeton GitHub, compte GitHub cible, topics en plus, jeton Claude commun, nombre de tours de Claude.
+6. **Réglages communs** (pour toute l'appli, modifiables par les administrateurs) : jeton GitHub, compte GitHub cible, dépôt de référence, topics en plus, collaborateurs invités et leur droit, suivi des dépôts (Watch), jeton Claude commun, nombre de tours de Claude, sujet du forum.
+
+   - **Topic** : chaque nouveau dépôt reçoit le topic `gladys-assistant-integration` dès le lancement (réglable dans `config/repo-settings.json`, `topics.launch`).
+   - **Collaborateurs** : par défaut `guim31`, `cicoub13`, `William-De71` et `LM1LC3N7` reçoivent une invitation sur chaque nouveau dépôt, avec le droit « Écriture ». Le droit choisi ne compte que pour un dépôt d'organisation (sur un compte personnel, GitHub donne toujours l'écriture). Le compte propriétaire n'est jamais invité.
+   - **Suivi (Watch)** : toute l'activité, participation et @mentions seulement, ou ignorer. Le choix « Personnalisé » de GitHub (Issues, Pull requests, Releases, Alertes de sécurité) n'existe pas dans l'API de GitHub : il se règle à la main avec le bouton **Watch** du dépôt.
 7. **Mon compte** (réglages personnels) : mot de passe, double authentification, jeton Claude personnel, compte du forum, sessions. Voir [Comptes](#comptes-double-authentification-et-passkeys).
 8. **Utilisateurs** (administrateurs) : comptes, rôles, journal.
 

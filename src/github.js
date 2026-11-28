@@ -12,7 +12,7 @@ import { USER_AGENT } from './http.js';
 export const PERMISSIONS = {
   administration: {
     label: 'Administration',
-    use: 'créer le dépôt, appliquer ses réglages, ses topics et ses alertes de sécurité',
+    use: 'créer le dépôt, appliquer ses réglages, ses topics et ses alertes de sécurité, inviter les collaborateurs',
   },
   contents: { label: 'Contents', use: 'personnaliser les fichiers du dépôt et lire le code' },
   workflows: { label: 'Workflows', use: 'ajouter les workflows dans .github/workflows' },

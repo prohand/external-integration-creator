@@ -364,7 +364,21 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     }
     if (rest === '/subscription' && method === 'PUT') {
       repo.subscribed = body.subscribed;
-      return { body: { subscribed: true } };
+      repo.ignored = body.ignored;
+      return { body: { subscribed: body.subscribed, ignored: body.ignored } };
+    }
+    if (rest === '/subscription' && method === 'DELETE') {
+      repo.subscribed = false;
+      repo.ignored = false;
+      return { status: 204, body: '' };
+    }
+    if ((m = /^\/collaborators\/([^/]+)$/.exec(rest)) && method === 'PUT') {
+      const who = decodeURIComponent(m[1]);
+      if (who === 'ghost-account') return { status: 404, body: { message: 'Not Found' } };
+      repo.collaborators ??= {};
+      if (repo.collaborators[who]) return { status: 204, body: '' };
+      repo.collaborators[who] = body.permission;
+      return { status: 201, body: { id: ++ids, invitee: { login: who }, permissions: body.permission } };
     }
     if (rest === '/labels' && method === 'POST') {
       if (repo.labels.has(body.name)) {

@@ -31,7 +31,23 @@ export const DEFAULT_SETTINGS = {
   extraTopics: '',
   referenceRepo: '', // "owner/repo": CI and repository options copied from it ('' = template + config file)
   forumTopic: '', // id of the community topic ('' = config/repo-settings.json, forum.topic_id)
+  watch: 'all', // notifications of the new repositories: all | participating | ignore
+  collaborators: 'guim31, cicoub13, William-De71, LM1LC3N7', // invited on every new repository
+  collaboratorPermission: 'push', // pull | triage | push | maintain | admin (organizations only)
 };
+
+export const WATCH_MODES = ['all', 'participating', 'ignore'];
+export const COLLABORATOR_PERMISSIONS = ['pull', 'triage', 'push', 'maintain', 'admin'];
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+/** "a, b c" -> ['a', 'b', 'c'] (GitHub logins, no duplicates). */
+export function parseLogins(value) {
+  const seen = new Set();
+  return String(value ?? '')
+    .split(/[,\s]+/)
+    .map((l) => l.trim().replace(/^@/, ''))
+    .filter((l) => l && !seen.has(l.toLowerCase()) && seen.add(l.toLowerCase()));
+}
 
 export function publicSettings(state) {
   const settings = { ...DEFAULT_SETTINGS, ...state.settings };
@@ -82,6 +98,21 @@ export function validateSettingsUpdate(body) {
     const repo = parseReferenceRepo(body.referenceRepo);
     if (repo === null) throw new ApiError(400, 'Dépôt de référence invalide : écrivez propriétaire/dépôt (ex. mon-compte/gladys-mon-integration).');
     settings.referenceRepo = repo;
+  }
+  if (body.watch !== undefined) {
+    if (!WATCH_MODES.includes(body.watch)) throw new ApiError(400, 'Suivi des dépôts : valeur inconnue.');
+    settings.watch = body.watch;
+  }
+  if (body.collaborators !== undefined) {
+    const logins = parseLogins(body.collaborators);
+    const bad = logins.find((l) => !GITHUB_LOGIN.test(l));
+    if (bad) throw new ApiError(400, `Compte GitHub invalide : « ${bad} ».`);
+    if (logins.length > 20) throw new ApiError(400, '20 collaborateurs au plus.');
+    settings.collaborators = logins.join(', ');
+  }
+  if (body.collaboratorPermission !== undefined) {
+    if (!COLLABORATOR_PERMISSIONS.includes(body.collaboratorPermission)) throw new ApiError(400, 'Droit des collaborateurs inconnu.');
+    settings.collaboratorPermission = body.collaboratorPermission;
   }
   if (body.forumTopic !== undefined) {
     const id = parseTopicId(body.forumTopic);
