@@ -347,6 +347,16 @@ async function stepTopics(ctx) {
 async function stepWatch(ctx) {
   const mode = ctx.settings.watch ?? DEFAULT_SETTINGS.watch;
   const path = `${repoPath(ctx.integ)}/subscription`;
+  // A fine-grained token cannot change a subscription (its "Watching" permission
+  // only lists them): nothing to try, the reminder of « Mes intégrations » says what to do.
+  if (String(ctx.gh.token ?? '').startsWith('github_pat_')) {
+    ctx.integ.watchMode = 'manual';
+    return {
+      status: 'skipped',
+      message:
+        'Jeton fine-grained : GitHub ne permet pas de régler le suivi avec ce type de jeton. Le dépôt garde le suivi par défaut ; réglez « Watch → Custom » à la main (rappel dans « Mes intégrations »).',
+    };
+  }
   ctx.integ.watchMode = mode;
   if (mode === 'custom') {
     // Not watched; the issues and pull requests are subscribed one by one (src/live/threads.js).
@@ -449,7 +459,8 @@ async function stepForumBatch(ctx) {
   }
   integ.forum = { ...integ.forum, queuedAt: integ.forum?.queuedAt ?? new Date().toISOString() };
   return {
-    message: 'Ajoutée au prochain message « Je prends » : à poster depuis « Mes intégrations », avec les autres.',
+    status: (ctx.settings.forumAnnounce ?? DEFAULT_SETTINGS.forumAnnounce) === 'auto' ? 'warning' : 'done',
+    message: 'Pas encore annoncée : le message « Je prends » est à poster depuis « Mes intégrations » (compte du forum non connecté, ou envoi en échec).',
   };
 }
 
@@ -532,6 +543,6 @@ export const OPTIONS = [
   { key: 'collaborators', label: 'Inviter les collaborateurs (voir Réglages)' },
   { key: 'labels', label: 'Créer les étiquettes claude, en cours, publication' },
   { key: 'claude', label: 'Confier le développement à Claude (workflow, secret, @claude)' },
-  { key: 'forum', label: 'Annoncer sur le forum, dans le prochain message « Je prends » (par lot)' },
+  { key: 'forum', label: 'Annoncer sur le forum (« Je prends » : automatique avant le lancement, ou depuis « Mes intégrations », selon Réglages)' },
   { key: 'issue', label: 'Créer l’issue de suivi avec la check-list' },
 ];

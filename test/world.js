@@ -7,7 +7,8 @@ import { startApp } from './helpers.js';
 
 export const HEADERS = { 'x-requested-with': 'integration-creator', 'content-type': 'application/json' };
 
-export async function startWorld({ env = {}, github = {}, forum = {}, store = {}, githubToken = 'test-token' } = {}) {
+// forumAnnounce: the older tests check the manual forum flow; 'auto' is tested on its own.
+export async function startWorld({ env = {}, github = {}, forum = {}, store = {}, githubToken = 'test-token', forumAnnounce = 'manual' } = {}) {
   const fakes = {
     tracker: await startFakeTracker(),
     github: await startFakeGitHub(github),
@@ -26,6 +27,9 @@ export async function startWorld({ env = {}, github = {}, forum = {}, store = {}
     BRANCH_WAIT_SECONDS: '2',
     ...env,
   }, { githubToken });
+  await app.db.update((state) => {
+    state.settings.forumAnnounce = forumAnnounce;
+  });
   const call = async (method, path, body) => {
     const res = await fetch(`${app.base}/api/${path}`, {
       method,

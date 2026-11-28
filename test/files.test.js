@@ -136,3 +136,14 @@ test('the new repository is built on the Gladys SDK: rules for Claude, README, i
   assert.match(issue, /^@claude Développe cette intégration Gladys avec le SDK officiel/);
   assert.match(issue, /- \[ \] SDK `@gladysassistant\/integration-sdk` à sa dernière version/);
 });
+
+test('the cover is drawn by Claude: script, permission and instructions in the new repository', () => {
+  const { files } = buildFiles(INTEG, TEMPLATE_FILES, 'main');
+  assert.match(files['.github/scripts/cover.mjs'], /docs\/cover\.svg/);
+  assert.match(files['.github/scripts/cover.mjs'], /800×534/);
+  assert.match(files['.github/workflows/claude.yml'], /Bash\(node \.github\/scripts\/cover\.mjs\*\)/);
+  assert.match(files['CLAUDE.md'], /Image de couverture \(obligatoire, ne pas garder celle du modèle\)/);
+  assert.match(files['CLAUDE.md'], /npm install --no-save @resvg\/resvg-js/);
+  const issue = issueBody({ ...INTEG, claude: true });
+  assert.match(issue, /- \[ \] Image de couverture `cover\.png` dessinée pour l’intégration/);
+});

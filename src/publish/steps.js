@@ -200,7 +200,15 @@ async function stepRelease(ctx) {
   }
 
   const manifest = JSON.parse((await gh.readFile(integ.owner, integ.repoName, 'gladys-assistant-integration.json', branch)) ?? '{}');
-  integ.release = { version: manifest.version, image: manifest.docker_image, runUrl: run.html_url, at: new Date().toISOString() };
+  integ.release = {
+    version: manifest.version,
+    image: manifest.docker_image,
+    runUrl: run.html_url,
+    at: new Date().toISOString(),
+    // Name and descriptions as Claude finished them: used in the « sorties » message.
+    name: typeof manifest.name === 'string' ? manifest.name : null,
+    description: manifest.description && typeof manifest.description === 'object' ? manifest.description : null,
+  };
   integ.links = { ...integ.links, release: `https://github.com/${integ.owner}/${integ.repoName}/releases/tag/v${manifest.version}` };
   return { message: `Version ${manifest.version} publiée (image ${manifest.docker_image}).` };
 }
@@ -301,7 +309,12 @@ async function stepForumRelease(ctx) {
     return { message: `Sortie déjà annoncée (message n° ${integ.forum.released.postNumber}).` };
   }
   integ.forum = { ...integ.forum, releaseQueuedAt: new Date().toISOString() };
-  return { message: 'Ajoutée au prochain message « sorties » du forum : à poster depuis « Mes intégrations ».' };
+  const auto = (ctx.settings?.forumAnnounce ?? 'auto') === 'auto';
+  return {
+    message: auto
+      ? `Message « sorties » posté automatiquement à la fin${integ.batchId ? ', quand toutes les intégrations du lot seront publiées' : ''} (sinon : depuis « Mes intégrations »).`
+      : 'Ajoutée au prochain message « sorties » du forum : à poster depuis « Mes intégrations ».',
+  };
 }
 
 export const PUBLISH_STEPS = [

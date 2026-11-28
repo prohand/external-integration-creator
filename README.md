@@ -176,13 +176,14 @@ L'appli utilise un jeton **fine-grained** (plus sûr qu'un jeton classique : les
    | Secrets | Read and write | enregistrer le secret `CLAUDE_CODE_OAUTH_TOKEN` |
    | Issues | Read and write | issue de suivi, étiquettes, messages à Claude |
    | Actions | Read and write | lancer la release, la CI, suivre les exécutions |
+   | Pull requests | Read and write | ouvrir la pull request de Claude et, en « tout automatique », fusionner les pull requests à CI verte (Claude, Dependabot) |
    | Metadata | Read-only | obligatoire (coché d'office) |
 
 8. **Account permissions** :
 
    | Droit | Niveau | À quoi il sert |
    | --- | --- | --- |
-   | Watching | Read and write | suivre (« Watch ») le nouveau dépôt |
+   | Watching | Read-only | lire les dépôts suivis (test du jeton). Avec un jeton fine-grained, GitHub ne permet **pas** de régler le suivi d'un dépôt, même en « Read and write » : l'étape « Suivi du dépôt » est sautée et le réglage se fait à la main (rappel dans **Mes intégrations**) |
 
 9. Cliquez sur **Generate token** et copiez le jeton (`github_pat_…`).
 10. Dans l'appli, collez-le et cliquez sur **Enregistrer** : il est gardé dans `/data` et n'est **jamais réaffiché**. Pas besoin de redémarrer. Deux possibilités :
@@ -296,7 +297,7 @@ Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez 
 
 - Tout est vérifié avant de commencer (idées encore libres, noms de dépôts) : si une idée pose problème, rien n'est créé.
 - Les lancements se font **l'un après l'autre** (pour ménager les limites de GitHub), chacun avec les mêmes étapes qu'un lancement normal.
-- À la fin, **un seul message « Je prends : »** est posté dans le sujet du forum pour toutes les intégrations bien lancées (case cochée par défaut, compte du forum connecté). Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
+- **Avant les lancements**, un seul message « Je prends : » avec la liste est posté dans le sujet du forum (case cochée par défaut en mode automatique, compte du forum connecté). Les noms sont vérifiés d'abord : si l'un est déjà pris, rien n'est lancé ni annoncé. Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
 - La case **Confier à Claude** peut être décochée : avec Claude, les dépôts sont développés en même temps, ce qui consomme vite les limites de l'abonnement.
 - La page du lot montre l'avancement ; les lots récents sont listés dans **Mes intégrations**. Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
 
@@ -326,7 +327,17 @@ Bon à savoir :
 
 ## Publier dans le store
 
-Quand le travail de Claude est fusionné sur la branche principale, un clic sur **Publier** (écran de suivi, onglet Lancement) enchaîne :
+**Fin du développement automatique** (Réglages → Forum et publication → **Fin du développement**, vérifié toutes les 5 minutes) :
+
+- **Tout automatique** (par défaut) : quand Claude a fini et poussé sa branche, l'appli ouvre la pull request et lance la CI. Si la CI échoue, elle demande à Claude de corriger (une fois par commit, 3 fois au plus). Si la CI est verte, elle fusionne la pull request, puis lance la publication ci-dessous et l'annonce de la sortie sur le forum. Les pull requests de **Dependabot** dont les vérifications sont toutes vertes sont aussi fusionnées, sur tous les dépôts lancés.
+- **Publication automatique** : vous relisez et fusionnez vous-même la pull request ; la publication part dès qu'elle est fusionnée.
+- **Manuelle** : le bouton **Publier**.
+
+Le nom affiché dans Gladys est limité à **30 caractères** (règle du store) : le formulaire le refuse au-delà, et le lancement en un clic le raccourcit (« Navitia (réseaux de transport français) » → « Navitia »).
+
+**Image de couverture** : c'est Claude qui la dessine pendant le développement (`docs/cover.svg`, 800×534, sans logo copié), puis la convertit en `cover.png` avec le script `.github/scripts/cover.mjs` ajouté au dépôt (taille et poids vérifiés : 150 Ko au plus).
+
+La publication (automatique, ou un clic sur **Publier** dans l'écran de suivi, onglet Lancement) enchaîne :
 
 1. **Vérifier que tout est prêt** : aucune pull request ouverte, et du code développé sur la branche principale. Sinon, l'appli refuse : elle ne publie jamais le code de démonstration du modèle.
 2. **Contrôle du store** : le workflow `store-check.yml` lance `npx github:GladysAssistant/integration-store . --skip-image-check` sur GitHub. Les erreurs trouvées sont affichées telles quelles.
@@ -334,7 +345,7 @@ Quand le travail de Claude est fusionné sur la branche principale, un clic sur 
 4. **Image téléchargeable sans compte** : l'appli vérifie que `ghcr.io/<compte>/<dépôt>:<version>` se télécharge sans identifiant. Si le paquet est privé, elle affiche le lien vers ses réglages : **Danger Zone → Change visibility → Public**, puis **Relancer**.
 5. **Topic officiel** : vérifie que `gladys-assistant-integration` est bien là (il est mis dès le lancement ; un ancien `gladys-integration-wip` est retiré). L'indexeur du store peut alors trouver l'intégration.
 6. **Indexeur du store** : l'appli lit `rejected.json` et affiche la raison si l'indexeur refuse l'intégration. Si elle n'est pas encore indexée, **Relancer** vérifie à nouveau plus tard.
-7. **Annonce de la sortie** : l'intégration rejoint le prochain message de sortie du forum (« … sont sorties en v1.1.0 »), à poster depuis **Mes intégrations**, comme le message « Je prends : ».
+7. **Annonce de la sortie** : en mode automatique, le message « … sont sorties en v1.1.0 » est posté dès la fin de la publication (pour un lot : quand toutes ses intégrations sont publiées, en un seul message). En mode manuel, il est à poster depuis **Mes intégrations**.
 
 Si une étape échoue, corrigez le problème puis cliquez sur **Relancer** sur cette étape : la publication reprend là où elle s'est arrêtée. Une release en échec est relancée sur la même version (« re-run failed jobs ») : jamais deux montées de version pour une seule publication.
 
@@ -345,7 +356,8 @@ Sur le forum Gladys, on n'ouvre **pas un sujet par intégration**. Les lancement
 L'appli fait pareil :
 
 - au lancement, l'intégration est mise de côté pour le **prochain lot** ;
-- dans **Mes intégrations**, le bloc « Annonces sur le forum » prépare le message « Je prends : » avec toutes les intégrations en attente. Vous choisissez lesquelles annoncer, vous relisez et modifiez le texte, puis vous cliquez sur **Poster sur le forum** (avec une confirmation) ;
+- **mode automatique** (par défaut, **Réglages → Forum Gladys → Annonces sur le forum**) : le message « Je prends : » est posté **avant** chaque lancement ou lot, une fois les noms vérifiés, et le message « sorties » à la fin des publications. Si le compte du forum n'est pas connecté (ou si l'envoi échoue), l'étape « Annonce sur le forum » est en avertissement et le message attend dans **Mes intégrations** ;
+- **mode manuel**, ou en secours : dans **Mes intégrations**, le bloc « Annonces sur le forum » prépare le message « Je prends : » avec toutes les intégrations en attente. Vous choisissez lesquelles annoncer, vous relisez et modifiez le texte, puis vous cliquez sur **Poster sur le forum** (avec une confirmation) ;
 - avant chaque lancement (et pendant la saisie du nom), l'appli lit ce sujet pour savoir si l'intégration est **déjà prise** :
   - un message qui la réserve (« Je prends X », « Je prends X et Y », « Je prends : » suivi d'une liste, « Je me lance sur X », « J'ai pris X », « Je suis sur X »…) compte comme **pris** : le nom est refusé, avec le lien vers le message ;
   - vos propres « Je prends » (compte du forum connecté) ne vous bloquent pas ;
@@ -446,7 +458,7 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 
    - **Topic** : chaque nouveau dépôt reçoit le topic `gladys-assistant-integration` dès le lancement (réglable dans `config/repo-settings.json`, `topics.launch`).
    - **Collaborateurs** : par défaut `guim31`, `cicoub13`, `William-De71` et `LM1LC3N7` reçoivent une invitation sur chaque nouveau dépôt, avec le droit « Écriture ». Le droit choisi ne compte que pour un dépôt d'organisation (sur un compte personnel, GitHub donne toujours l'écriture). Le compte propriétaire n'est jamais invité.
-   - **Suivi (Watch)** : le choix « Personnalisé » de GitHub (Issues, Pull requests, Releases, Alertes de sécurité) n'existe pas dans son API (ni REST, ni GraphQL). Le mode par défaut, **« Issues et pull requests »**, s'en approche : le dépôt est en « participation et @mentions », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes en arrière-plan), y compris les pull requests de correctifs de sécurité de Dependabot. Les releases ne sont pas suivies, ni les alertes de sécurité sans correctif. Autres choix : toute l'activité, participation seulement, ignorer.
+   - **Suivi (Watch)** : ne s'applique qu'avec un **jeton classique** (`ghp_…`) ; avec un jeton fine-grained, GitHub ne permet pas de régler le suivi d'un dépôt (l'étape est sautée, voir le rappel ci-dessous). Le choix « Personnalisé » de GitHub (Issues, Pull requests, Releases, Alertes de sécurité) n'existe pas dans son API (ni REST, ni GraphQL). Le mode par défaut, **« Issues et pull requests »**, s'en approche : le dépôt est en « participation et @mentions », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes en arrière-plan), y compris les pull requests de correctifs de sécurité de Dependabot. Les releases ne sont pas suivies, ni les alertes de sécurité sans correctif. Autres choix : toute l'activité, participation seulement, ignorer.
    - **Rappel « Security alerts »** : comme GitHub ne permet pas de cocher « Security alerts » automatiquement, **Mes intégrations** liste chaque nouveau dépôt (lancements réels) avec un lien direct : **Watch → Custom → Security alerts → Apply**, puis **Fait**. Le bouton **Tout marquer comme fait** vide la liste d'un coup. La page d'un lot terminé le rappelle aussi.
 7. **Mon compte** (réglages personnels) : mot de passe, double authentification, jeton Claude personnel, compte du forum, sessions. Voir [Comptes](#comptes-double-authentification-et-passkeys).
 8. **Utilisateurs** (administrateurs) : comptes, rôles, journal.

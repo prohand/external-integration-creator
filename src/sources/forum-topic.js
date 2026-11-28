@@ -128,7 +128,7 @@ export function claimNames(text) {
   const out = [];
   const aliases = [];
   const main = String(text ?? '').replace(/\(([^)]*)\)/g, (all, inner) => {
-    if (!/aveugle|\bP\d|n°|%|\d{2,}/i.test(inner)) aliases.push(inner);
+    if (!/aveugle|\bP\d|n°|%|\d{2,}|home assistant/i.test(inner)) aliases.push(inner);
     return ' ';
   });
   for (const part of [main, ...aliases].flatMap((t) => t.split(/\s*(?:,|\/|\+|&|\bet\b|\band\b)\s*/i))) {

@@ -282,7 +282,7 @@ function renderBatchBar() {
   }
   const s = state.status;
   const simulated = s.dryRun || !s.realLaunch;
-  const announce = h('input', { type: 'checkbox', checked: !simulated, disabled: simulated });
+  const announce = h('input', { type: 'checkbox', checked: !simulated && s.forumAnnounce !== 'manual', disabled: simulated });
   const claude = h('input', { type: 'checkbox', checked: s.claudeTokenSet, disabled: !s.claudeTokenSet });
   const launch = h('button', {
     class: 'button button-primary',
@@ -293,7 +293,7 @@ function renderBatchBar() {
       const message = simulated
         ? `Simuler le lancement de ${n} intégrations ?\n\n- ${names.join('\n- ')}\n\nRien ne sera créé.`
         : `Lancer ${n} intégrations ?\n\n- ${names.join('\n- ')}\n\n${n} dépôts publics seront créés sur ${s.owner ?? '?'}, l’un après l’autre.` +
-          `${announce.checked ? '\nÀ la fin, un seul message « Je prends : » est posté sur le forum pour les intégrations lancées.' : ''}` +
+          `${announce.checked ? '\nAvant les lancements, un seul message « Je prends : » est posté sur le forum avec la liste (noms vérifiés d’abord).' : ''}` +
           `${claude.checked ? `\n\nClaude travaillera sur les ${n} dépôts en même temps : cela consomme vite les limites de l’abonnement.` : ''}`;
       if (!confirm(message)) return;
       e.currentTarget.disabled = true;
@@ -317,7 +317,7 @@ function renderBatchBar() {
         h('strong', {}, `${n} idée${n > 1 ? 's' : ''} dans le lot`),
         h('span', { class: 'muted small' }, [...state.selection.values()].join(', ')),
       ),
-      h('label', { class: 'check-line small' }, announce, ' Un message « Je prends : » sur le forum à la fin'),
+      h('label', { class: 'check-line small' }, announce, ' Un message « Je prends : » sur le forum avant les lancements'),
       h('label', { class: 'check-line small' }, claude, ' Confier à Claude'),
       h('button', {
         class: 'button small',
@@ -571,7 +571,7 @@ async function showLaunch(key) {
     type: 'text',
     value: form.displayName,
     required: true,
-    maxlength: 60,
+    maxlength: 30, // store rule (manifest.name)
     oninput: (e) => {
       form.displayName = e.target.value;
       if (!form.repoEdited) {
@@ -1026,6 +1026,8 @@ function renderFollow() {
     links.repo && linkOrText(links.repo, 'Dépôt', sim),
     links.issue && linkOrText(links.issue, 'Issue de suivi', sim),
     links.actions && linkOrText(links.actions, 'Actions', sim),
+    // github.dev: GitHub's editor in the browser, always available (Codespaces needs a quota).
+    links.repo && linkOrText(links.repo.replace(/^https:\/\/github\.com\//, 'https://github.dev/'), 'Ouvrir dans github.dev', sim),
     links.codespaces && linkOrText(links.codespaces, 'Ouvrir dans Codespaces', sim),
     links.forum && linkOrText(links.forum, 'Annonce sur le forum', sim),
     links.release && extLink(links.release, `Release v${integ.release?.version ?? ''}`),
@@ -1458,15 +1460,14 @@ async function showBatch(id) {
             l.status === 'gone' ? h('span', { class: 'mine-name' }, l.displayName) : h('a', { href: `#/suivi/${l.id}`, class: 'mine-name' }, l.displayName),
             h('span', { class: 'muted small' }, l.message ?? l.repo ?? '')),
           statusBadge(l.status, labels)))),
+      forum?.status === 'posted'
+        ? h('div', { class: 'alert alert-ok' }, `Message « Je prends : » posté sur le forum avant les lancements, pour ${forum.count} intégration${forum.count > 1 ? 's' : ''} : `, extLink(forum.url, `message n° ${forum.postNumber}`))
+        : forum
+          ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, forum.message, ' ', h('a', { href: '#/mes-integrations' }, 'Mes intégrations'))
+          : null,
       batch.status !== 'done'
-        ? h('div', { class: 'alert alert-info' }, batch.announce && !batch.simulate
-            ? 'Le message « Je prends : » sera posté sur le forum quand tous les lancements seront finis.'
-            : 'Lancements en cours…')
-        : forum?.status === 'posted'
-          ? h('div', { class: 'alert alert-ok' }, `Message « Je prends : » posté sur le forum pour ${forum.count} intégration${forum.count > 1 ? 's' : ''} : `, extLink(forum.url, `message n° ${forum.postNumber}`))
-          : forum
-            ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, forum.message, ' ', h('a', { href: '#/mes-integrations' }, 'Mes intégrations'))
-            : h('div', { class: 'alert alert-ok' }, batch.simulate ? 'Simulation terminée : rien n’a été créé ni posté.' : 'Lot terminé.'),
+        ? h('div', { class: 'alert alert-info' }, 'Lancements en cours…')
+        : h('div', { class: 'alert alert-ok' }, batch.simulate ? 'Simulation terminée : rien n’a été créé ni posté.' : 'Lot terminé.'),
       batch.status === 'done' && !batch.simulate
         ? h('div', { class: 'alert alert-info' },
             'Pensez à activer les alertes de sécurité (Watch → Custom → Security alerts) sur les nouveaux dépôts : la liste est dans ',
@@ -1597,9 +1598,9 @@ async function renderWatchReminders() {
     h('section', { class: 'panel' },
       h('h2', {}, `Alertes de sécurité à activer sur GitHub : ${n} dépôt${n > 1 ? 's' : ''}`),
       h('p', { class: 'muted small' },
-        'GitHub ne permet pas de le faire automatiquement. Pour chaque dépôt : ouvrez-le, cliquez sur ',
-        h('strong', {}, 'Watch'), ' → ', h('strong', {}, 'Custom'), ', cochez ', h('strong', {}, 'Security alerts'),
-        ' (et Issues, Pull requests si vous le souhaitez), puis ', h('strong', {}, 'Apply'), '. Cliquez ensuite sur « Fait ».'),
+        'GitHub ne permet pas de le faire automatiquement (et pas du tout avec un jeton fine-grained). Pour chaque dépôt : ouvrez-le, cliquez sur ',
+        h('strong', {}, 'Watch'), ' → ', h('strong', {}, 'Custom'), ', cochez ', h('strong', {}, 'Issues'), ', ', h('strong', {}, 'Pull requests'),
+        ' et ', h('strong', {}, 'Security alerts'), ', puis ', h('strong', {}, 'Apply'), '. Cliquez ensuite sur « Fait ».'),
       h('ul', { class: 'list' }, list.map((r) =>
         h('li', {},
           h('span', { class: 'list-main' },
@@ -1907,7 +1908,7 @@ async function showSettings() {
           ['participating', 'Participation et @mentions seulement'],
           ['ignore', 'Ignorer'],
         ]), {
-          hint: 'Le choix « Personnalisé » de GitHub n’existe pas dans son API. « Issues et pull requests » s’en approche : le dépôt est en « participation seulement », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes), y compris les correctifs de sécurité de Dependabot. Les releases ne sont pas suivies.',
+          hint: 'Ne s’applique qu’avec un jeton classique (ghp_…) : avec un jeton fine-grained (github_pat_…), GitHub ne permet pas de régler le suivi, il se fait à la main (rappel dans « Mes intégrations »). Le choix « Personnalisé » de GitHub n’existe pas dans son API ; « Issues et pull requests » s’en approche : dépôt en « participation seulement » et abonnement à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes).',
         }),
       ),
       h(
@@ -1964,6 +1965,19 @@ async function showSettings() {
         }),
       ),
       h('fieldset', {}, h('legend', {}, 'Forum Gladys'),
+        field('Fin du développement', choice('autoPublish', [
+          ['merge', 'Tout automatique : fusion des pull requests à CI verte, puis publication'],
+          ['publish', 'Publication automatique dès que vous fusionnez la pull request'],
+          ['off', 'Manuelle (bouton « Publier »)'],
+        ]), {
+          hint: 'Tout automatique : quand Claude a fini, l’appli ouvre sa pull request et lance la CI ; si la CI échoue, elle demande à Claude de corriger (3 fois au plus) ; si elle est verte, elle fusionne, puis publie (contrôle du store, release, topic, store) et annonce la sortie. Les pull requests de Dependabot à CI verte sont aussi fusionnées. Vérifié toutes les 5 minutes.',
+        }),
+        field('Annonces sur le forum', choice('forumAnnounce', [
+          ['auto', 'Automatiques'],
+          ['manual', 'Manuelles (depuis « Mes intégrations »)'],
+        ]), {
+          hint: 'Automatiques : le message « Je prends : » (avec la liste) est posté avant les lancements, une fois les noms vérifiés ; le message « … sont sorties » est posté à la fin des publications (pour un lot : quand toutes ses intégrations sont publiées). Il faut que la personne qui lance ait connecté son compte du forum ; sinon, les messages attendent dans « Mes intégrations ».',
+        }),
         field('Sujet des intégrations (lien)', text('forumTopic', { placeholder: s.forumTopicUrl, spellcheck: 'false' }), {
           hint: h('span', {},
             'Le sujet où sont listées les idées et où chacun écrit « Je prends … ». Il est lu pour savoir si une intégration est déjà prise, et l’appli y poste ses annonces. Vide = valeur par défaut. Actuel : ',

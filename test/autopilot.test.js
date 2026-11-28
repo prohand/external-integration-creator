@@ -1,0 +1,102 @@
+// Automatic end of development: Claude's pull request opened, CI started,
+// failures sent back to Claude, merged when green, then published and announced;
+// Dependabot's green pull requests merged too.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { FORM, startWorld } from './world.js';
+
+const REPO = 'alice/gladys-oral-b';
+const BRANCH = 'claude/issue-1-20260101-1200';
+
+async function launched(world) {
+  await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-real-secret-0123456789abcdefABCD' });
+  const { body } = await world.call('POST', 'launches', { ...FORM, simulate: false });
+  const done = await world.settle(body.id);
+  assert.equal(done.status, 'done');
+  return done;
+}
+
+test('tout automatique: Claude’s PR opened, CI failure sent back once, merged when green, then published and announced', async () => {
+  const world = await startWorld({ forumAnnounce: 'auto' });
+  world.ghcr.public.add(REPO);
+  try {
+    await world.connectForum();
+    const integ = await launched(world);
+    const pilot = world.app.autopilot;
+    const repo = world.github.repos.get(REPO);
+    const check = () => pilot.check(world.app.db.read().integrations.find((i) => i.id === integ.id));
+
+    // Claude is still working: nothing.
+    world.github.pushBranch(REPO, BRANCH, ['feat: Oral-B client'], [{ filename: 'src/oralb.js', status: 'added', additions: 10, deletions: 0 }]);
+    const claudeRun = world.github.addRun(REPO, { path: '.github/workflows/claude.yml', status: 'in_progress', conclusion: null });
+    assert.equal(await check(), 'claude-working');
+
+    // Claude has finished: the pull request is opened, then its CI is started.
+    claudeRun.status = 'completed';
+    claudeRun.conclusion = 'success';
+    assert.equal(await check(), 'pr-opened');
+    const pr = repo.pulls.find((p) => p.head.ref === BRANCH);
+    assert.ok(pr && pr.state === 'open');
+    assert.equal(await check(), 'ci-requested');
+    assert.ok(repo.dispatches.some((d) => d.workflow === 'ci.yml' && d.ref === BRANCH));
+
+    // Failed CI: Claude is asked to fix it, once for this commit.
+    const firstSha = repo.refs[BRANCH];
+    world.github.addRun(REPO, {
+      path: '.github/workflows/ci.yml',
+      head_sha: firstSha,
+      conclusion: 'failure',
+      jobs: [{ name: 'test (22)', conclusion: 'failure', steps: [{ name: 'npm test', conclusion: 'failure' }] }],
+    });
+    assert.equal(await check(), 'fix-asked');
+    assert.match(repo.comments.at(-1).body, /^@claude La CI échoue sur la pull request #\d+ .*test \(22\) → npm test/);
+    assert.equal(await check(), 'ci-failed', 'not asked twice for the same commit');
+
+    // Fixed: green CI on the new commit, merged, then published.
+    world.github.pushBranch(REPO, BRANCH, ['feat: Oral-B client', 'fix: tests'], []);
+    pr.head.sha = repo.refs[BRANCH];
+    world.github.addRun(REPO, { path: '.github/workflows/ci.yml', head_sha: repo.refs[BRANCH], conclusion: 'success' });
+    assert.equal(await check(), 'merged');
+    assert.equal(pr.state, 'closed');
+    assert.ok(pr.merged_at);
+    const published = await world.settlePublish(integ.id);
+    assert.equal(published.publish.status, 'warning', JSON.stringify(published.publish.stepList.map((s) => [s.id, s.status])));
+    assert.equal(published.release.version, '1.1.0');
+    // The « sorties » message follows.
+    const topic = () => world.forum.posts.filter((p) => p.topic_id === 10385);
+    const end = Date.now() + 3000;
+    while (!topic().some((p) => /est sortie en v1\.1\.0/.test(p.raw)) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(topic().some((p) => /^\*\*Oral-B\*\* est sortie en v1\.1\.0 \(réservée au \[n° \d+\]/.test(p.raw)));
+    assert.equal(await pilot.check(world.app.db.read().integrations.find((i) => i.id === integ.id)), 'already-published');
+  } finally {
+    await world.close();
+  }
+});
+
+test('Dependabot: green pull requests merged, the others left alone; « publish » mode does not merge', async () => {
+  const world = await startWorld();
+  try {
+    const integ = await launched(world);
+    const repo = world.github.repos.get(REPO);
+    const green = world.github.addPull(REPO, { title: 'Bump actions/setup-node from 6 to 7', branch: 'dependabot/setup-node', checks: ['success', 'success', 'skipped'] });
+    const red = world.github.addPull(REPO, { title: 'Bump x', branch: 'dependabot/x', checks: ['success', 'failure'] });
+    const running = world.github.addPull(REPO, { title: 'Bump y', branch: 'dependabot/y', checks: ['running'] });
+    const human = world.github.addPull(REPO, { title: 'My change', author: 'bob', branch: 'bob/change' });
+
+    await world.call('PUT', 'settings', { autoPublish: 'publish' });
+    await world.app.autopilot.checkAll();
+    assert.equal(green.state, 'open', 'publish mode: no automatic merge');
+
+    await world.call('PUT', 'settings', { autoPublish: 'merge' });
+    const merged = await world.app.autopilot.mergeDependabot(world.app.db.read().integrations.find((i) => i.id === integ.id));
+    assert.deepEqual(merged, [green.number]);
+    assert.equal(green.state, 'closed');
+    assert.deepEqual([red.state, running.state, human.state], ['open', 'open', 'open']);
+    assert.ok(Object.keys(world.github.filesOf(repo)).includes(`merged-${green.number}.txt`), 'merged on main');
+
+    assert.equal((await world.call('PUT', 'settings', { autoPublish: 'always' })).status, 400);
+  } finally {
+    await world.close();
+  }
+});

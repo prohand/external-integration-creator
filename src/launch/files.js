@@ -11,6 +11,7 @@ import {
   changelogText,
   ciWithDispatch,
   claudeMdText,
+  coverScriptText,
   claudeWorkflow,
   docText,
   readmeText,
@@ -107,6 +108,8 @@ export function buildFiles(integ, sources, branch) {
   }
   files['CHANGELOG.md'] = changelogText(sources['CHANGELOG.md'], { ...integ, repoUrl, branch });
   files['CLAUDE.md'] = claudeMdText(sources['CLAUDE.md'], { ...integ, sdk });
+  // Claude draws docs/cover.svg; this script turns it into cover.png.
+  files['.github/scripts/cover.mjs'] = coverScriptText();
 
   const ci = sources['.github/workflows/ci.yml'];
   const versions = actionVersions(ci);

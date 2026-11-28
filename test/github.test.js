@@ -12,7 +12,7 @@ test('a missing permission is named, with what it is used for', async () => {
   try {
     await assert.rejects(gh.put('/repos/alice/r/subscription', { subscribed: true }), (err) => {
       assert.equal(err.status, 403);
-      assert.equal(err.message, 'Droit manquant sur le jeton GitHub : Watching (droit du compte) (écriture) : sert à suivre (« Watch ») le nouveau dépôt.');
+      assert.equal(err.message, 'Droit manquant sur le jeton GitHub : Watching (dans « Account permissions » du jeton) (écriture) : sert à régler le suivi (« Watch ») du nouveau dépôt et s’abonner à ses issues et pull requests.');
       return true;
     });
     await assert.rejects(new GitHub({ apiUrl: fake.url, token: 'wrong' }).put('/repos/alice/r/topics', { names: [] }), /Jeton GitHub refusé/);
@@ -60,4 +60,12 @@ test('an unreachable source is reported as unknown, not as free', async () => {
   assert.equal(report.unknown, 1);
   assert.equal(report.conflicts, 0);
   assert.match(report.checks.find((c) => c.source === 'store').message, /store down/);
+});
+
+test('a 403 without the permission header names the usual permission of the call', async () => {
+  const { guessPermission, describePermissions } = await import('../src/github.js');
+  assert.equal(guessPermission('/repos/a/b/subscription'), 'watching=write');
+  assert.equal(guessPermission('/repos/a/b/collaborators/guim31'), 'administration=write');
+  assert.equal(guessPermission('/repos/a/b/contents/x'), null);
+  assert.match(describePermissions(guessPermission('/repos/a/b/subscription')), /Watching \(dans « Account permissions » du jeton\) \(écriture\)/);
 });

@@ -1,0 +1,163 @@
+// -----------------------------------------------------------------------------
+// Automatic end of development (Réglages → « Fin du développement »):
+//   - merge: when Claude has finished and pushed its branch, the pull request is
+//     opened, its CI started; a failed CI is sent back to Claude (once per
+//     commit, 3 times at most); a green CI merges the pull request;
+//   - merge or publish: once the pull request is merged, the publication runs
+//     (store check, release, topic…), then the « sorties » announcement;
+//   - merge: Dependabot's pull requests whose checks are all green are merged too,
+//     on every launched repository (published or not: an open pull request
+//     would also stop the publication).
+// Checked every 5 minutes.
+// -----------------------------------------------------------------------------
+
+import { log } from '../log.js';
+import { devSnapshot, ensureBranchCi } from './dev.js';
+
+export const AUTOPILOT_POLL_MS = 5 * 60_000;
+export const MAX_FIX_REQUESTS = 3;
+const DEPENDABOT = 'dependabot[bot]';
+const GREEN = ['success', 'skipped', 'neutral'];
+
+export class AutoPilot {
+  /**
+   * @param {object} o
+   * @param {import('../db.js').Db} o.db
+   * @param {(integ) => import('../github.js').GitHub} o.ghFor - client with the launcher's token
+   * @param {() => 'merge' | 'publish' | 'off'} o.mode
+   * @param {(integ) => boolean} o.eligible - launch finished, not publishing, not published
+   * @param {object} o.actions - { openPr(integ, snap), askClaude(integ, text), startPublication(integ) }
+   */
+  constructor({ db, ghFor, mode, eligible, actions, intervalMs = AUTOPILOT_POLL_MS }) {
+    this.db = db;
+    this.ghFor = ghFor;
+    this.mode = mode;
+    this.eligible = eligible;
+    this.actions = actions;
+    this.intervalMs = intervalMs;
+    this.memo = new Map(); // id -> memory of devSnapshot / ensureBranchCi
+    this.running = null;
+  }
+
+  start(firstDelayMs = 90_000) {
+    if (this.timer) return;
+    this.first = setTimeout(() => this.checkAll(), firstDelayMs);
+    this.first.unref?.();
+    this.timer = setInterval(() => this.checkAll(), this.intervalMs);
+    this.timer.unref?.();
+  }
+
+  stop() {
+    clearInterval(this.timer);
+    clearTimeout(this.first);
+    this.timer = null;
+  }
+
+  checkAll() {
+    if (this.running) return this.running;
+    this.running = (async () => {
+      if (this.mode() === 'off') return;
+      for (const integ of this.db.read().integrations) {
+        if (integ.simulate || !integ.repoCreated || !this.ghFor(integ).token) continue;
+        try {
+          if (this.mode() === 'merge') await this.mergeDependabot(integ);
+          if (this.eligible(integ)) await this.check(integ);
+        } catch (err) {
+          log.warn(`Fin du développement automatique (${integ.owner}/${integ.repoName}) : ${err.message}`);
+        }
+      }
+    })().finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  /** One integration: returns what was done (for the logs and the tests). */
+  async check(integ) {
+    const mode = this.mode();
+    if (mode === 'off') return 'off';
+    const gh = this.ghFor(integ);
+    if (!this.memo.has(integ.id)) this.memo.set(integ.id, {});
+    const memo = this.memo.get(integ.id);
+    const snap = await devSnapshot(gh, integ, memo);
+    const pilot = integ.autopilot ?? {};
+    const repo = `${integ.owner}/${integ.repoName}`;
+
+    // Merged: publish (once per pull request).
+    if (snap.pr?.state === 'merged') {
+      if (pilot.publishedFor === snap.pr.number) return 'already-published';
+      await this.save(integ.id, { ...pilot, publishedFor: snap.pr.number });
+      log.info(`${repo} : pull request #${snap.pr.number} fusionnée, publication automatique`);
+      await this.actions.startPublication(integ);
+      return 'publish';
+    }
+    if (mode !== 'merge') return 'wait-merge';
+    if (snap.claudeRun && snap.claudeRun.status !== 'completed') return 'claude-working';
+
+    // Claude's branch without a pull request: open it.
+    if (!snap.pr && snap.branch && snap.commits?.length) {
+      await this.actions.openPr(integ, snap);
+      log.info(`${repo} : pull request de Claude ouverte automatiquement`);
+      return 'pr-opened';
+    }
+    if (snap.pr?.state !== 'open' || snap.pr.draft) return 'nothing';
+
+    // CI of the pull request.
+    if (!snap.ci || snap.ci.status === 'none') {
+      await ensureBranchCi(gh, integ, snap, memo);
+      return 'ci-requested';
+    }
+    if (snap.ci.status !== 'completed') return 'ci-running';
+    if (snap.ci.conclusion === 'success') {
+      await gh.put(`/repos/${repo}/pulls/${snap.pr.number}/merge`, {
+        merge_method: 'squash',
+        commit_title: `${snap.pr.title} (#${snap.pr.number})`,
+      });
+      await this.save(integ.id, { ...pilot, mergedAt: new Date().toISOString(), publishedFor: snap.pr.number });
+      log.info(`${repo} : CI verte, pull request #${snap.pr.number} fusionnée automatiquement, publication`);
+      await this.actions.startPublication(integ);
+      return 'merged';
+    }
+
+    // Failed CI: Claude is asked to fix it, once per commit, a few times at most.
+    const asks = pilot.fixAsks ?? 0;
+    if (pilot.fixAskedFor === snap.ci.headSha || asks >= MAX_FIX_REQUESTS) return 'ci-failed';
+    const failures = (snap.ci.failures ?? []).map((f) => `${f.job}${f.step ? ` → ${f.step}` : ''}`).join(' ; ');
+    await this.actions.askClaude(
+      integ,
+      `La CI échoue sur la pull request #${snap.pr.number} (${snap.ci.url ?? 'voir les Actions'})${failures ? ` : ${failures}` : ''}. ` +
+        'Corrige le problème sur la même branche, relance npm test, npm run lint et npm run format:check, puis pousse.',
+    );
+    await this.save(integ.id, { ...pilot, fixAskedFor: snap.ci.headSha, fixAsks: asks + 1 });
+    log.info(`${repo} : CI en échec, correction demandée à Claude (${asks + 1}/${MAX_FIX_REQUESTS})`);
+    return 'fix-asked';
+  }
+
+  /** Merges Dependabot's open pull requests whose checks are all green. Returns their numbers. */
+  async mergeDependabot(integ) {
+    const gh = this.ghFor(integ);
+    const repo = `/repos/${integ.owner}/${integ.repoName}`;
+    const pulls = await gh.get(`${repo}/pulls?state=open&per_page=50`);
+    const merged = [];
+    for (const pr of (Array.isArray(pulls) ? pulls : []).filter((p) => p.user?.login === DEPENDABOT && !p.draft)) {
+      const { check_runs: runs = [] } = await gh.get(`${repo}/commits/${pr.head.sha}/check-runs?per_page=100`);
+      if (!runs.length || runs.some((r) => r.status !== 'completed' || !GREEN.includes(r.conclusion))) continue;
+      try {
+        await gh.put(`${repo}/pulls/${pr.number}/merge`, { merge_method: 'squash', commit_title: `${pr.title} (#${pr.number})` });
+        merged.push(pr.number);
+        log.info(`${integ.owner}/${integ.repoName} : pull request Dependabot #${pr.number} fusionnée (« ${pr.title} »)`);
+      } catch (err) {
+        // Conflict after another merge: Dependabot rebases it, the next pass merges it.
+        log.warn(`${integ.owner}/${integ.repoName} : pull request Dependabot #${pr.number} non fusionnée (${err.message})`);
+      }
+    }
+    return merged;
+  }
+
+  save(id, autopilot) {
+    return this.db.update((state) => {
+      const integ = state.integrations.find((i) => i.id === id);
+      if (integ) integ.autopilot = autopilot;
+    });
+  }
+}

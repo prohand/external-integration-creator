@@ -162,6 +162,18 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     }
   };
 
+  /** A pull request opened by someone else (Dependabot…), with its checks. */
+  fake.addPull = (full, { title, author = 'dependabot[bot]', branch, checks = ['success'], conflict = false }) => {
+    const repo = repoOf(full);
+    const sha = fake.commitTo(full, branch, { [`${branch}.txt`]: 'x\n' }, title);
+    const number = repo.issues.length + repo.pulls.length + 1;
+    const pr = { number, title, state: 'open', draft: false, merged_at: null, created_at: now(), conflict,
+      head: { ref: branch, sha }, base: { ref: repo.default_branch }, user: { login: author, type: 'Bot' }, html_url: `${repo.html_url}/pull/${number}` };
+    repo.pulls.push(pr);
+    repo.checkRuns ??= {};
+    repo.checkRuns[sha] = checks.map((c, i) => ({ id: ++ids, name: `check-${i}`, status: c === 'running' ? 'in_progress' : 'completed', conclusion: c === 'running' ? null : c }));
+    return pr;
+  };
   fake.pushBranch = (full, branch, commits, files) => {
     const repo = repoOf(full);
     const list = commits.map((message, i) => ({ sha: sha(`${branch}:${message}:${i}`), message, date: new Date(Date.now() + i * 1000).toISOString() }));
@@ -480,11 +492,24 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
         merged_at: null,
         created_at: now(),
         head: { ref: body.head, sha: repo.refs[body.head] },
+        user: { login: who },
         base: { ref: body.base },
         html_url: `${repo.html_url}/pull/${number}`,
       };
       repo.pulls.push(pr);
       return { status: 201, body: pr };
+    }
+    if ((m = /^\/commits\/([^/]+)\/check-runs$/.exec(rest)) && method === 'GET') {
+      return { body: { check_runs: repo.checkRuns?.[m[1]] ?? [] } };
+    }
+    if ((m = /^\/pulls\/(\d+)\/merge$/.exec(rest)) && method === 'PUT') {
+      const pr = repo.pulls.find((p) => p.number === Number(m[1]));
+      if (!pr || pr.state !== 'open') return { status: 405, body: { message: 'Pull Request is not mergeable' } };
+      if (pr.conflict) return { status: 405, body: { message: 'Pull Request is not mergeable' } };
+      pr.state = 'closed';
+      pr.merged_at = now();
+      fake.commitTo(full, pr.base?.ref ?? repo.default_branch, pr.files ?? { [`merged-${pr.number}.txt`]: 'x\n' }, body.commit_title ?? pr.title);
+      return { body: { merged: true, sha: repo.refs[repo.default_branch] } };
     }
     if (rest === '/branches' && method === 'GET') return { body: Object.keys(repo.refs).map((name) => ({ name })) };
     if ((m = /^\/compare\/([^.]+)\.\.\.(.+)$/.exec(rest)) && method === 'GET') {

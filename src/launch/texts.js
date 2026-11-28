@@ -171,7 +171,7 @@ npm run lint
 npm run format:check
 \`\`\`
 
-Open in a codespace: https://codespaces.new/${owner}/${repo}
+Edit in the browser: https://github.dev/${owner}/${repo} · Open in a codespace: https://codespaces.new/${owner}/${repo}
 
 The Docker image is published by the **Release** workflow as \`${image}\`. SDK reference: [SDK README](${SDK_URL}#readme). Manifest and release process: [template README](https://github.com/GladysAssistant/integration-template-js#readme).
 
@@ -207,6 +207,12 @@ export function sdkRules(sdk) {
 - Identifiants externes : \`gladys.externalIds(type, platformId)\`.
 - Tests : le faux Gladys du SDK (\`createFakeGladys()\` de \`${SDK_PACKAGE}/testing\`), sans réseau.
 - Retirer le code d'exemple du modèle qui ne sert pas à cette intégration (appareils de démonstration, \`src/weather.js\`, scènes et widgets d'exemple), avec ses entrées du manifeste, ses tests et sa documentation.
+
+Image de couverture (obligatoire, ne pas garder celle du modèle) :
+
+- Dessiner \`docs/cover.svg\` pour cette intégration : 800×534 (\`viewBox="0 0 800 534"\`), le nom de l'intégration en grand, un pictogramme simple qui évoque ce qu'elle fait, des couleurs proches de celles du produit. Ne pas copier de logo ou d'image d'un site : tout est dessiné dans le SVG.
+- La convertir : \`npm install --no-save @resvg/resvg-js\`, puis \`node .github/scripts/cover.mjs\`, qui écrit \`cover.png\` et vérifie la taille (800×534) et le poids (150 Ko au plus).
+- Commiter \`docs/cover.svg\` et \`cover.png\`.
 `;
 }
 
@@ -238,6 +244,53 @@ Règles pour ce projet :
 export function claudeMdText(templateClaudeMd, info) {
   const base = String(templateClaudeMd ?? '# CLAUDE.md\n').replace(/\n## Objectif\n[\s\S]*?(?=\n## |$)/, '\n');
   return `${base.trimEnd()}\n\n${claudeObjectiveSection(info)}`;
+}
+
+// --- cover image ----------------------------------------------------------------
+
+/**
+ * .github/scripts/cover.mjs, added to every new repository: Claude draws
+ * docs/cover.svg for the integration, this script turns it into cover.png.
+ */
+export function coverScriptText() {
+  return `// Builds cover.png (800×534, 150 KB at most: rules of the Gladys store) from
+// docs/cover.svg, the cover drawn for this integration.
+//
+//   npm install --no-save @resvg/resvg-js
+//   node .github/scripts/cover.mjs [docs/cover.svg] [cover.png]
+
+import { readFileSync, writeFileSync } from 'node:fs';
+
+const input = process.argv[2] ?? 'docs/cover.svg';
+const output = process.argv[3] ?? 'cover.png';
+const MAX_BYTES = 150 * 1024;
+
+let Resvg;
+try {
+  ({ Resvg } = await import('@resvg/resvg-js'));
+} catch {
+  console.error('Install the converter first: npm install --no-save @resvg/resvg-js');
+  process.exit(1);
+}
+
+const image = new Resvg(readFileSync(input, 'utf8'), {
+  fitTo: { mode: 'width', value: 800 },
+  font: { loadSystemFonts: true },
+}).render();
+if (image.width !== 800 || image.height !== 534) {
+  console.error(\`The cover is \${image.width}×\${image.height}: draw the SVG at 800×534.\`);
+  process.exit(1);
+}
+const png = image.asPng();
+if (png.length > MAX_BYTES) {
+  console.error(
+    \`The cover weighs \${png.length} bytes (150 KB at most): use fewer gradients or images.\`,
+  );
+  process.exit(1);
+}
+writeFileSync(output, png);
+console.log(\`\${output}: \${image.width}×\${image.height}, \${Math.round(png.length / 1024)} KB\`);
+`;
 }
 
 // --- workflows -----------------------------------------------------------------
@@ -308,7 +361,7 @@ jobs:
             actions: read
           claude_args: >-
             --max-turns ${maxTurns}${extra}
-            --allowedTools "Bash(npm ci),Bash(npm install *),Bash(npm test),Bash(npm run *),Bash(node --test *),Bash(npx --yes github:GladysAssistant/integration-store *)"
+            --allowedTools "Bash(npm ci),Bash(npm install *),Bash(npm test),Bash(npm run *),Bash(node --test *),Bash(node .github/scripts/cover.mjs*),Bash(npx --yes github:GladysAssistant/integration-store *)"
 `;
 }
 
@@ -371,7 +424,7 @@ export const ISSUE_CHECKLIST = [
   'Tests à jour (`npm test`)',
   '`npm run lint` et `npm run format:check` passent',
   'Documentation `docs/fr.md`, `docs/en.md`, `docs/de.md`, `docs/es.md`',
-  'Image de couverture `cover.png`',
+  'Image de couverture `cover.png` dessinée pour l’intégration (`docs/cover.svg`, puis `node .github/scripts/cover.mjs`)',
   '`CHANGELOG.md` à jour',
   'Pull request fusionnée',
   'Contrôle du store OK',
@@ -412,28 +465,75 @@ _Issue créée par External Integration Creator._
  * "Je prends :" message, posted in batch in the community topic, like the
  * other contributors do. One line per integration.
  */
+// Descriptions written at launch when nothing better was known: they say
+// nothing ("Intégration X pour Gladys Assistant."), so they stay out of the messages.
+const GENERIC_DESCRIPTION = /^(Intégration .+ pour Gladys Assistant|.+ integration for Gladys Assistant)\.?$/i;
+const useful = (text) => {
+  const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return clean.length >= 10 && !GENERIC_DESCRIPTION.test(clean) ? clean : '';
+};
+
+/** What the integration does, in one line: Claude's French text, else the idea's, else nothing. */
+export function forumDescription(integ) {
+  return (
+    useful(integ.release?.description?.fr) ||
+    useful(integ.description?.fr) ||
+    useful(integ.release?.description?.en) ||
+    useful(integ.description?.en)
+  );
+}
+
+/** Home Assistant page of the idea, from the specification written at launch. */
+const haDoc = (integ) => /Documentation Home Assistant : (https:\/\/\S+)/.exec(String(integ.spec ?? ''))?.[1] ?? null;
+const nameOf = (integ) => mdInline(integ.release?.name || integ.displayName);
+const repoLink = (integ) => `[dépôt GitHub](https://github.com/${integ.owner}/${integ.repoName})`;
+/** In a list line: no final period before what follows. */
+const inLine = (text) => mdInline(String(text).replace(/[.\s]+$/, ''));
+
+/**
+ * « Je prends : » message, posted before the launches: one line per
+ * integration, its name in bold (read back by the claim detection), what it
+ * does and the Home Assistant page it comes from.
+ */
 export function reserveBatchMessage(items) {
-  const lines = items.map((i) => `- ${mdInline(i.displayName)} : ${mdInline(i.description.fr)}`);
-  return `Je prends :\n\n${lines.join('\n')}\n`;
+  const lines = items.map((i) => {
+    const what = forumDescription(i);
+    const doc = haDoc(i);
+    return `- **${nameOf(i)}**${what ? ` : ${inLine(what)}` : ''}${doc ? ` ([équivalent Home Assistant](${doc}))` : ''}`;
+  });
+  const n = items.length;
+  return `Je prends :\n\n${lines.join('\n')}\n\nDéveloppement en cours, je reviens ici quand ${n > 1 ? 'elles seront sorties' : 'elle sera sortie'}.\n`;
 }
 
 /**
- * "sorties" message, posted in batch in the community topic, like
+ * « sorties » message, posted after the publications, like
  * "Les 10 réservées au n° 550 sont sorties en v1.0.0".
  */
 export function releaseBatchMessage(items) {
-  const posts = [...new Set(items.map((i) => i.forum?.announced?.postNumber).filter(Boolean))];
+  const announced = items.map((i) => i.forum?.announced).filter((a) => a?.postNumber);
+  const posts = [...new Map(announced.map((a) => [a.postNumber, a])).values()];
   const versions = [...new Set(items.map((i) => i.release?.version))];
   const n = items.length;
-  const where = posts.length === 1 ? ` réservée${n > 1 ? 's' : ''} au n° ${posts[0]}` : '';
+  const reserved =
+    posts.length === 1
+      ? ` (réservée${n > 1 ? 's' : ''} au [n° ${posts[0].postNumber}](${posts[0].url}))`
+      : '';
+  const install = `Pour ${n > 1 ? 'les ' : 'l’'}installer : dans Gladys, **Intégrations** → store des intégrations externes`;
   if (n === 1) {
     const [i] = items;
-    return `${mdInline(i.displayName)}${where} est sortie en v${versions[0]} : ${mdInline(i.description.fr)} https://github.com/${i.owner}/${i.repoName}\n`;
+    const what = forumDescription(i);
+    return (
+      `**${nameOf(i)}** est sortie en v${versions[0]}${reserved} 🎉\n\n` +
+      `${what ? `${mdInline(what)}\n\n` : ''}` +
+      `- ${install} → **${nameOf(i)}**\n` +
+      `- Code et documentation : ${repoLink(i)}\n\n` +
+      'Les retours sont les bienvenus !\n'
+    );
   }
-  const head = `Les ${n}${where} sont sorties${versions.length === 1 ? ` en v${versions[0]}` : ''} :`;
-  const lines = items.map(
-    (i) =>
-      `- ${mdInline(i.displayName)}${versions.length > 1 ? ` (v${i.release?.version})` : ''} : ${mdInline(i.description.fr)} https://github.com/${i.owner}/${i.repoName}`,
-  );
-  return `${head}\n\n${lines.join('\n')}\n`;
+  const head = `Les ${n} intégrations${reserved} sont sorties${versions.length === 1 ? ` en v${versions[0]}` : ''} 🎉`;
+  const lines = items.map((i) => {
+    const what = forumDescription(i);
+    return `- **${nameOf(i)}**${versions.length > 1 ? ` v${i.release?.version}` : ''}${what ? ` : ${inLine(what)}` : ''} — ${repoLink(i)}`;
+  });
+  return `${head}\n\n${lines.join('\n')}\n\n${install}.\n\nLes retours sont les bienvenus !\n`;
 }

@@ -20,41 +20,55 @@ async function settleBatch(world, id, timeoutMs = 15_000) {
 
 const topicPosts = (world) => world.forum.posts.filter((p) => p.topic_id === 10385);
 
-test('a real batch: launches one after the other, then ONE forum message', async () => {
-  const world = await startWorld();
+test('a real batch: ONE « Je prends » posted before the launches, then the launches one after the other', async () => {
+  const world = await startWorld({ forumAnnounce: 'auto' });
   try {
     await world.connectForum();
     const before = topicPosts(world).length;
     const { status, body } = await world.call('POST', 'batches', { ideaKeys: IDEAS, simulate: false });
     assert.equal(status, 200, JSON.stringify(body));
-    assert.equal(body.launches.length, 3);
     assert.deepEqual(body.launches.map((l) => l.displayName), ['Oral-B', 'Météo Truc', 'Velux']);
+    // Posted at once, before any launch step.
+    assert.equal(body.forum.status, 'posted', JSON.stringify(body.forum));
+    assert.equal(body.forum.count, 3);
+    const posts = topicPosts(world).slice(before);
+    assert.equal(posts.length, 1);
+    assert.match(posts[0].raw, /^Je prends :\n\n- \*\*Oral-B\*\* : .+\n- \*\*Météo Truc\*\* : .+\n- \*\*Velux\*\*.*\n\nDéveloppement en cours, je reviens ici quand elles seront sorties\.\n$/);
 
     const done = await settleBatch(world, body.id);
     assert.deepEqual(done.launches.map((l) => l.status), ['done', 'done', 'done'], JSON.stringify(done.launches));
-    assert.equal(done.forum.status, 'posted', JSON.stringify(done.forum));
-    assert.equal(done.forum.count, 3);
-
-    // One message for the three, in the « Je prends : » format.
-    const posts = topicPosts(world).slice(before);
-    assert.equal(posts.length, 1);
-    assert.match(posts[0].raw, /^Je prends :\n\n- Oral-B : .+\n- Météo Truc : .+\n- Velux : .+\n$/);
-    assert.equal((await world.call('GET', 'forum/batch')).body.reserve.pending.length, 0, 'nothing left to announce');
-    for (const l of done.launches) {
-      const integ = (await world.call('GET', `launches/${l.id}`)).body;
-      assert.equal(integ.links.forum, done.forum.url);
-      assert.equal(integ.batchId, body.id);
-    }
-
-    // One after the other: each launch starts when the previous one is over.
+    assert.equal(topicPosts(world).length, before + 1, 'still one message');
     const launches = await Promise.all(done.launches.map(async (l) => (await world.call('GET', `launches/${l.id}`)).body));
-    for (let i = 1; i < launches.length; i += 1) {
-      const prevEnd = launches[i - 1].stepList.at(-1).finishedAt;
-      const start = launches[i].stepList[0].startedAt;
-      assert.ok(start >= prevEnd, `${launches[i].displayName} started before the end of ${launches[i - 1].displayName}`);
+    for (const integ of launches) {
+      assert.equal(integ.links.forum, body.forum.url);
+      assert.equal(integ.batchId, body.id);
+      assert.ok(integ.stepList[0].startedAt > body.forum.at, 'launched after the announcement');
+      assert.match(integ.stepList.find((st) => st.id === 'forum').message, /Déjà annoncée/);
     }
-    assert.ok(world.github.repos.get('alice/gladys-velux'));
+    // One after the other: each launch starts when the previous one is over.
+    for (let i = 1; i < launches.length; i += 1) {
+      assert.ok(launches[i].stepList[0].startedAt >= launches[i - 1].stepList.at(-1).finishedAt);
+    }
+    assert.equal((await world.call('GET', 'forum/batch')).body.reserve.pending.length, 0, 'nothing left to announce');
     assert.equal((await world.call('GET', 'batches')).body[0].id, body.id);
+  } finally {
+    await world.close();
+  }
+});
+
+test('automatic mode: an idea taken on the forum stops the batch before anything is posted', async () => {
+  const world = await startWorld({
+    forumAnnounce: 'auto',
+    forum: { posts: [{ topic_id: 10385, post_number: 9, raw: 'Je prends Velux', username: 'bob' }] },
+  });
+  try {
+    await world.connectForum();
+    const before = world.forum.posts.length;
+    const refused = await world.call('POST', 'batches', { ideaKeys: IDEAS, simulate: false });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error, /rien n’a été lancé ni annoncé.*Velux/);
+    assert.equal(world.forum.posts.length, before);
+    assert.deepEqual((await world.call('GET', 'launches')).body, []);
   } finally {
     await world.close();
   }
@@ -77,7 +91,7 @@ test('nothing is created when one idea is not ready', async () => {
 });
 
 test('without forum account the message waits in « Mes intégrations »; simulation posts nothing', async () => {
-  const world = await startWorld();
+  const world = await startWorld({ forumAnnounce: 'auto' });
   try {
     // Simulation first (it reserves nothing): no message.
     const before = world.forum.posts.length;
@@ -89,9 +103,11 @@ test('without forum account the message waits in « Mes intégrations »; simula
     assert.equal(world.forum.posts.length, before);
 
     const { body } = await world.call('POST', 'batches', { ideaKeys: IDEAS.slice(0, 2), simulate: false, claude: false });
+    assert.equal(body.forum.status, 'pending');
+    assert.match(body.forum.message, /à poster depuis « Mes intégrations »/);
     const done = await settleBatch(world, body.id);
-    assert.equal(done.forum.status, 'pending');
-    assert.match(done.forum.message, /à poster depuis « Mes intégrations »/);
+    const forumStep = (await world.call('GET', `launches/${done.launches[0].id}`)).body.stepList.find((st) => st.id === 'forum');
+    assert.equal(forumStep.status, 'warning', 'automatic mode: not announced is visible');
     const pending = (await world.call('GET', 'forum/batch')).body.reserve;
     assert.deepEqual(pending.pending.map((p) => p.displayName), ['Oral-B', 'Météo Truc']);
     assert.match(pending.message, /^Je prends :/);
@@ -115,6 +131,34 @@ test('a batch stopped by a restart goes on with the launches never started', asy
     await world.app.resumeBatches();
     const done = await settleBatch(world, body.id);
     assert.deepEqual(done.launches.map((l) => l.status), ['done', 'done', 'done']);
+  } finally {
+    await world.close();
+  }
+});
+
+test('automatic mode: the « sorties » message of a batch waits until all its integrations are published', async () => {
+  const world = await startWorld({ forumAnnounce: 'auto' });
+  try {
+    await world.connectForum();
+    const { body } = await world.call('POST', 'batches', { ideaKeys: IDEAS.slice(0, 2), simulate: false, claude: false });
+    const done = await settleBatch(world, body.id);
+    const topic = () => world.forum.posts.filter((p) => p.topic_id === 10385);
+    assert.equal(topic().length, 1, 'the « Je prends »');
+    const publish = async (launch) => {
+      const repo = launch.repo;
+      world.ghcr.public.add(repo);
+      world.github.commitTo(repo, 'main', { 'src/x.js': 'export {}\n' }, 'Work (#2)');
+      await world.call('POST', `launches/${launch.id}/publish`);
+      await world.settlePublish(launch.id);
+      await new Promise((r) => setTimeout(r, 150));
+    };
+    await publish(done.launches[0]);
+    assert.equal(topic().length, 1, 'waits for the other one');
+    await publish(done.launches[1]);
+    const end = Date.now() + 3000;
+    while (topic().length < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(topic().length, 2);
+    assert.match(topic()[1].raw, /^Les 2 intégrations \(réservées au \[n° 1\]\(.+\)\) sont sorties en v1\.1\.0 🎉\n\n- \*\*Oral-B\*\* : .+ — \[dépôt GitHub\]\(https:\/\/github\.com\/alice\/gladys-oral-b\)\n- \*\*Météo Truc\*\*/);
   } finally {
     await world.close();
   }

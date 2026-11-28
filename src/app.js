@@ -29,11 +29,12 @@ import {
 } from './sources/forum.js';
 import { extractClaims, fetchTopicPosts } from './sources/forum-topic.js';
 import { ThreadWatcher } from './live/threads.js';
+import { AutoPilot } from './live/autopilot.js';
 import { releaseBatchMessage, reserveBatchMessage } from './launch/texts.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
 import { buildBoard, fetchTracker } from './sources/tracker.js';
-import { loadRepoSettings, publicSettings, saveSettings } from './settings.js';
+import { DEFAULT_SETTINGS, loadRepoSettings, publicSettings, saveSettings } from './settings.js';
 import { parseReferenceRepo } from './launch/reference.js';
 import { Hub } from './sse.js';
 import { DevMonitor, devChannel } from './live/monitor.js';
@@ -276,6 +277,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       claudeTokenSource: claudeSource(who.user.id),
       referenceRepo: state.settings.referenceRepo || '',
       forumTopicUrl: forumTopicUrl(),
+      forumAnnounce: state.settings.forumAnnounce ?? DEFAULT_SETTINGS.forumAnnounce,
       forumReady: Boolean(forumOf(who)),
       cacheMinutes: config.cacheTtlMs / 60_000,
       categories: STORE_CATEGORIES,
@@ -525,10 +527,91 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.post('/api/launches', ({ body, auth: who }) => startLaunch(validateLaunch(body ?? {}), who));
 
   async function startLaunch(request, who) {
-    const integ = await runner.create(await prepareLaunch(request, who));
+    const fields = await prepareLaunch(request, who);
+    const announce = willAnnounce([fields], who);
+    if (announce) await checkBeforeAnnounce([fields], who);
+    const integ = await runner.create(fields);
+    if (announce) {
+      const forum = await announceReserve([integ.id], who);
+      if (forum?.status !== 'posted') log.warn(`Annonce « Je prends » de ${integ.displayName} : ${forum?.message}`);
+    }
     runner.start(integ.id);
     return runner.view(runner.find(integ.id));
   }
+
+  // --- forum announcements, automatic mode (Réglages → Forum) -----------------------------
+  const forumAuto = () => (db.state.settings?.forumAnnounce ?? DEFAULT_SETTINGS.forumAnnounce) === 'auto';
+  const whoLaunched = (launchedBy) => ({
+    virtual: launchedBy?.virtual ?? auth.disabled,
+    user: { id: launchedBy?.id, username: launchedBy?.username },
+  });
+
+  /** « Je prends » before the launches: automatic mode, real launches with the forum option. */
+  const willAnnounce = (fieldsList, { force } = {}) =>
+    (force ?? forumAuto()) && fieldsList.some((f) => !f.simulate && f.actions?.forum !== false);
+
+  /** The names are checked first: never announce an integration that is already taken. */
+  async function checkBeforeAnnounce(fieldsList, who) {
+    const problems = [];
+    for (const f of fieldsList) {
+      const report = await checkName(
+        { displayName: f.displayName, repoName: f.repoName, owner: f.owner, ideaKey: f.ideaKey, forumUser: forumOf(who)?.username ?? '' },
+        depsFor(who.user.id),
+      );
+      const taken = report.checks.filter((c) => c.ok === false);
+      if (taken.length) problems.push(`${f.displayName} : ${taken.map((c) => `${c.label} (${c.message})`).join(' ; ')}`);
+    }
+    if (problems.length) throw new ApiError(409, `Nom déjà pris, rien n’a été lancé ni annoncé. ${problems.join(' — ')}`);
+  }
+
+  /** Posts one « Je prends : » for these launches (before they run). */
+  async function announceReserve(ids, who) {
+    const chosen = db.read().integrations.filter((i) => ids.includes(i.id) && !i.simulate && i.actions?.forum !== false);
+    if (!chosen.length) return { status: 'nothing', message: 'Rien à annoncer.' };
+    if (!forumOf(who)) {
+      return { status: 'pending', message: 'Compte du forum non connecté : le message « Je prends » est à poster depuis « Mes intégrations ».' };
+    }
+    try {
+      const post = await postAnnouncement(who, 'reserve', chosen, reserveBatchMessage(chosen));
+      return { status: 'posted', count: chosen.length, ...post };
+    } catch (err) {
+      return { status: 'error', message: `Message du forum non posté : ${err.message} (à poster depuis « Mes intégrations »).` };
+    }
+  }
+
+  /**
+   * « sorties » after a publication (automatic mode): the published integrations of
+   * this person not announced yet, in one message. A batch waits until all its
+   * launched integrations are published.
+   */
+  async function announceReleases(integId) {
+    if (!forumAuto() || config.dryRun) return null;
+    const state = db.read();
+    const integ = state.integrations.find((i) => i.id === integId);
+    if (!integ?.release) return null;
+    const ready = BATCHES.release.pending(state).filter((i) => {
+      if (i.launchedBy?.id !== integ.launchedBy?.id) return false;
+      if (!i.batchId) return true;
+      const batch = (state.batches ?? []).find((b) => b.id === i.batchId);
+      return state.integrations
+        .filter((m) => batch?.ids.includes(m.id) && !m.simulate && m.repoCreated)
+        .every((m) => m.release && m.forum?.releaseQueuedAt);
+    });
+    if (!ready.length) return null;
+    const who = whoLaunched(integ.launchedBy);
+    if (!forumOf(who)) {
+      log.warn('Annonce « sorties » : compte du forum non connecté, à poster depuis « Mes intégrations ».');
+      return null;
+    }
+    try {
+      return await postAnnouncement(who, 'release', ready, releaseBatchMessage(ready));
+    } catch (err) {
+      log.warn(`Annonce « sorties » non postée : ${err.message}`);
+      return null;
+    }
+  }
+  const publishThenAnnounce = (promise, id) =>
+    promise.then(() => announceReleases(id)).catch((err) => log.warn(`Annonce « sorties » : ${err.message}`));
 
   /** Every check of a launch, without writing anything: the fields of the new launch. */
   async function prepareLaunch(request, who) {
@@ -557,7 +640,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       simulate,
       owner,
       claude: request.actions.claude && Boolean(claudeTokenFor(who.user.id)),
-      launchedBy: { id: who.user.id, username: who.user.username },
+      launchedBy: { id: who.user.id, username: who.user.username, virtual: Boolean(who.virtual) },
       claudeTokenSource: request.actions.claude ? claudeSource(who.user.id) : null,
       githubTokenSource: githubSource(who.user.id),
       maxTurns: state.settings.claudeMaxTurns ?? repoSettings.claude?.max_turns ?? 40,
@@ -629,26 +712,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       if (!neverStarted(integ) || runner.active.has(integId)) continue;
       await runner.start(integId);
     }
-    const batch = findBatch(id);
-    let forum = null;
-    if (batch.announce && !batch.simulate) {
-      const who = { virtual: batch.virtual, user: { id: batch.launchedBy.id, username: batch.launchedBy.username } };
-      const chosen = BATCHES.reserve.pending(db.read()).filter((i) => batch.ids.includes(i.id));
-      if (!chosen.length) {
-        forum = { status: 'nothing', message: 'Rien à annoncer (lancements en erreur, ou annonce décochée).' };
-      } else if (!forumOf(who)) {
-        forum = { status: 'pending', message: 'Compte du forum non connecté : le message « Je prends » est à poster depuis « Mes intégrations ».' };
-      } else {
-        try {
-          const post = await postAnnouncement(who, 'reserve', chosen, reserveBatchMessage(chosen));
-          forum = { status: 'posted', count: chosen.length, ...post };
-        } catch (err) {
-          forum = { status: 'error', message: `Message du forum non posté : ${err.message} (à poster depuis « Mes intégrations »).` };
-        }
-      }
-    }
-    await patchBatch(id, { status: 'done', finishedAt: new Date().toISOString(), forum });
-    log.info(`Lot ${id} terminé${forum ? ` (forum : ${forum.status})` : ''}`);
+    // The « Je prends » was posted before the launches (see POST /api/batches).
+    await patchBatch(id, { status: 'done', finishedAt: new Date().toISOString() });
+    log.info(`Lot ${id} terminé`);
   }
 
   /** After a restart: the batches still running go on with the launches never started. */
@@ -662,7 +728,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const keys = [...new Set((Array.isArray(body?.ideaKeys) ? body.ideaKeys : []).map(String))];
     if (keys.length < 2 || keys.length > BATCH_MAX) throw new ApiError(400, `Choisissez de 2 à ${BATCH_MAX} idées.`);
     const simulate = config.dryRun || body?.simulate === true;
-    const actions = { claude: body?.claude !== false, forum: body?.announce !== false };
+    // The batch checkbox (default: the Réglages mode) decides the « Je prends » before the launches.
+    const announceWanted = body?.announce === undefined ? forumAuto() : body.announce !== false;
+    const actions = { claude: body?.claude !== false, forum: true };
 
     // Everything is checked first: nothing is created if one idea is not ready.
     const prepared = [];
@@ -676,6 +744,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const repos = prepared.map((f) => f.repoName.toLowerCase());
     const twice = repos.find((r, i) => repos.indexOf(r) !== i);
     if (twice) throw new ApiError(409, `Deux idées donnent le même dépôt (${twice}) : lancez-les séparément.`);
+    const announce = willAnnounce(prepared, { force: announceWanted });
+    if (announce) await checkBeforeAnnounce(prepared, who);
 
     const batch = {
       id: randomUUID(),
@@ -683,12 +753,13 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       launchedBy: { id: who.user.id, username: who.user.username },
       virtual: Boolean(who.virtual),
       simulate,
-      announce: actions.forum,
+      announce,
       status: 'running',
       ids: [],
       forum: null,
     };
     for (const fields of prepared) batch.ids.push((await runner.create({ ...fields, batchId: batch.id })).id);
+    if (announce) batch.forum = await announceReserve(batch.ids, who);
     await db.update((s) => {
       s.batches = [...(s.batches ?? []), batch].slice(-50);
     });
@@ -737,8 +808,14 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
 
   // --- publication ("Publier") ---
   router.post('/api/launches/:id/publish', async ({ params }) => {
-    const integ = realInteg(params.id, { needIssue: false });
+    await startPublication(realInteg(params.id, { needIssue: false }));
+    return runner.view(runner.find(params.id));
+  });
+
+  /** « Publier » (button, or automatic once the pull request is merged). */
+  async function startPublication(integ) {
     if (runner.active.has(integ.id)) throw new ApiError(409, 'Le lancement est encore en cours.');
+    if (publisher.active.has(integ.id)) throw new ApiError(409, 'La publication est déjà en cours.');
     const launch = runner.summary(integ).status;
     if (!['done', 'warning'].includes(launch)) {
       throw new ApiError(409, 'Le lancement doit être terminé avant de publier (voir les étapes en erreur).');
@@ -746,12 +823,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!githubTokenFor(integ.launchedBy?.id)) throw new ApiError(400, 'Aucun jeton GitHub réglé (Mon compte de la personne qui a lancé, ou Réglages).');
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : la publication est désactivée.');
     await publisher.reset(integ.id, { publishAttempt: { startedAt: new Date().toISOString() } });
-    publisher.start(integ.id);
-    return runner.view(runner.find(integ.id));
-  });
+    publishThenAnnounce(publisher.start(integ.id), integ.id);
+  }
 
   router.post('/api/launches/:id/publish/:step/retry', ({ params }) => {
-    publisher.retry(params.id, params.step);
+    publishThenAnnounce(publisher.retry(params.id, params.step), params.id);
     return runner.view(runner.find(params.id));
   });
 
@@ -786,6 +862,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!snap?.branch) throw new ApiError(409, 'Aucune branche de travail trouvée.');
     if (snap.pr && snap.pr.state === 'open') return { url: snap.pr.url, number: snap.pr.number, existing: true };
     if (config.dryRun) return { simulated: true };
+    return openClaudePr(integ, snap);
+  });
+
+  /** Pull request of Claude's branch, opened with the launcher's token (its CI then runs). */
+  async function openClaudePr(integ, snap) {
     const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/pulls`, {
       title: `${integ.displayName} : première version`,
       head: snap.branch,
@@ -794,6 +875,24 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     });
     monitor.soon(integ.id, 1000);
     return { url: data.html_url, number: data.number };
+  }
+
+  // --- automatic end of development (Réglages → « Fin du développement ») ---
+  const autopilot = new AutoPilot({
+    db,
+    ghFor: (integ) => ghFor(integ.launchedBy?.id),
+    mode: () => (config.dryRun ? 'off' : (db.state.settings?.autoPublish ?? DEFAULT_SETTINGS.autoPublish)),
+    eligible: (integ) =>
+      !integ.release &&
+      Boolean(integ.issueNumber) &&
+      !runner.active.has(integ.id) &&
+      !publisher.active.has(integ.id) &&
+      ['done', 'warning'].includes(runner.summary(integ).status),
+    actions: {
+      openPr: openClaudePr,
+      askClaude: (integ, text) => postClaudeMessage(integ, text),
+      startPublication,
+    },
   });
 
   router.delete('/api/launches/:id', async ({ params }) => {
@@ -985,10 +1084,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   server.on('close', () => {
     monitor.stopAll();
     threads.stop();
+    autopilot.stop();
     hub.closeAll();
     claudeSetup.close();
     claudeCheck.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads };
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads, autopilot };
 }
