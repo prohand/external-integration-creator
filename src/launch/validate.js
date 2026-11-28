@@ -6,6 +6,7 @@ import { STORE_CATEGORY_KEYS } from '../categories.js';
 import { isValidRepoName } from '../names.js';
 import { ApiError } from '../web.js';
 import { OPTIONS } from './steps.js';
+import { parseReferenceRepo } from './reference.js';
 
 export const LANGS = ['fr', 'en', 'de', 'es'];
 export const DESCRIPTION_MIN = 10;
@@ -54,6 +55,13 @@ export function validateLaunch(body) {
 
   const ideaKey = body.ideaKey ? String(body.ideaKey).slice(0, 120) : null;
 
+  // undefined = the Réglages value; '' = none (template CI + config file).
+  let referenceRepo;
+  if (body.referenceRepo !== undefined && body.referenceRepo !== null) {
+    referenceRepo = parseReferenceRepo(body.referenceRepo);
+    if (referenceRepo === null) errors.referenceRepo = 'Écrivez propriétaire/dépôt (ex. mon-compte/gladys-mon-integration).';
+  }
+
   if (Object.keys(errors).length) {
     throw new ApiError(400, 'Le formulaire contient des erreurs.', errors);
   }
@@ -66,6 +74,7 @@ export function validateLaunch(body) {
     keywords,
     spec,
     actions,
+    referenceRepo,
     simulate: body.simulate === true,
     autoFilled: body.autoFilled === true,
   };

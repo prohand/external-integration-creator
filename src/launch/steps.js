@@ -13,10 +13,32 @@ import { checkName } from './checks.js';
 import { SOURCE_FILES, buildFiles, dockerImage } from './files.js';
 import { issueBody, issueTitle } from './texts.js';
 import { parseTopics } from '../settings.js';
+import { mergeSettings, readReference } from './reference.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const sim = (ctx) => (ctx.dryRun ? 'Simulation : ' : '');
+
+/**
+ * Repository options and CI source: config/repo-settings.json, or the reference
+ * repository chosen at launch (read once per run, notes logged once).
+ */
+async function effective(ctx) {
+  const name = ctx.integ.referenceRepo;
+  if (!name) return { settings: ctx.repoSettings, source: 'config/repo-settings.json', ref: null };
+  ctx.reference ??= readReference(ctx.gh, name).then((ref) => {
+    for (const note of ref.notes) ctx.log(`Dépôt de référence : ${note}`);
+    return ref;
+  });
+  let ref;
+  try {
+    ref = await ctx.reference;
+  } catch (err) {
+    ctx.reference = null; // read again on retry
+    throw err;
+  }
+  return { settings: mergeSettings(ctx.repoSettings, ref), source: `dépôt de référence ${name}`, ref };
+}
 const repoPath = (integ) => `/repos/${integ.owner}/${integ.repoName}`;
 const repoUrl = (integ) => `https://github.com/${integ.owner}/${integ.repoName}`;
 
@@ -210,7 +232,20 @@ async function stepCustomize(ctx) {
     return { message: 'Déjà personnalisé (manifeste à jour).' };
   }
 
+  // Reference repository: its CI replaces the template's (same names), the
+  // other workflows are added.
+  const { ref: reference } = await effective(ctx);
+  const refFiles = reference?.files ?? {};
+  const CI = '.github/workflows/ci.yml';
+  if (refFiles[CI]) sources[CI] = refFiles[CI];
   const { files } = buildFiles(integ, sources, branch);
+  for (const [path, content] of Object.entries(refFiles)) {
+    if (!(path in files)) files[path] = content;
+  }
+  if (reference) {
+    const names = Object.keys(refFiles);
+    ctx.log(`CI copiée depuis ${reference.fullName} : ${names.length ? names.join(', ') : 'aucun fichier'}`);
+  }
   const list = Object.entries(files).map(([path, content]) => ({ path, size: Buffer.byteLength(content) }));
   for (const f of list) ctx.log(`${f.path} (${f.size} octets)`);
 
@@ -241,7 +276,8 @@ async function stepCustomize(ctx) {
 // --- 5 to 10. repository settings ---------------------------------------------------------
 
 async function stepRepoSettings(ctx) {
-  const { security_and_analysis: security, ...settings } = ctx.repoSettings.repository ?? {};
+  const { settings: all, source } = await effective(ctx);
+  const { security_and_analysis: security, ...settings } = all.repository ?? {};
   await ctx.gh.patch(repoPath(ctx.integ), settings);
   if (security) {
     // Separate call: a plan or an organization policy may refuse it alone.
@@ -254,11 +290,12 @@ async function stepRepoSettings(ctx) {
       };
     }
   }
-  return { message: `${sim(ctx)}Réglages appliqués (config/repo-settings.json).` };
+  return { message: `${sim(ctx)}Réglages appliqués (${source}).` };
 }
 
 async function stepSecurity(ctx) {
-  const wanted = ctx.repoSettings.security ?? {};
+  const { settings, source } = await effective(ctx);
+  const wanted = settings.security ?? {};
   const calls = [
     ['vulnerability_alerts', 'vulnerability-alerts', 'alertes de vulnérabilité'],
     ['automated_security_fixes', 'automated-security-fixes', 'correctifs automatiques'],
@@ -275,17 +312,19 @@ async function stepSecurity(ctx) {
     }
   }
   if (failed.length) return { status: 'warning', message: `Non activé : ${failed.join(' ; ')}` };
-  return { message: `${sim(ctx)}Alertes, correctifs automatiques et signalement privé activés.` };
+  const on = calls.filter(([key]) => wanted[key] !== false).map(([, , label]) => label);
+  return { message: `${sim(ctx)}Activé : ${on.length ? on.join(', ') : 'rien'} (${source}).` };
 }
 
 async function stepActionsPermissions(ctx) {
-  const body = ctx.repoSettings.actions ?? {
+  const { settings, source } = await effective(ctx);
+  const body = settings.actions ?? {
     default_workflow_permissions: 'read',
     can_approve_pull_request_reviews: true,
   };
   await ctx.gh.put(`${repoPath(ctx.integ)}/actions/permissions/workflow`, body);
   return {
-    message: `${sim(ctx)}Jeton des workflows : ${body.default_workflow_permissions}, approbation des PR autorisée.`,
+    message: `${sim(ctx)}Jeton des workflows : ${body.default_workflow_permissions}, approbation des PR ${body.can_approve_pull_request_reviews ? 'autorisée' : 'interdite'} (${source}).`,
   };
 }
 
@@ -311,7 +350,8 @@ async function stepWatch(ctx) {
 }
 
 async function stepLabels(ctx) {
-  const labels = ctx.repoSettings.labels ?? [];
+  const { settings, source } = await effective(ctx);
+  const labels = settings.labels ?? [];
   for (const label of labels) {
     const { status } = await ctx.gh.post(`${repoPath(ctx.integ)}/labels`, label, { allow: [422] });
     if (status === 422) {
@@ -324,7 +364,7 @@ async function stepLabels(ctx) {
       ctx.log(`Étiquette créée : ${label.name}`);
     }
   }
-  return { message: `${sim(ctx)}Étiquettes : ${labels.map((l) => l.name).join(', ')}` };
+  return { message: `${sim(ctx)}Étiquettes : ${labels.map((l) => l.name).join(', ')} (${source}).` };
 }
 
 // --- 11. Claude secret ------------------------------------------------------------------------

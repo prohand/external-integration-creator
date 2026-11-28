@@ -18,6 +18,7 @@ Chacun lance sa propre instance, avec son propre jeton GitHub. Il n'y a pas d'in
 - [Installation avec Docker](#installation-avec-docker)
 - [Comptes, double authentification et passkeys](#comptes-double-authentification-et-passkeys)
 - [Créer le jeton GitHub](#créer-le-jeton-github)
+- [Dépôt de référence (CI et options du dépôt)](#dépôt-de-référence-ci-et-options-du-dépôt)
 - [Jeton Claude (abonnement Pro, Max, Team ou Enterprise)](#jeton-claude-abonnement-pro-max-team-ou-enterprise)
 - [Suivre le développement en direct](#suivre-le-développement-en-direct)
 - [Publier dans le store](#publier-dans-le-store)
@@ -196,6 +197,30 @@ Ensuite, dans l'appli, page **Réglages → Tester le jeton GitHub** :
 - si votre compte n'a encore aucun dépôt, les droits seront vérifiés au premier lancement.
 
 Pendant un lancement, si un droit manque, l'étape concernée dit lequel et à quoi il sert. Ajoutez le droit au jeton sur GitHub, puis cliquez sur **Relancer** sur cette étape.
+
+---
+
+## Dépôt de référence (CI et options du dépôt)
+
+Par défaut, un nouveau dépôt reprend la CI du modèle officiel et les options de `config/repo-settings.json`. Pour partir plutôt d'un dépôt existant (une intégration déjà publiée par exemple), indiquez-le dans **Réglages → Dépôt de référence**, sous la forme `propriétaire/dépôt` (un lien GitHub est aussi accepté). La valeur peut être changée à chaque lancement (formulaire de lancement, partie avancée ; laisser vide = sans référence).
+
+Ce qui est copié depuis le dépôt de référence :
+
+| Quoi | Détail |
+| --- | --- |
+| CI | tous les fichiers `.github/workflows/*.yml` (ils remplacent ceux du modèle qui ont le même nom) et `.github/dependabot.yml` |
+| Options du dépôt | issues, wiki, boutons de fusion (squash, merge, rebase), auto-merge, suppression des branches, détection des secrets |
+| Sécurité | alertes Dependabot, correctifs automatiques, signalement privé |
+| Actions | permissions du jeton des workflows, approbation des PR |
+| Étiquettes | toutes celles du dépôt de référence |
+
+Ce qui ne change pas :
+
+- `claude.yml` et `store-check.yml` sont toujours écrits par l'appli ;
+- `workflow_dispatch:` est ajouté à `ci.yml` (l'appli lance la CI) ;
+- les topics, le type de release et les réglages de Claude restent ceux de `config/repo-settings.json` (les topics sont propres à chaque intégration).
+
+Droits du jeton GitHub : il doit pouvoir **lire** le dépôt de référence (Contents et Metadata en lecture). Pour copier aussi les options, la sécurité et les permissions des Actions, il faut en plus **Administration** en lecture sur ce dépôt. Ce qui n'est pas lisible reprend la valeur de `config/repo-settings.json`, et le journal du lancement l'indique. Le dépôt est vérifié à l'enregistrement et au lancement.
 
 ---
 

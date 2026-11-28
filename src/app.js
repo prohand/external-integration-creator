@@ -31,6 +31,7 @@ import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
 import { buildBoard, fetchTracker } from './sources/tracker.js';
 import { loadRepoSettings, publicSettings, saveSettings } from './settings.js';
+import { parseReferenceRepo } from './launch/reference.js';
 import { Hub } from './sse.js';
 import { DevMonitor, devChannel } from './live/monitor.js';
 import { AuthService, roleRank } from './auth/service.js';
@@ -230,6 +231,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       owner: await resolveOwner(),
       claudeTokenSet: Boolean(claudeTokenFor(who.user.id)),
       claudeTokenSource: claudeSource(who.user.id),
+      referenceRepo: state.settings.referenceRepo || '',
       forumReady: Boolean(forumOf(who)),
       cacheMinutes: config.cacheTtlMs / 60_000,
       categories: STORE_CATEGORIES,
@@ -250,9 +252,22 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     shortCache.clear('github:user');
     return checkToken(github, { owner: db.read().settings.owner || null });
   });
+  /** The reference repository must be readable with the GitHub token. */
+  async function checkReference(fullName) {
+    if (!githubToken()) return;
+    const { status } = await github.request('GET', `/repos/${fullName}`, { allow: [404] }).catch((err) => {
+      throw new ApiError(400, `Dépôt de référence ${fullName} : ${err.message}`);
+    });
+    if (status === 404) {
+      throw new ApiError(400, `Dépôt de référence ${fullName} introuvable, ou pas accessible avec le jeton GitHub.`);
+    }
+  }
+
   router.put(
     '/api/settings',
     async ({ body, auth: a, client }) => {
+      const wanted = body?.referenceRepo === undefined ? '' : parseReferenceRepo(body.referenceRepo);
+      if (wanted) await checkReference(wanted);
       const result = await saveSettings(db, body ?? {});
       shortCache.clear('github:user');
       devGithub.etags?.clear();
@@ -492,8 +507,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (clash) throw new ApiError(409, `Ce dépôt a déjà été lancé depuis cette appli (${clash.displayName}).`);
 
     const repoSettings = loadRepoSettings();
+    const referenceRepo = request.referenceRepo ?? (state.settings.referenceRepo || '');
+    if (referenceRepo && !simulate) await checkReference(referenceRepo);
     const integ = await runner.create({
       ...request,
+      referenceRepo,
       simulate,
       owner,
       claude: request.actions.claude && Boolean(claudeTokenFor(who.user.id)),

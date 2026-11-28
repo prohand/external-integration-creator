@@ -387,6 +387,7 @@ async function showLaunch(key) {
     keywords: prefill.keywords.join(', '),
     spec: prefill.spec ?? '',
     actions: Object.fromEntries(s.options.map((o) => [o.key, true])),
+    referenceRepo: s.referenceRepo ?? '',
     simulate: s.dryRun || !s.realLaunch,
   };
   if (!s.claudeTokenSet) form.actions.claude = false;
@@ -640,6 +641,7 @@ async function showLaunch(key) {
           keywords: form.keywords,
           spec: form.spec,
           actions: form.actions,
+          referenceRepo: form.referenceRepo,
           simulate: form.simulate,
           // Generic descriptions kept: Claude is asked to write real ones.
           autoFilled: ['fr', 'de', 'es'].some((l) => form.description[l] === prefill.description[l]),
@@ -702,7 +704,25 @@ async function showLaunch(key) {
         { hint: 'Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.', error: errorEl('spec') },
       ),
     ),
-    h('fieldset', {}, h('legend', {}, 'Actions automatiques'), options, simulate),
+    h('fieldset', {}, h('legend', {}, 'Actions automatiques'),
+      field(
+        'Dépôt de référence (CI et options du dépôt)',
+        h('input', {
+          type: 'text',
+          value: form.referenceRepo,
+          placeholder: 'ex. mon-compte/gladys-mon-integration',
+          autocomplete: 'off',
+          spellcheck: 'false',
+          oninput: (e) => {
+            form.referenceRepo = e.target.value.trim();
+          },
+        }),
+        {
+          hint: 'Vide = CI du modèle et config/repo-settings.json. Sinon, les workflows, Dependabot, les options de fusion, la sécurité, les permissions des Actions et les étiquettes sont copiés depuis ce dépôt. Valeur par défaut : page Réglages.',
+          error: errorEl('referenceRepo'),
+        },
+      ),
+      options, simulate),
   );
 
   setView(
@@ -1642,6 +1662,9 @@ async function showSettings() {
         ),
         field('Compte ou organisation cible', text('owner', { placeholder: s.owner ? `${s.owner} (propriétaire du jeton)` : 'ex. mon-compte' }), {
           hint: 'Vide = le compte du jeton GitHub.',
+        }),
+        field('Dépôt de référence (CI et options du dépôt)', text('referenceRepo', { placeholder: 'ex. mon-compte/gladys-mon-integration', spellcheck: 'false' }), {
+          hint: 'Facultatif. Vide = CI du modèle et config/repo-settings.json. Sinon, chaque nouveau dépôt reprend de ce dépôt : workflows (.github/workflows), Dependabot, options de fusion, sécurité, permissions des Actions et étiquettes. Le jeton GitHub doit pouvoir le lire. Modifiable à chaque lancement.',
         }),
         field('Topics en plus', text('extraTopics', { placeholder: 'ex. domotique, zigbee' }), {
           hint: 'Ajoutés aux dépôts, en plus de gladys-integration-wip.',

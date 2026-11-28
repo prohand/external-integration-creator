@@ -249,8 +249,22 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
 
     if ((m = /^\/contents\/(.+)$/.exec(rest)) && method === 'GET') {
       const files = filesOf(repo, query.get('ref') ?? repo.default_branch);
-      const file = files?.[decodeURIComponent(m[1])];
-      if (file === undefined) return { status: 404, body: { message: 'Not Found' } };
+      const wanted = decodeURIComponent(m[1]);
+      const file = files?.[wanted];
+      if (file === undefined) {
+        // A directory: its direct children.
+        const children = Object.keys(files ?? {})
+          .filter((p) => p.startsWith(`${wanted}/`))
+          .map((p) => p.slice(wanted.length + 1).split('/')[0]);
+        if (!children.length) return { status: 404, body: { message: 'Not Found' } };
+        return {
+          body: [...new Set(children)].map((name) => ({
+            name,
+            path: `${wanted}/${name}`,
+            type: `${wanted}/${name}` in files ? 'file' : 'dir',
+          })),
+        };
+      }
       return { body: { encoding: 'base64', content: Buffer.from(file).toString('base64') } };
     }
 
@@ -322,6 +336,20 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       repo.security[rest.slice(1)] = true;
       return { status: 204, body: '' };
     }
+    // Reads of the settings (reference repository). `repo.readable` = what the token may see.
+    if (rest === '/vulnerability-alerts' && method === 'GET') {
+      if (!repo.readable) return { status: 403, body: { message: 'Must have admin rights to Repository.' } };
+      return repo.security['vulnerability-alerts'] ? { status: 204, body: '' } : { status: 404, body: { message: 'Not Found' } };
+    }
+    if (['/automated-security-fixes', '/private-vulnerability-reporting'].includes(rest) && method === 'GET') {
+      if (!repo.readable) return { status: 403, body: { message: 'Must have admin rights to Repository.' } };
+      return { body: { enabled: Boolean(repo.security[rest.slice(1)]) } };
+    }
+    if (rest === '/actions/permissions/workflow' && method === 'GET') {
+      if (!repo.readable) return { status: 403, body: { message: 'Resource not accessible by personal access token' } };
+      return { body: repo.workflowPermissions ?? { default_workflow_permissions: 'read', can_approve_pull_request_reviews: false } };
+    }
+    if (rest === '/labels' && method === 'GET') return { body: [...repo.labels.values()] };
     if (rest === '/actions/permissions/workflow' && method === 'PUT') {
       repo.workflowPermissions = body;
       return { status: 204, body: '' };

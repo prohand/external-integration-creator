@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { ApiError } from './web.js';
 import { registerSecret } from './log.js';
+import { parseReferenceRepo } from './launch/reference.js';
 
 export const REPO_SETTINGS_FILE = new URL('../config/repo-settings.json', import.meta.url);
 
@@ -27,6 +28,7 @@ export const DEFAULT_SETTINGS = {
   owner: '',
   claudeMaxTurns: null, // null = config/repo-settings.json (claude.max_turns)
   extraTopics: '',
+  referenceRepo: '', // "owner/repo": CI and repository options copied from it ('' = template + config file)
 };
 
 export function publicSettings(state) {
@@ -73,6 +75,11 @@ export function validateSettingsUpdate(body) {
     const bad = topics.find((t) => !TOPIC.test(t));
     if (bad) throw new ApiError(400, `Topic invalide : « ${bad} » (minuscules, chiffres et tirets).`);
     settings.extraTopics = topics.join(', ');
+  }
+  if (body.referenceRepo !== undefined) {
+    const repo = parseReferenceRepo(body.referenceRepo);
+    if (repo === null) throw new ApiError(400, 'Dépôt de référence invalide : écrivez propriétaire/dépôt (ex. mon-compte/gladys-mon-integration).');
+    settings.referenceRepo = repo;
   }
   for (const name of SECRET_NAMES) {
     const value = body[name];
