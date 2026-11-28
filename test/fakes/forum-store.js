@@ -62,10 +62,10 @@ export async function startFakeForum({ topics = [], posts = [], username = 'alic
    * What the user does on the forum: approve the request of `url`.
    * Returns the code Discourse shows (Base64 with line breaks, like encode64).
    */
-  fake.approve = (url, { padding } = {}) => {
+  fake.approve = (url, { padding, as = username } = {}) => {
     const params = new URL(url).searchParams;
     const key = randomBytes(16).toString('hex');
-    keys.set(key, { username, clientId: params.get('client_id') });
+    keys.set(key, { username: as, clientId: params.get('client_id') });
     const json = JSON.stringify({ key, nonce: params.get('nonce'), push: false, api: 4 });
     const mode = padding ?? params.get('padding') ?? 'pkcs1';
     const encrypted =

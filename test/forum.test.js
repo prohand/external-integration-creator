@@ -14,14 +14,12 @@ test('connecting the forum: open, approve, paste the code (OAEP)', async () => {
     assert.equal(url.searchParams.get('padding'), 'oaep');
     assert.equal(url.searchParams.get('auth_redirect'), null, 'no callback: nothing exposed on the Internet');
     assert.match(url.searchParams.get('public_key'), /^-----BEGIN PUBLIC KEY-----/);
-    assert.equal((await world.call('GET', 'settings')).body.forumPending, true);
+    assert.equal((await world.call('GET', 'forum/account')).body.pending, true);
 
     const code = world.forum.approve(start.url);
     const { status, body } = await world.call('POST', 'forum/complete', { payload: code });
     assert.equal(status, 200, JSON.stringify(body));
-    assert.equal(body.forumConnected, true);
-    assert.equal(body.forumUsername, 'alice');
-    assert.equal(body.forumPending, false);
+    assert.deepEqual(body, { connected: true, username: 'alice', pending: false });
     assert.ok(!JSON.stringify(body).includes(world.forum.keys.keys().next().value), 'the key is never sent back');
     assert.equal((await world.call('GET', 'status')).body.forumReady, true);
 
@@ -30,7 +28,7 @@ test('connecting the forum: open, approve, paste the code (OAEP)', async () => {
 
     // Disconnecting revokes the key on the forum.
     const off = await world.call('POST', 'forum/disconnect');
-    assert.equal(off.body.forumConnected, false);
+    assert.equal(off.body.connected, false);
     assert.equal(world.forum.keys.size, 0);
   } finally {
     await world.close();
@@ -42,7 +40,7 @@ test('the code of an older forum (PKCS#1 padding) is read too', async () => {
   try {
     const { status, body } = await world.connectForum({ padding: 'pkcs1' });
     assert.equal(status, 200, JSON.stringify(body));
-    assert.equal(body.forumConnected, true);
+    assert.equal(body.connected, true);
   } finally {
     await world.close();
   }
@@ -160,4 +158,55 @@ test('forum titles are recognized', () => {
   assert.equal(integrationNameFromTitle('Intégration externe - Oral-B'), 'Oral-B');
   assert.equal(integrationNameFromTitle('Integration externe : Velux'), 'Velux');
   assert.equal(integrationNameFromTitle('Autre sujet'), null);
+});
+
+test('with accounts, the forum account is personal; the old shared one goes to the first administrator', async () => {
+  const world = await startWorld({ env: { NO_PASSWORD: '', APP_PASSWORD: 'a-long-enough-pass' } });
+  const session = () => {
+    let cookie = '';
+    return async (method, path, body) => {
+      const res = await fetch(`${world.app.base}/api/${path}`, {
+        method,
+        headers: { 'x-requested-with': 'integration-creator', 'content-type': 'application/json', cookie },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const set = res.headers.get('set-cookie');
+      if (set) cookie = set.split(';')[0];
+      return { status: res.status, body: await res.json() };
+    };
+  };
+  try {
+    // An instance of 0.6 had one forum account for everybody.
+    await world.app.db.update((s) => {
+      s.security = { requireMfa: false };
+      s.secrets.forumUserApiKey = 'legacy-forum-key-123';
+      s.secrets.forumClientId = 'eic-legacy';
+      s.settings.forumUsername = 'proprietaire';
+    });
+    await world.app.auth.init();
+    const state = world.app.db.read();
+    assert.equal(state.secrets.forumUserApiKey, undefined, 'no longer shared');
+    assert.equal(state.users[0].forum.username, 'proprietaire');
+
+    const admin = session();
+    await admin('POST', 'auth/login', { username: 'admin', password: 'a-long-enough-pass' });
+    assert.deepEqual((await admin('GET', 'forum/account')).body, { connected: true, username: 'proprietaire', pending: false });
+
+    // A member connects their own forum account, without admin rights.
+    await admin('POST', 'users', { username: 'bob', role: 'member', password: 'temporary-password-1' });
+    const bob = session();
+    await bob('POST', 'auth/login', { username: 'bob', password: 'temporary-password-1' });
+    await bob('POST', 'account/password', { current: 'temporary-password-1', password: 'a fresh secret phrase' });
+    assert.equal((await bob('GET', 'forum/account')).body.connected, false);
+    assert.equal((await bob('GET', 'forum/batch')).body.connected, false);
+    const { body: start } = await bob('POST', 'forum/connect');
+    const done = await bob('POST', 'forum/complete', { payload: world.forum.approve(start.url, { as: 'bob-forum' }) });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(done.body.username, 'bob-forum');
+    assert.equal((await bob('GET', 'forum/batch')).body.forumUsername, 'bob-forum');
+    assert.equal((await admin('GET', 'forum/account')).body.username, 'proprietaire', 'each their own');
+    assert.equal('forumConnected' in (await admin('GET', 'settings')).body, false, 'not a shared setting any more');
+  } finally {
+    await world.close();
+  }
 });

@@ -5,7 +5,8 @@
 // -----------------------------------------------------------------------------
 
 import { api, errorBox, extLink, field, formatDate, h, loading, setView } from './ui.js';
-import { authStart, showAccount, showUsers, currentUser, isAdmin } from './auth.js';
+import { authDisabled, authStart, claudeGenerator, showAccount, showUsers, currentUser, isAdmin } from './auth.js';
+import { forumAccount } from './forum-account.js';
 
 const state = {
   status: null,
@@ -565,7 +566,7 @@ async function showLaunch(key) {
     { class: 'options' },
     s.options.map((o) => {
       const disabledReason =
-        o.key === 'claude' && !s.claudeTokenSet ? 'aucun jeton Claude (Mon compte)' : null;
+        o.key === 'claude' && !s.claudeTokenSet ? `aucun jeton Claude (${authDisabled() ? 'Réglages' : 'Mon compte'})` : null;
       return h(
         'label',
         { class: 'check-line' },
@@ -1438,7 +1439,13 @@ function batchSection(kind, batch, info) {
     text,
     info.connected
       ? null
-      : h('p', { class: 'alert alert-warn' }, 'Connectez d’abord votre compte du forum dans ', h('a', { href: '#/reglages' }, 'Réglages'), '.'),
+      : h(
+          'p',
+          { class: 'alert alert-warn' },
+          'Connectez d’abord votre compte du forum dans ',
+          authDisabled() ? h('a', { href: '#/reglages' }, 'Réglages') : h('a', { href: '#/compte' }, 'Mon compte'),
+          ' : le message est posté à votre nom.',
+        ),
     result,
     h('div', { class: 'form-actions' }, post),
   );
@@ -1569,7 +1576,19 @@ async function showSettings() {
   };
 
   setView(
-    h('h1', {}, 'Réglages'),
+    h('h1', {}, 'Réglages communs'),
+    h(
+      'p',
+      { class: 'page-intro' },
+      'Valables pour toute l’appli et tous les comptes. Seuls les administrateurs les modifient.',
+      authDisabled()
+        ? null
+        : [
+            ' Vos réglages à vous (mot de passe, double authentification, jeton Claude, compte du forum) sont dans ',
+            h('a', { href: '#/compte' }, 'Mon compte'),
+            '.',
+          ],
+    ),
     h(
       'dl',
       { class: 'facts' },
@@ -1582,7 +1601,7 @@ async function showSettings() {
         settings.githubTokenSource === 'web'
           ? 'Réglé sur cette page'
           : settings.githubTokenSource === 'env'
-            ? 'Réglé dans .env (GITHUB_TOKEN)'
+            ? 'Réglé dans .env'
             : 'Non réglé',
       ),
       h('dt', {}, 'Mode simulation (DRY_RUN)'),
@@ -1618,8 +1637,10 @@ async function showSettings() {
       h(
         'fieldset',
         {},
-        h('legend', {}, 'Claude (abonnement Pro, Max, Team ou Enterprise)'),
-        h('p', { class: 'muted small' }, 'Chacun met de préférence son propre jeton dans « Mon compte » : ses lancements utilisent alors son abonnement.'),
+        h('legend', {}, 'Claude : jeton commun (abonnement Pro, Max, Team ou Enterprise)'),
+        authDisabled()
+          ? null
+          : h('p', { class: 'muted small' }, 'De préférence, chacun met son propre jeton dans « Mon compte » : ses lancements utilisent alors son abonnement. Le jeton commun ne sert qu’aux personnes qui n’en ont pas.'),
         secretField(
           'Jeton Claude commun',
           'claudeToken',
@@ -1627,6 +1648,7 @@ async function showSettings() {
           'Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token »). Jamais réaffiché.',
           values,
         ),
+        admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
         field(
           'Nombre de tours maximum par exécution',
           h('input', {
@@ -1642,122 +1664,14 @@ async function showSettings() {
           { hint: 'Pour ménager les limites de l’abonnement.' },
         ),
       ),
-      forumFieldset(settings, values),
+      // Accounts turned off (NO_PASSWORD): no « Mon compte », the forum account is here.
+      authDisabled()
+        ? h('fieldset', {}, h('legend', {}, 'Forum Gladys'), forumAccount({ onChange: async () => { state.status = await api('status'); } }))
+        : null,
       message,
       h('div', { class: 'form-actions' }, h('button', { class: 'button button-primary', type: 'submit' }, 'Enregistrer')),
     ),
   );
-}
-
-/**
- * Forum account: Discourse User API Key, by copy/paste (no callback URL,
- * nothing exposed on the Internet).
- */
-function forumFieldset(settings, values) {
-  const box = h('fieldset', {}, h('legend', {}, 'Forum Gladys'));
-  const status = h('div');
-  box.append(status);
-
-  const refresh = async () => {
-    state.status = await api('status');
-    showSettings();
-  };
-
-  if (settings.forumConnected) {
-    status.append(
-      h(
-        'p',
-        { class: 'alert alert-ok' },
-        `Connecté en tant que ${settings.forumUsername || '(inconnu)'}.`,
-      ),
-      h(
-        'button',
-        {
-          class: 'button small',
-          type: 'button',
-          onclick: async (e) => {
-            if (!confirm('Déconnecter le compte du forum ? La clé sera révoquée sur le forum.')) return;
-            e.target.disabled = true;
-            await api('forum/disconnect', { method: 'POST' }).catch((err) => alert(err.message));
-            refresh();
-          },
-        },
-        'Déconnecter',
-      ),
-    );
-  } else {
-    const error = h('div');
-    const link = h('p');
-    const paste = h('textarea', { rows: 4, placeholder: 'Collez ici le code affiché par le forum', spellcheck: 'false' });
-    const validate = h(
-      'button',
-      {
-        class: 'button button-primary small',
-        type: 'button',
-        onclick: async (e) => {
-          error.replaceChildren();
-          e.target.disabled = true;
-          try {
-            await api('forum/complete', { method: 'POST', body: { payload: paste.value } });
-            refresh();
-          } catch (err) {
-            error.replaceChildren(errorBox(err.message));
-            e.target.disabled = false;
-          }
-        },
-      },
-      'Valider le code',
-    );
-    const step2 = h(
-      'div',
-      { class: 'field', hidden: !settings.forumPending },
-      h('span', { class: 'field-label' }, '2. Collez le code affiché par le forum'),
-      paste,
-      h('div', {}, validate),
-      error,
-    );
-    const open = h(
-      'button',
-      {
-        class: 'button small',
-        type: 'button',
-        onclick: async (e) => {
-          e.target.disabled = true;
-          try {
-            const { url } = await api('forum/connect', { method: 'POST' });
-            link.replaceChildren(
-              h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'button button-primary small' }, 'Ouvrir le forum et autoriser'),
-            );
-            step2.hidden = false;
-          } catch (err) {
-            error.replaceChildren(errorBox(err.message));
-          }
-          e.target.disabled = false;
-        },
-      },
-      settings.forumPending ? 'Recommencer la connexion' : 'Connecter mon compte du forum',
-    );
-    status.append(
-      h(
-        'p',
-        { class: 'muted small' },
-        'Chacun utilise son propre compte : l’appli demande au forum une clé personnelle (lecture et écriture). ' +
-          'Aucune adresse de retour : rien n’est exposé sur Internet.',
-      ),
-      h('div', { class: 'field' }, h('span', { class: 'field-label' }, '1. Autoriser l’appli sur le forum'), h('div', {}, open), link),
-      step2,
-    );
-  }
-
-  box.append(
-    h(
-      'p',
-      { class: 'muted small' },
-      'Les lancements sont annoncés par lot, dans un seul message « Je prends : » du sujet des intégrations candidates. ' +
-        'Le message se prépare et se poste depuis « Mes intégrations ».',
-    ),
-  );
-  return box;
 }
 
 // --- router --------------------------------------------------------------------
@@ -1778,6 +1692,12 @@ function route() {
   document.querySelectorAll('[data-nav]').forEach((a) => {
     a.toggleAttribute('aria-current', a.dataset.nav === nav);
   });
+  // Phones: the tabs scroll sideways; keep the current one in view.
+  const current = document.querySelector('.nav [aria-current]');
+  const bar = current?.parentElement;
+  if (bar && bar.scrollWidth > bar.clientWidth) {
+    bar.scrollLeft = current.offsetLeft - (bar.clientWidth - current.offsetWidth) / 2;
+  }
   if (page !== 'suivi') closeStream();
   if (page === 'lancer') return showLaunch(decodeURIComponent(rest.join('/')));
   if (page === 'suivi') return showFollow(decodeURIComponent(rest[0] ?? ''), rest[1]);

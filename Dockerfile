@@ -8,6 +8,11 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
+# util-linux `script`: a pseudo-terminal for « Générer mon jeton » (the
+# official `claude setup-token` needs one). Claude Code itself is NOT in the
+# image: it is downloaded only during a generation, then deleted.
+RUN apk add --no-cache util-linux-misc
+
 COPY package*.json ./
 RUN if [ -f package-lock.json ]; then npm ci --omit=dev --no-audit --no-fund; fi \
     && npm cache clean --force

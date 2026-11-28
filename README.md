@@ -62,7 +62,7 @@ Variante : `APP_PASSWORD` (12 caractères minimum) dans `.env` crée directement
 Quelques chiffres :
 
 - image : environ 62 Mo compressée ;
-- mémoire au repos : environ 20 Mo (limitée à 128 Mo dans `docker-compose.yml`) ;
+- mémoire au repos : environ 20 Mo ; limite à 512 Mo dans `docker-compose.yml`, car la génération du jeton Claude (quelques minutes, une fois par an) monte à environ 250 Mo ;
 - une seule dépendance npm.
 
 Les réglages se trouvent dans `.env` (chaque ligne est commentée dans `.env.example`). Les plus utiles :
@@ -112,6 +112,7 @@ L'appli agit avec votre jeton GitHub : chaque personne a son propre compte, prot
 - clés d'accès : ajouter, renommer, supprimer ;
 - 10 codes de secours (un seul usage chacun), à régénérer si besoin ;
 - jeton Claude personnel (voir [Jeton Claude](#jeton-claude-abonnement-pro-max-team-ou-enterprise)) ;
+- compte du forum Gladys (voir [Connecter son compte du forum](#connecter-son-compte-du-forum)) ;
 - changement du mot de passe (ferme les autres sessions) ;
 - sessions ouvertes (appareil, adresse IP, dernière activité), à fermer à distance.
 
@@ -121,7 +122,7 @@ Les changements sensibles redemandent le mot de passe si la connexion date de pl
 
 | Rôle | Peut |
 | --- | --- |
-| Administrateur | tout, dont les comptes, le jeton GitHub, le jeton Claude commun et le forum |
+| Administrateur | tout, dont les comptes et les réglages communs (jeton GitHub, jeton Claude commun) |
 | Membre | lancer, suivre et publier des intégrations, écrire à Claude |
 | Lecteur | consulter seulement |
 
@@ -203,15 +204,31 @@ Pendant un lancement, si un droit manque, l'étape concernée dit lequel et à q
 
 Claude peut écrire le code de l'intégration directement dans le dépôt, via GitHub Actions. L'appli utilise **uniquement un abonnement Claude** (Pro, Max, Team ou Enterprise), jamais une clé d'API payante.
 
-1. Sur votre ordinateur, installez Claude Code : <https://code.claude.com/docs>.
-2. Lancez :
+**Le plus simple : depuis l'appli, sans ordinateur** (page **Mon compte → Claude**, bouton **Générer le jeton ici**) :
 
-   ```bash
-   claude setup-token
-   ```
+1. Le serveur télécharge Claude Code (environ 400 Mo, une minute environ) dans `/data/claude-setup`.
+2. L'appli lance la commande officielle `claude setup-token` et affiche un lien de connexion, avec un QR code.
+3. Ouvrez le lien sur n'importe quel appareil (un téléphone par exemple) et connectez-vous à votre compte Claude.
+4. Claude affiche un code : collez-le dans l'appli et cliquez sur **Valider**.
+5. Le jeton est enregistré, et **Claude Code est supprimé du serveur**.
 
-3. Connectez-vous avec votre compte Claude habituel. La commande affiche un jeton valable **1 an**.
-4. Dans l'appli, page **Mon compte → Claude → Jeton Claude personnel**, collez ce jeton. Il est gardé dans `/data` et n'est **jamais réaffiché**.
+Le dossier téléchargé est aussi supprimé si vous annulez, en cas d'erreur, après 10 minutes sans réponse, et au redémarrage de l'appli. Une seule génération à la fois. La commande ne reçoit aucun réglage de l'appli (ni le jeton GitHub, ni les mots de passe). Le serveur doit pouvoir joindre le registre npm et claude.ai.
+
+Bon à savoir : l'appli lit l'écran de la commande officielle. Si une mise à jour de Claude Code change cet affichage, la génération peut échouer : l'appli propose alors la méthode manuelle.
+
+**Méthode manuelle** (sur un ordinateur ou un serveur Linux) :
+
+```bash
+claude setup-token
+```
+
+ou, sans rien installer :
+
+```bash
+docker run --rm -it node:22 npx -y @anthropic-ai/claude-code@latest setup-token
+```
+
+Connectez-vous avec votre compte Claude (sur un serveur, appuyez sur `c` pour copier le lien et ouvrez-le sur un autre appareil). Le jeton s'affiche à la fin : collez-le dans **Mon compte → Claude**. Il est gardé dans `/data` et n'est **jamais réaffiché**.
 
 Chaque personne met son propre jeton : ses lancements utilisent **son** abonnement (sur l'offre Team, son siège). Un administrateur peut aussi régler un **jeton commun** (page **Réglages**), utilisé pour les personnes sans jeton personnel : il consomme l'abonnement de celui qui l'a créé.
 
@@ -221,7 +238,7 @@ Bon à savoir :
 
 - l'usage de Claude dans GitHub Actions compte sur l'abonnement, comme votre usage normal ;
 - les conditions d'Anthropic prévoient ce jeton pour un usage ordinaire de Claude Code par son titulaire : chacun son jeton, pour ses propres dépôts ;
-- au bout d'un an, refaites `claude setup-token` et collez le nouveau jeton.
+- au bout d'un an, générez un nouveau jeton (bouton **Générer le jeton ici** ou commande).
 
 Pour ménager les limites de l'abonnement, chaque exécution de Claude est limitée à 40 tours (réglable dans `config/repo-settings.json`, clé `claude.max_turns`).
 
@@ -273,9 +290,9 @@ L'appli fait pareil :
 - dans **Mes intégrations**, le bloc « Annonces sur le forum » prépare le message « Je prends : » avec toutes les intégrations en attente. Vous choisissez lesquelles annoncer, vous relisez et modifiez le texte, puis vous cliquez sur **Poster sur le forum** (avec une confirmation) ;
 - avant chaque lancement, l'appli cherche aussi le nom dans ce sujet. S'il y est cité (un « Je prends » récent, par exemple), elle affiche les messages concernés pour que vous les lisiez.
 
-Pour poster, l'appli utilise **votre propre compte** du forum, avec une clé personnelle (Discourse « User API Key »). Pas besoin d'une clé d'administrateur :
+Pour poster, l'appli utilise **votre propre compte** du forum, avec une clé personnelle (Discourse « User API Key »). C'est un réglage **personnel** : chaque utilisateur de l'appli connecte son compte, et ses messages « Je prends : » sont postés à son nom. Pas besoin d'une clé d'administrateur :
 
-1. Page **Réglages → Forum Gladys** : cliquez sur **Connecter mon compte du forum**.
+1. Page **Mon compte → Forum Gladys** (ou **Réglages** si les comptes sont désactivés avec `NO_PASSWORD=true`) : cliquez sur **Connecter mon compte du forum**.
 2. Cliquez sur **Ouvrir le forum et autoriser**. Connectez-vous au forum si besoin, puis cliquez sur **Autoriser**.
 3. Le forum affiche un code. Copiez-le en entier.
 4. Revenez dans l'appli, collez le code et cliquez sur **Valider le code**. L'appli affiche « Connecté en tant que … ».
@@ -286,7 +303,8 @@ Bon à savoir :
 - il n'y a pas d'adresse de retour : le code passe par copier-coller, rien n'a besoin d'être joignable depuis Internet ;
 - le code est chiffré : seule votre instance peut le lire ;
 - **Déconnecter** révoque la clé sur le forum. Vous pouvez aussi la révoquer depuis votre profil du forum (onglet **Applications**) ;
-- le numéro du sujet se règle dans `config/repo-settings.json` (`forum.topic_id`).
+- le numéro du sujet se règle dans `config/repo-settings.json` (`forum.topic_id`) ;
+- mise à jour depuis la 0.6 : le compte du forum, qui servait à toute l'appli, est rattaché au premier administrateur.
 
 ## Derrière un reverse proxy (exemple Pangolin)
 
@@ -330,7 +348,7 @@ Pour l'ouvrir via un nom de domaine, ajoutez-le à `ALLOWED_HOSTS`.
 
 ## Sauvegarder /data
 
-Tout l'état de l'appli tient dans **un seul fichier** : `data/state.json` (comptes et sessions, intégrations lancées, réservations, réglages, jetons GitHub et Claude saisis dans l'interface, clé du forum, journal).
+Tout l'état de l'appli tient dans **un seul fichier** : `data/state.json` (comptes et sessions, réglages personnels et communs, intégrations lancées, réservations, jetons saisis dans l'interface, clés du forum, journal).
 
 ```bash
 # sauvegarde (le fichier est écrit de façon atomique : pas besoin d'arrêter l'appli)
@@ -360,8 +378,11 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 4. **Suivi, onglet Développement** : voir [Suivre le développement en direct](#suivre-le-développement-en-direct).
    Le bouton **Publier**, sous les étapes du lancement : voir [Publier dans le store](#publier-dans-le-store).
 5. **Mes intégrations** : toutes vos intégrations lancées et leur état, et le message « Je prends : » à poster sur le forum pour celles pas encore annoncées. Une simulation peut être oubliée.
-6. **Réglages** : jeton GitHub, compte GitHub cible, topics en plus, jeton Claude commun, compte du forum. Les clés ne sont jamais réaffichées. Modifiables par les administrateurs.
-7. **Mon compte** et **Utilisateurs** : voir [Comptes](#comptes-double-authentification-et-passkeys).
+6. **Réglages communs** (pour toute l'appli, modifiables par les administrateurs) : jeton GitHub, compte GitHub cible, topics en plus, jeton Claude commun, nombre de tours de Claude.
+7. **Mon compte** (réglages personnels) : mot de passe, double authentification, jeton Claude personnel, compte du forum, sessions. Voir [Comptes](#comptes-double-authentification-et-passkeys).
+8. **Utilisateurs** (administrateurs) : comptes, rôles, journal.
+
+Les clés et jetons ne sont jamais réaffichés.
 
 ## Mode simulation
 
