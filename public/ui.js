@@ -79,7 +79,41 @@ export function errorBox(message) {
 }
 
 export function loading(text = 'Chargement…') {
-  return h('p', { class: 'muted' }, text);
+  return h('p', { class: 'muted loading' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), text);
+}
+
+/** Page header: optional back link, title with badges, intro text. */
+export function pageHead({ title, back, badges, intro, meta } = {}) {
+  return h(
+    'header',
+    { class: 'page-head' },
+    back ? h('a', { class: 'back-link', href: back.href }, h('span', { 'aria-hidden': 'true' }, '←'), back.label) : null,
+    h('div', { class: 'page-title' }, h('h1', {}, title), badges ?? null),
+    meta ? h('p', { class: 'page-meta' }, meta) : null,
+    intro ? h('p', { class: 'page-intro' }, intro) : null,
+  );
+}
+
+/** Row of small summary tiles: [{ label, value, tone: 'ok' | 'warn' | 'error' | undefined }]. */
+export function statTiles(items) {
+  return h(
+    'dl',
+    { class: 'stat-tiles' },
+    items.filter(Boolean).map(({ label, value, tone }) =>
+      h('div', { class: `stat-tile${tone ? ` stat-${tone}` : ''}` }, h('dt', {}, label), h('dd', {}, value)),
+    ),
+  );
+}
+
+/** Friendly block for a page or tab with nothing to show. */
+export function emptyState(icon, title, ...text) {
+  return h(
+    'div',
+    { class: 'empty-state' },
+    h('span', { class: 'empty-icon', 'aria-hidden': 'true' }, icon),
+    h('p', { class: 'empty-title' }, title),
+    text.length ? h('p', { class: 'muted' }, text) : null,
+  );
 }
 
 export function field(label, control, { hint, error } = {}) {

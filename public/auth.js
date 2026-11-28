@@ -3,7 +3,7 @@
 // recovery code), first setup, "Mon compte" and "Utilisateurs" pages.
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, field, formatDate, h, loading, setLoggedOutHandler, setView } from './ui.js';
+import { api, errorBox, field, formatDate, h, loading, pageHead, setLoggedOutHandler, setView, statTiles } from './ui.js';
 import { qrSvg } from './qr.js';
 import { forumAccount } from './forum-account.js';
 
@@ -230,7 +230,15 @@ async function loggedIn(result) {
 function authCard(title, ...children) {
   setLoggedOut(true);
   renderUserBox();
-  setView(h('section', { class: 'auth-card' }, h('h1', {}, title), ...children));
+  setView(
+    h(
+      'section',
+      { class: 'auth-card' },
+      h('img', { class: 'auth-logo', src: 'favicon.svg', alt: '', width: 44, height: 44 }),
+      h('h1', {}, title),
+      ...children,
+    ),
+  );
 }
 
 function showLogin(notice) {
@@ -853,14 +861,15 @@ function sessionsSection(account, refresh) {
 
 export async function showAccount() {
   if (authDisabled()) {
-    return setView(h('h1', {}, 'Mon compte'), h('div', { class: 'alert alert-info' }, 'Comptes désactivés (NO_PASSWORD=true) : c’est le reverse proxy qui authentifie.'));
+    return setView(pageHead({ title: 'Mon compte' }), h('div', { class: 'alert alert-info' }, 'Comptes désactivés (NO_PASSWORD=true) : c’est le reverse proxy qui authentifie.'));
   }
-  setView(h('h1', {}, 'Mon compte'), loading());
+  const head = pageHead({ title: 'Mon compte', intro: 'Vos réglages à vous : sécurité, jeton Claude, compte du forum et sessions.' });
+  setView(head, loading());
   let account;
   try {
     account = await api('account');
   } catch (err) {
-    return setView(h('h1', {}, 'Mon compte'), errorBox(err.message));
+    return setView(head, errorBox(err.message));
   }
   const refresh = async () => {
     await refreshMe().catch(() => {});
@@ -868,12 +877,13 @@ export async function showAccount() {
     showAccount();
   };
   return setView(
-    h('h1', {}, 'Mon compte'),
-    h('dl', { class: 'facts' },
-      h('dt', {}, 'Utilisateur'), h('dd', {}, account.username),
-      h('dt', {}, 'Rôle'), h('dd', {}, account.roleLabel),
-      h('dt', {}, 'Dernière connexion'), h('dd', {}, account.lastLoginAt ? formatDate(account.lastLoginAt) : '—'),
-    ),
+    head,
+    statTiles([
+      { label: 'Utilisateur', value: account.username },
+      { label: 'Rôle', value: account.roleLabel },
+      { label: 'Double authentification', value: account.mfa ? 'Active' : 'Inactive', tone: account.mfa ? 'ok' : 'warn' },
+      { label: 'Dernière connexion', value: account.lastLoginAt ? formatDate(account.lastLoginAt) : '—' },
+    ]),
     h('section', { class: 'panel' }, h('h2', {}, 'Double authentification'),
       !account.mfa ? h('div', { class: 'alert alert-warn' }, 'Aucune double authentification : votre compte n’est protégé que par le mot de passe.') : null,
       mfaSection(account, { onChange: refresh })),
@@ -891,16 +901,17 @@ export async function showAccount() {
 
 export async function showUsers(notice) {
   if (authDisabled()) {
-    return setView(h('h1', {}, 'Utilisateurs'), h('div', { class: 'alert alert-info' }, 'Comptes désactivés (NO_PASSWORD=true).'));
+    return setView(pageHead({ title: 'Utilisateurs' }), h('div', { class: 'alert alert-info' }, 'Comptes désactivés (NO_PASSWORD=true).'));
   }
-  if (!isAdmin()) return setView(h('h1', {}, 'Utilisateurs'), errorBox('Réservé aux administrateurs.'));
-  setView(h('h1', {}, 'Utilisateurs'), loading());
+  if (!isAdmin()) return setView(pageHead({ title: 'Utilisateurs' }), errorBox('Réservé aux administrateurs.'));
+  const head = pageHead({ title: 'Utilisateurs', intro: 'Comptes, rôles, règles de sécurité et journal des actions sensibles.' });
+  setView(head, loading());
   let data;
   let audit;
   try {
     [data, audit] = await Promise.all([api('users'), api('users/audit')]);
   } catch (err) {
-    return setView(h('h1', {}, 'Utilisateurs'), errorBox(err.message));
+    return setView(head, errorBox(err.message));
   }
   const me = currentUser();
   const message = h('div', { class: 'notice' }, notice ?? null);
@@ -994,7 +1005,7 @@ export async function showUsers(notice) {
   };
 
   return setView(
-    h('h1', {}, 'Utilisateurs'),
+    head,
     h('section', { class: 'panel' },
       h('label', { class: 'check-line' }, requireMfa, ' Double authentification obligatoire pour tous'),
       h('p', { class: 'muted small' }, 'Les comptes sans double authentification devront en ajouter une à leur prochaine connexion avant de pouvoir utiliser l’appli.'),
