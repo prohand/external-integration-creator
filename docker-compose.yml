@@ -23,4 +23,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 128m
+    # About 20 MB at rest. « Générer mon jeton » (Claude Code, a few minutes
+    # once a year) needs about 200 MB more while it runs.
+    mem_limit: 512m

@@ -35,6 +35,7 @@ import { Hub } from './sse.js';
 import { DevMonitor, devChannel } from './live/monitor.js';
 import { AuthService, roleRank } from './auth/service.js';
 import { registerAuthRoutes } from './auth/routes.js';
+import { ClaudeTokenGenerator } from './claude-setup.js';
 import {
   ApiError,
   Router,
@@ -78,7 +79,7 @@ function card(item) {
   };
 }
 
-export function createApp({ config, db, hub = new Hub() }) {
+export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const cache = new Cache(config.cacheTtlMs);
   const shortCache = new Cache(60_000);
   const auth = new AuthService({ config, db });
@@ -546,6 +547,55 @@ export function createApp({ config, db, hub = new Hub() }) {
 
   registerAuthRoutes(router, { auth, config, hasSharedClaudeToken: () => Boolean(db.state.secrets?.claudeToken) });
 
+  // --- "Générer mon jeton": `claude setup-token` run on the server ---------------
+  const claudeSetup = new ClaudeTokenGenerator({
+    dataDir: config.dataDir,
+    steps: claudeSteps,
+    onToken: async (job, token) => {
+      registerSecret(token);
+      if (job.target === 'shared') {
+        await db.update((s) => {
+          s.secrets.claudeToken = token;
+        });
+      } else {
+        await auth.updateUser(job.ownerId, (u) => {
+          u.claudeToken = token;
+        });
+      }
+      auth.audit(job.target === 'shared' ? 'Jeton Claude commun généré' : 'Jeton Claude personnel généré', {
+        actor: job.username,
+      });
+    },
+  });
+
+  /** personal: my own token (accounts on); shared: the common one (administrators). */
+  function setupTarget(who, target) {
+    const t = target === 'shared' ? 'shared' : 'personal';
+    if (t === 'shared' && who.user.role !== 'admin') throw new ApiError(403, 'Réservé aux administrateurs.');
+    if (t === 'personal' && who.virtual) {
+      throw new ApiError(409, 'Comptes désactivés (NO_PASSWORD=true) : générez le jeton commun depuis Réglages.');
+    }
+    return t;
+  }
+
+  const setupCall = (fn) => {
+    try {
+      return fn();
+    } catch (err) {
+      throw new ApiError(err.status ?? 500, err.message);
+    }
+  };
+
+  router.get('/api/claude-token/generate', ({ auth: who }) => claudeSetup.status(who.user.id));
+  router.post('/api/claude-token/generate', ({ auth: who, body }) => {
+    const target = setupTarget(who, body?.target);
+    return setupCall(() => claudeSetup.start({ ownerId: who.user.id, username: who.user.username, target }));
+  });
+  router.post('/api/claude-token/generate/code', ({ auth: who, body }) =>
+    setupCall(() => claudeSetup.submitCode(who.user.id, body?.code)),
+  );
+  router.post('/api/claude-token/generate/cancel', ({ auth: who }) => claudeSetup.cancel(who.user.id));
+
   // --- HTTP -----------------------------------------------------------------------
 
   async function handle(req, res) {
@@ -642,7 +692,8 @@ export function createApp({ config, db, hub = new Hub() }) {
   server.on('close', () => {
     monitor.stopAll();
     hub.closeAll();
+    claudeSetup.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth };
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup };
 }

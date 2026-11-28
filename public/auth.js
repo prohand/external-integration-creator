@@ -627,6 +627,151 @@ function describeUa(ua) {
   return [browser, os].filter(Boolean).join(' sur ') || (ua ? ua.slice(0, 40) : 'Inconnu');
 }
 
+const SETUP_STEPS = {
+  installing: '1/3 · Téléchargement de Claude Code sur le serveur (environ 1 minute)…',
+  starting: '2/3 · Démarrage de la connexion…',
+  checking: 'Vérification du code…',
+  saving: 'Enregistrement du jeton…',
+};
+
+/**
+ * « Générer le jeton ici »: the official `claude setup-token` runs on the
+ * server; the person signs in on any device (QR code for a phone) and pastes
+ * the code. Claude Code is deleted from the server at the end.
+ * `target`: 'personal' (Mon compte) or 'shared' (Réglages, administrators).
+ */
+export function claudeGenerator({ target, onDone }) {
+  const box = h('div', { class: 'generator' });
+  let timer = null;
+  let lastState = null;
+
+  const stopPolling = () => {
+    clearInterval(timer);
+    timer = null;
+  };
+  const call = async (path, body) => {
+    try {
+      return await api(path, { method: body === undefined ? 'GET' : 'POST', body });
+    } catch (err) {
+      stopPolling();
+      render({ state: 'error', error: err.message });
+      return null;
+    }
+  };
+  const poll = () => {
+    if (timer) return;
+    timer = setInterval(async () => {
+      if (!box.isConnected) return stopPolling();
+      const status = await call('claude-token/generate');
+      if (status && status.state !== lastState) render(status);
+      return undefined;
+    }, 1500);
+  };
+  const cancelButton = () =>
+    h('button', {
+      class: 'button small',
+      type: 'button',
+      onclick: async () => {
+        stopPolling();
+        await call('claude-token/generate/cancel', {});
+        render({ state: 'idle' });
+      },
+    }, 'Annuler');
+
+  function render(status) {
+    lastState = status.state;
+    const { state } = status;
+    if (state === 'idle' || state === 'cancelled') {
+      stopPolling();
+      box.replaceChildren(
+        h('button', {
+          class: 'button button-primary small',
+          type: 'button',
+          disabled: status.busy,
+          onclick: async (e) => {
+            e.currentTarget.disabled = true;
+            const started = await call('claude-token/generate', { target });
+            if (started) {
+              render(started);
+              poll();
+            }
+          },
+        }, '🔑 Générer le jeton ici (sans ordinateur)'),
+        h('p', { class: 'muted small' },
+          status.busy
+            ? 'Une autre génération est en cours : réessayez dans quelques minutes.'
+            : 'Le serveur télécharge Claude Code le temps de la génération (environ 400 Mo, supprimés à la fin). Vous vous connectez à Claude sur n’importe quel appareil, un téléphone par exemple.'),
+      );
+      return;
+    }
+    if (SETUP_STEPS[state]) {
+      box.replaceChildren(h('div', { class: 'gen-step' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), SETUP_STEPS[state]), cancelButton());
+      poll();
+      return;
+    }
+    if (state === 'waiting_code') {
+      const code = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none', placeholder: 'Collez le code affiché après la connexion', required: true });
+      const error = h('div');
+      box.replaceChildren(
+        h('ol', { class: 'gen-list' },
+          h('li', {}, 'Ouvrez ce lien et connectez-vous à votre compte Claude (Pro, Max, Team ou Enterprise) :',
+            h('div', { class: 'row' },
+              h('a', { class: 'button button-primary small', href: status.url, target: '_blank', rel: 'noopener noreferrer' }, 'Se connecter à Claude'),
+              h('button', {
+                class: 'button small',
+                type: 'button',
+                onclick: async (e) => {
+                  await navigator.clipboard?.writeText(status.url).catch(() => {});
+                  e.target.textContent = 'Lien copié';
+                },
+              }, 'Copier le lien'),
+            ),
+            h('details', { class: 'gen-qr' }, h('summary', {}, 'Ou scannez ce QR code avec votre téléphone'), h('div', { class: 'qr' }, qrSvg(status.url, { size: 200, label: 'QR code du lien de connexion à Claude' })))),
+          h('li', {}, 'Après la connexion, Claude affiche un code : copiez-le et collez-le ici.',
+            h('form', {
+              class: 'row',
+              onsubmit: async (e) => {
+                e.preventDefault();
+                error.replaceChildren();
+                try {
+                  render(await api('claude-token/generate/code', { method: 'POST', body: { code: code.value.trim() } }));
+                } catch (err) {
+                  error.replaceChildren(errorBox(err.message));
+                }
+              },
+            }, code, h('button', { class: 'button button-primary small', type: 'submit' }, 'Valider'))),
+        ),
+        error,
+        cancelButton(),
+      );
+      poll();
+      return;
+    }
+    stopPolling();
+    if (state === 'done') {
+      box.replaceChildren(h('div', { class: 'alert alert-ok' }, 'Jeton Claude enregistré. Claude Code a été supprimé du serveur.'));
+      setTimeout(() => onDone?.(), 1500);
+      return;
+    }
+    // error
+    box.replaceChildren(
+      errorBox(status.error || 'La génération a échoué.'),
+      h('p', { class: 'small' }, 'Autre solution : sur n’importe quel ordinateur ou serveur Linux, lancez :'),
+      h('pre', { class: 'cmd' }, 'docker run --rm -it node:22 npx -y @anthropic-ai/claude-code@latest setup-token'),
+      h('p', { class: 'muted small' }, 'puis collez le jeton affiché à la fin dans le champ ci-dessus.'),
+      h('button', { class: 'button small', type: 'button', onclick: () => render({ state: 'idle' }) }, 'Réessayer'),
+    );
+  }
+
+  // On load, only a generation still running is picked up again (not the
+  // end of an earlier one).
+  call('claude-token/generate').then((status) => {
+    if (!status) return;
+    render(['done', 'error', 'cancelled'].includes(status.state) ? { state: 'idle', busy: status.busy } : status);
+  });
+  return box;
+}
+
 /** Personal Claude token: launches by this person use their own subscription. */
 function claudeSection(account, refresh) {
   const message = h('div');
@@ -658,10 +803,10 @@ function claudeSection(account, refresh) {
       h('span', { class: `badge ${account.claudeTokenSet ? 'st-done' : ''}` }, account.claudeTokenSet ? 'réglé' : 'non réglé'),
     ),
     h('p', { class: 'muted small' },
-      'Abonnement Pro, Max, Team ou Enterprise : pas de clé API, pas de facturation à l’usage. Sur votre ordinateur, lancez ',
-      h('code', {}, 'claude setup-token'),
-      ', connectez-vous avec votre compte Claude, puis collez ici le jeton affiché (valable 1 an). Il est enregistré dans chaque dépôt que vous lancez (secret CLAUDE_CODE_OAUTH_TOKEN) et n’est jamais réaffiché.'),
+      'Abonnement Pro, Max, Team ou Enterprise : pas de clé API, pas de facturation à l’usage. Le jeton est valable 1 an. Il est enregistré dans chaque dépôt que vous lancez (secret CLAUDE_CODE_OAUTH_TOKEN) et n’est jamais réaffiché.'),
     status,
+    claudeGenerator({ target: 'personal', onDone: refresh }),
+    h('p', { class: 'muted small' }, 'Ou, si vous avez déjà un jeton (commande ', h('code', {}, 'claude setup-token'), ' sur un ordinateur), collez-le ici :'),
     h('div', { class: 'row' },
       input,
       h('button', { class: 'button button-primary small', type: 'button', onclick: () => input.value.trim() && save(input.value.trim()) }, 'Enregistrer'),

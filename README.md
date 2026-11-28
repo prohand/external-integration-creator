@@ -62,7 +62,7 @@ Variante : `APP_PASSWORD` (12 caractères minimum) dans `.env` crée directement
 Quelques chiffres :
 
 - image : environ 62 Mo compressée ;
-- mémoire au repos : environ 20 Mo (limitée à 128 Mo dans `docker-compose.yml`) ;
+- mémoire au repos : environ 20 Mo ; limite à 512 Mo dans `docker-compose.yml`, car la génération du jeton Claude (quelques minutes, une fois par an) monte à environ 250 Mo ;
 - une seule dépendance npm.
 
 Les réglages se trouvent dans `.env` (chaque ligne est commentée dans `.env.example`). Les plus utiles :
@@ -203,15 +203,31 @@ Pendant un lancement, si un droit manque, l'étape concernée dit lequel et à q
 
 Claude peut écrire le code de l'intégration directement dans le dépôt, via GitHub Actions. L'appli utilise **uniquement un abonnement Claude** (Pro, Max, Team ou Enterprise), jamais une clé d'API payante.
 
-1. Sur votre ordinateur, installez Claude Code : <https://code.claude.com/docs>.
-2. Lancez :
+**Le plus simple : depuis l'appli, sans ordinateur** (page **Mon compte → Claude**, bouton **Générer le jeton ici**) :
 
-   ```bash
-   claude setup-token
-   ```
+1. Le serveur télécharge Claude Code (environ 400 Mo, une minute environ) dans `/data/claude-setup`.
+2. L'appli lance la commande officielle `claude setup-token` et affiche un lien de connexion, avec un QR code.
+3. Ouvrez le lien sur n'importe quel appareil (un téléphone par exemple) et connectez-vous à votre compte Claude.
+4. Claude affiche un code : collez-le dans l'appli et cliquez sur **Valider**.
+5. Le jeton est enregistré, et **Claude Code est supprimé du serveur**.
 
-3. Connectez-vous avec votre compte Claude habituel. La commande affiche un jeton valable **1 an**.
-4. Dans l'appli, page **Mon compte → Claude → Jeton Claude personnel**, collez ce jeton. Il est gardé dans `/data` et n'est **jamais réaffiché**.
+Le dossier téléchargé est aussi supprimé si vous annulez, en cas d'erreur, après 10 minutes sans réponse, et au redémarrage de l'appli. Une seule génération à la fois. La commande ne reçoit aucun réglage de l'appli (ni le jeton GitHub, ni les mots de passe). Le serveur doit pouvoir joindre le registre npm et claude.ai.
+
+Bon à savoir : l'appli lit l'écran de la commande officielle. Si une mise à jour de Claude Code change cet affichage, la génération peut échouer : l'appli propose alors la méthode manuelle.
+
+**Méthode manuelle** (sur un ordinateur ou un serveur Linux) :
+
+```bash
+claude setup-token
+```
+
+ou, sans rien installer :
+
+```bash
+docker run --rm -it node:22 npx -y @anthropic-ai/claude-code@latest setup-token
+```
+
+Connectez-vous avec votre compte Claude (sur un serveur, appuyez sur `c` pour copier le lien et ouvrez-le sur un autre appareil). Le jeton s'affiche à la fin : collez-le dans **Mon compte → Claude**. Il est gardé dans `/data` et n'est **jamais réaffiché**.
 
 Chaque personne met son propre jeton : ses lancements utilisent **son** abonnement (sur l'offre Team, son siège). Un administrateur peut aussi régler un **jeton commun** (page **Réglages**), utilisé pour les personnes sans jeton personnel : il consomme l'abonnement de celui qui l'a créé.
 
@@ -221,7 +237,7 @@ Bon à savoir :
 
 - l'usage de Claude dans GitHub Actions compte sur l'abonnement, comme votre usage normal ;
 - les conditions d'Anthropic prévoient ce jeton pour un usage ordinaire de Claude Code par son titulaire : chacun son jeton, pour ses propres dépôts ;
-- au bout d'un an, refaites `claude setup-token` et collez le nouveau jeton.
+- au bout d'un an, générez un nouveau jeton (bouton **Générer le jeton ici** ou commande).
 
 Pour ménager les limites de l'abonnement, chaque exécution de Claude est limitée à 40 tours (réglable dans `config/repo-settings.json`, clé `claude.max_turns`).
 

@@ -10,11 +10,11 @@ import { setLogLevel } from '../src/log.js';
 
 setLogLevel('error');
 
-export async function startApp(env = {}) {
+export async function startApp(env = {}, options = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'ic-test-'));
   const config = loadConfig({ DATA_DIR: dataDir, PORT: '0', HOST: '127.0.0.1', NO_PASSWORD: 'true', ...env });
   const db = await new Db(dataDir).load();
-  const app = createApp({ config, db });
+  const app = createApp({ config, db, ...options });
   await app.auth.init();
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}`;
