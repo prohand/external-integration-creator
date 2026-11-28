@@ -782,6 +782,104 @@ export function claudeGenerator({ target, onDone }) {
   return box;
 }
 
+const TEST_STEPS = {
+  installing: '1/2 · Téléchargement de Claude Code sur le serveur (environ 1 minute)…',
+  running: '2/2 · Question envoyée à Claude avec le jeton…',
+};
+
+/**
+ * « Tester le jeton Claude »: the official Claude Code runs on the server
+ * with the saved token and asks Claude a one-word question. Claude Code is
+ * deleted from the server at the end.
+ * `target`: 'personal' (Mon compte) or 'shared' (Réglages, administrators).
+ */
+export function claudeTester({ target }) {
+  const box = h('div', { class: 'generator' });
+  let timer = null;
+  let lastState = null;
+
+  const stopPolling = () => {
+    clearInterval(timer);
+    timer = null;
+  };
+  const call = async (path, body) => {
+    try {
+      return await api(path, { method: body === undefined ? 'GET' : 'POST', body });
+    } catch (err) {
+      stopPolling();
+      render({ state: 'error', error: err.message });
+      return null;
+    }
+  };
+  const poll = () => {
+    if (timer) return;
+    timer = setInterval(async () => {
+      if (!box.isConnected) return stopPolling();
+      const status = await call('claude-token/test');
+      if (status && status.state !== lastState) render(status);
+      return undefined;
+    }, 1500);
+  };
+  const startButton = (label, disabled = false) =>
+    h('button', {
+      class: 'button small',
+      type: 'button',
+      disabled,
+      onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        const started = await call('claude-token/test', { target });
+        if (started) {
+          render(started);
+          poll();
+        }
+      },
+    }, icon('flask'), label);
+
+  function render(status) {
+    lastState = status.state;
+    const { state } = status;
+    if (TEST_STEPS[state]) {
+      box.replaceChildren(
+        h('div', { class: 'gen-step' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), TEST_STEPS[state]),
+        h('button', {
+          class: 'button small',
+          type: 'button',
+          onclick: async () => {
+            stopPolling();
+            render(await call('claude-token/test/cancel', {}) ?? { state: 'idle' });
+          },
+        }, 'Annuler'),
+      );
+      poll();
+      return;
+    }
+    stopPolling();
+    if (state === 'done') {
+      box.replaceChildren(h('div', { class: 'alert alert-ok' }, status.message || 'Le jeton fonctionne.'), startButton('Tester à nouveau'));
+      return;
+    }
+    if (state === 'error') {
+      box.replaceChildren(errorBox(status.error || 'Le test a échoué.'), startButton('Tester à nouveau'));
+      return;
+    }
+    // idle, cancelled
+    box.replaceChildren(
+      startButton('Tester le jeton Claude', status.busy),
+      h('p', { class: 'muted small' },
+        status.busy
+          ? 'Un autre test est en cours : réessayez dans une minute.'
+          : 'Le serveur télécharge Claude Code (supprimé à la fin) et pose une question très courte à Claude avec ce jeton. Environ 1 minute ; utilise un tout petit peu de l’abonnement.'),
+    );
+  }
+
+  // On load, only a test still running is picked up again.
+  call('claude-token/test').then((status) => {
+    if (!status) return;
+    render(['done', 'error', 'cancelled'].includes(status.state) ? { state: 'idle', busy: status.busy } : status);
+  });
+  return box;
+}
+
 /** Personal Claude token: launches by this person use their own subscription. */
 function claudeSection(account, refresh) {
   const message = h('div');
@@ -815,6 +913,7 @@ function claudeSection(account, refresh) {
     h('p', { class: 'muted small' },
       'Abonnement Pro, Max, Team ou Enterprise : pas de clé API, pas de facturation à l’usage. Le jeton est valable 1 an. Il est enregistré dans chaque dépôt que vous lancez (secret CLAUDE_CODE_OAUTH_TOKEN) et n’est jamais réaffiché.'),
     status,
+    account.claudeTokenSet ? claudeTester({ target: 'personal' }) : null,
     claudeGenerator({ target: 'personal', onDone: refresh }),
     h('p', { class: 'muted small' }, 'Ou, si vous avez déjà un jeton (commande ', h('code', {}, 'claude setup-token'), ' sur un ordinateur), collez-le ici :'),
     h('div', { class: 'row' },

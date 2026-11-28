@@ -231,6 +231,14 @@ Connectez-vous avec votre compte Claude (sur un serveur, appuyez sur `c` pour co
 
 Chaque personne met son propre jeton : ses lancements utilisent **son** abonnement (sur l'offre Team, son siège). Un administrateur peut aussi régler un **jeton commun** (page **Réglages**), utilisé pour les personnes sans jeton personnel : il consomme l'abonnement de celui qui l'a créé.
 
+**Tester le jeton** : une fois le jeton enregistré, le bouton **Tester le jeton Claude** (dans **Mon compte → Claude**, et dans **Réglages** pour le jeton commun) vérifie qu'il marche, comme le feront les lancements :
+
+1. le serveur télécharge Claude Code dans `/data/claude-check` (environ 1 minute) ;
+2. il lance la commande officielle `claude -p "Réponds seulement : OK"` avec le jeton ;
+3. l'appli affiche le résultat (« Le jeton fonctionne », ou la raison du refus : jeton invalide, expiré, limite atteinte…), puis **supprime Claude Code du serveur**.
+
+Le test utilise un tout petit peu de l'abonnement. Un seul test à la fois, et jamais pendant une génération de jeton. La commande ne reçoit que le jeton à tester (ni le jeton GitHub, ni les mots de passe).
+
 À chaque lancement, l'appli enregistre le jeton de la personne qui lance comme secret `CLAUDE_CODE_OAUTH_TOKEN` dans le nouveau dépôt (chiffré avec la clé publique du dépôt). Le workflow `claude.yml` (`anthropics/claude-code-action@v1`) l'utilise. Sans jeton, les étapes liées à Claude sont simplement sautées. Changer de jeton ne modifie pas les dépôts déjà lancés.
 
 Bon à savoir :

@@ -32,6 +32,7 @@ for (const value of Object.values(db.read().secrets)) registerSecret(value);
 const app = createApp({ config, db });
 await app.auth.init();
 await app.claudeSetup.cleanup(); // leftovers of a token generation stopped by a restart
+await app.claudeCheck.cleanup(); // same for a token test
 await app.runner.recover();
 await app.publisher.recover();
 

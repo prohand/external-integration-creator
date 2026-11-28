@@ -5,7 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, emptyState, errorBox, extLink, field, formatDate, h, loading, pageHead, setView, statTiles } from './ui.js';
-import { authDisabled, authStart, claudeGenerator, showAccount, showUsers, currentUser, isAdmin } from './auth.js';
+import { authDisabled, authStart, claudeGenerator, claudeTester, showAccount, showUsers, currentUser, isAdmin } from './auth.js';
 import { forumAccount } from './forum-account.js';
 
 const state = {
@@ -1661,6 +1661,7 @@ async function showSettings() {
           'Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token »). Jamais réaffiché.',
           values,
         ),
+        admin && settings.claudeTokenSet ? claudeTester({ target: 'shared' }) : null,
         admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
         field(
           'Nombre de tours maximum par exécution',

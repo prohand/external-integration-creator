@@ -36,6 +36,7 @@ import { DevMonitor, devChannel } from './live/monitor.js';
 import { AuthService, roleRank } from './auth/service.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { ClaudeTokenGenerator } from './claude-setup.js';
+import { ClaudeTokenTester } from './claude-check.js';
 import {
   ApiError,
   Router,
@@ -631,15 +632,37 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     }
   };
 
+  // Generation and test both download Claude Code: one at a time (memory).
+  const notTesting = () => {
+    if (claudeCheck.active()) throw new ApiError(409, 'Un test de jeton est en cours : réessayez dans une minute.');
+  };
+
   router.get('/api/claude-token/generate', ({ auth: who }) => claudeSetup.status(who.user.id));
   router.post('/api/claude-token/generate', ({ auth: who, body }) => {
     const target = setupTarget(who, body?.target);
+    notTesting();
     return setupCall(() => claudeSetup.start({ ownerId: who.user.id, username: who.user.username, target }));
   });
   router.post('/api/claude-token/generate/code', ({ auth: who, body }) =>
     setupCall(() => claudeSetup.submitCode(who.user.id, body?.code)),
   );
   router.post('/api/claude-token/generate/cancel', ({ auth: who }) => claudeSetup.cancel(who.user.id));
+
+  // --- "Tester le jeton Claude": `claude -p` run on the server with the saved token ---
+  const claudeCheck = new ClaudeTokenTester({ dataDir: config.dataDir, steps: claudeSteps });
+
+  router.get('/api/claude-token/test', ({ auth: who }) => claudeCheck.status(who.user.id));
+  router.post('/api/claude-token/test', ({ auth: who, body }) => {
+    const target = setupTarget(who, body?.target);
+    const token = target === 'shared' ? db.state.secrets?.claudeToken : auth.findUser(who.user.id)?.claudeToken;
+    if (!token) {
+      throw new ApiError(400, target === 'shared' ? 'Aucun jeton Claude commun à tester.' : 'Aucun jeton Claude personnel à tester.');
+    }
+    if (claudeSetup.active()) throw new ApiError(409, 'Une génération de jeton est en cours : réessayez dans quelques minutes.');
+    auth.audit(target === 'shared' ? 'Jeton Claude commun testé' : 'Jeton Claude personnel testé', { actor: who.user.username });
+    return setupCall(() => claudeCheck.start({ ownerId: who.user.id, username: who.user.username, target, token }));
+  });
+  router.post('/api/claude-token/test/cancel', ({ auth: who }) => claudeCheck.cancel(who.user.id));
 
   // --- HTTP -----------------------------------------------------------------------
 
@@ -738,7 +761,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     monitor.stopAll();
     hub.closeAll();
     claudeSetup.close();
+    claudeCheck.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup };
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck };
 }
