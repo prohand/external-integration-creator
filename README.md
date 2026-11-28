@@ -203,6 +203,14 @@ Pendant un lancement, si un droit manque, l'étape concernée dit lequel et à q
 
 Claude peut écrire le code de l'intégration directement dans le dépôt, via GitHub Actions. L'appli utilise **uniquement un abonnement Claude** (Pro, Max, Team ou Enterprise), jamais une clé d'API payante.
 
+Chaque intégration est construite sur le **SDK officiel des intégrations externes Gladys**, [`@gladysassistant/integration-sdk`](https://github.com/GladysAssistant/integration-sdk-js) (le dépôt part du modèle officiel, qui l'utilise). Le `CLAUDE.md` et l'issue créés par l'appli demandent à Claude de :
+
+- tout faire passer par le SDK (jamais d'appel direct à l'API ou à la WebSocket de Gladys) ;
+- passer le SDK à sa dernière version avant de coder ;
+- suivre le README du SDK (livré dans `node_modules`) et ses types ;
+- utiliser les constantes du SDK (catégories, types, unités) et son faux Gladys pour les tests ;
+- retirer le code d'exemple du modèle qui ne sert pas à l'intégration.
+
 **Le plus simple : depuis l'appli, sans ordinateur** (page **Mon compte → Claude**, bouton **Générer le jeton ici**) :
 
 1. Le serveur télécharge Claude Code (environ 400 Mo, une minute environ) dans `/data/claude-setup`.

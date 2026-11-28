@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { editTopLevel, splitTopLevel } from '../src/launch/json-edit.js';
 import { buildFiles, raiseGladysVersion, renamePackage } from '../src/launch/files.js';
-import { ciWithDispatch, claudeMdText, mdFenced, mdInline } from '../src/launch/texts.js';
+import { ciWithDispatch, claudeMdText, issueBody, mdFenced, mdInline, sdkVersion } from '../src/launch/texts.js';
 import { TEMPLATE_FILES } from './fakes/github.js';
 
 const INTEG = {
@@ -114,4 +114,25 @@ test('helpers keep Markdown safe and the Objectif section unique', () => {
   assert.ok(twice.includes('v2') && !twice.includes('v1'));
   assert.ok(twice.includes('## Rules'));
   assert.equal(ciWithDispatch('on:\n  workflow_dispatch:\n'), null);
+});
+
+test('the new repository is built on the Gladys SDK: rules for Claude, README, issue', () => {
+  assert.equal(sdkVersion('{"dependencies":{"@gladysassistant/integration-sdk":"^0.16.1"}}'), '^0.16.1');
+  assert.equal(sdkVersion('{"dependencies":{}}'), null);
+  assert.equal(sdkVersion('not json'), null);
+  assert.equal(sdkVersion('{"dependencies":{"@gladysassistant/integration-sdk":"`; rm -rf /"}}'), null, 'odd text not copied');
+
+  const { files } = buildFiles(INTEG, TEMPLATE_FILES, 'main');
+  const claudeMd = files['CLAUDE.md'];
+  assert.match(claudeMd, /SDK des intégrations externes Gladys \(obligatoire\)/);
+  assert.match(claudeMd, /version du modèle : `\^0\.16\.1`/, 'version read from the template package.json');
+  assert.match(claudeMd, /npm install @gladysassistant\/integration-sdk@latest/);
+  assert.match(claudeMd, /node_modules\/@gladysassistant\/integration-sdk\/README\.md/);
+  assert.match(claudeMd, /createFakeGladys\(\)/);
+  assert.match(claudeMd, /Retirer le code d'exemple du modèle/);
+  assert.match(files['README.md'], /built with the official SDK \[`@gladysassistant\/integration-sdk`\]\(https:\/\/github\.com\/GladysAssistant\/integration-sdk-js\) \(`\^0\.16\.1`\)/);
+
+  const issue = issueBody({ ...INTEG, claude: true });
+  assert.match(issue, /^@claude Développe cette intégration Gladys avec le SDK officiel/);
+  assert.match(issue, /- \[ \] SDK `@gladysassistant\/integration-sdk` à sa dernière version/);
 });

@@ -14,6 +14,7 @@ import {
   claudeWorkflow,
   docText,
   readmeText,
+  sdkVersion,
   storeCheckWorkflow,
 } from './texts.js';
 
@@ -99,12 +100,13 @@ export function buildFiles(integ, sources, branch) {
     if (renamed) files[path] = renamed;
   }
 
-  files['README.md'] = readmeText({ ...integ, repoUrl, image, owner, repo: repoName });
+  const sdk = sdkVersion(sources['package.json']);
+  files['README.md'] = readmeText({ ...integ, repoUrl, image, owner, repo: repoName, sdk });
   for (const lang of DOC_LANGS) {
     files[`docs/${lang}.md`] = docText(lang, { ...integ, repoUrl });
   }
   files['CHANGELOG.md'] = changelogText(sources['CHANGELOG.md'], { ...integ, repoUrl, branch });
-  files['CLAUDE.md'] = claudeMdText(sources['CLAUDE.md'], integ);
+  files['CLAUDE.md'] = claudeMdText(sources['CLAUDE.md'], { ...integ, sdk });
 
   const ci = sources['.github/workflows/ci.yml'];
   const versions = actionVersions(ci);
