@@ -675,6 +675,30 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.get('/api/batches', () => (db.read().batches ?? []).slice(-10).reverse().map(batchView));
   router.get('/api/batches/:id', ({ params }) => batchView(findBatch(params.id)));
 
+  // --- reminder: « Security alerts » to turn on by hand (Watch → Custom), no API for it ---
+  const needsWatchReminder = (i) => !i.simulate && i.repoCreated && !i.watchManual;
+  router.get('/api/watch-reminders', () =>
+    db
+      .read()
+      .integrations.filter(needsWatchReminder)
+      .map((i) => ({ id: i.id, displayName: i.displayName, repo: `${i.owner}/${i.repoName}`, url: `https://github.com/${i.owner}/${i.repoName}`, createdAt: i.createdAt })),
+  );
+  router.post('/api/watch-reminders/done', async ({ body }) => {
+    const all = body?.all === true;
+    const ids = Array.isArray(body?.ids) ? body.ids.map(String) : [];
+    if (!all && !ids.length) throw new ApiError(400, 'Aucun dépôt choisi.');
+    let count = 0;
+    await db.update((s) => {
+      for (const integ of s.integrations) {
+        if (needsWatchReminder(integ) && (all || ids.includes(integ.id))) {
+          integ.watchManual = { doneAt: new Date().toISOString() };
+          count += 1;
+        }
+      }
+    });
+    return { count };
+  });
+
   router.get('/api/launches/:id', ({ params }) => runner.view(runner.find(params.id)));
 
   router.get('/api/launches/:id/events', ({ req, res, params }) => {

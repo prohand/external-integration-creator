@@ -373,3 +373,31 @@ test('watch mode « issues et pull requests »: each new issue and PR is subscri
     await world.close();
   }
 });
+
+test('reminder: « Security alerts » to turn on by hand, until marked as done', async () => {
+  const world = await startWorld();
+  try {
+    await world.settle((await world.call('POST', 'launches', { ...FORM, simulate: true })).body.id);
+    assert.deepEqual((await world.call('GET', 'watch-reminders')).body, [], 'simulations are not listed');
+
+    const first = await world.settle((await world.call('POST', 'launches', REAL)).body.id);
+    const second = await world.settle(
+      (await world.call('POST', 'launches', { ...REAL, displayName: 'Autre', repoName: 'gladys-autre', ideaKey: null })).body.id,
+    );
+    let list = (await world.call('GET', 'watch-reminders')).body;
+    assert.deepEqual(list.map((r) => [r.repo, r.url]), [
+      ['alice/gladys-oral-b', 'https://github.com/alice/gladys-oral-b'],
+      ['alice/gladys-autre', 'https://github.com/alice/gladys-autre'],
+    ]);
+    assert.match(stepsOf(first).watch.message, /rappel dans « Mes intégrations »/);
+
+    assert.equal((await world.call('POST', 'watch-reminders/done', {})).status, 400);
+    assert.equal((await world.call('POST', 'watch-reminders/done', { ids: [first.id] })).body.count, 1);
+    list = (await world.call('GET', 'watch-reminders')).body;
+    assert.deepEqual(list.map((r) => r.id), [second.id]);
+    assert.equal((await world.call('POST', 'watch-reminders/done', { all: true })).body.count, 1);
+    assert.deepEqual((await world.call('GET', 'watch-reminders')).body, []);
+  } finally {
+    await world.close();
+  }
+});

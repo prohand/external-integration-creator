@@ -1467,6 +1467,11 @@ async function showBatch(id) {
           : forum
             ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, forum.message, ' ', h('a', { href: '#/mes-integrations' }, 'Mes intégrations'))
             : h('div', { class: 'alert alert-ok' }, batch.simulate ? 'Simulation terminée : rien n’a été créé ni posté.' : 'Lot terminé.'),
+      batch.status === 'done' && !batch.simulate
+        ? h('div', { class: 'alert alert-info' },
+            'Pensez à activer les alertes de sécurité (Watch → Custom → Security alerts) sur les nouveaux dépôts : la liste est dans ',
+            h('a', { href: '#/mes-integrations' }, 'Mes intégrations'), '.')
+        : null,
     );
     return batch.status === 'done';
   };
@@ -1548,6 +1553,7 @@ async function showMine() {
     : null;
   setView(
     head,
+    h('div', { id: 'watch-reminders' }),
     batchList,
     h('div', { id: 'forum-batch' }),
     rows.length
@@ -1555,6 +1561,62 @@ async function showMine() {
       : emptyState('inbox', 'Aucune intégration lancée pour l’instant', 'Choisissez une idée libre dans le ', h('a', { href: '#/' }, 'tableau de bord'), '.'),
   );
   renderForumBatch();
+  renderWatchReminders();
+}
+
+/**
+ * « Security alerts » of GitHub's custom Watch: no API can turn it on, so the
+ * new repositories are listed here until they are marked as done.
+ */
+async function renderWatchReminders() {
+  const host = document.getElementById('watch-reminders');
+  if (!host) return;
+  let list;
+  try {
+    list = await api('watch-reminders');
+  } catch (err) {
+    host.replaceChildren(errorBox(err.message));
+    return;
+  }
+  if (!list.length) {
+    host.replaceChildren();
+    return;
+  }
+  const done = async (body, button) => {
+    button.disabled = true;
+    try {
+      await api('watch-reminders/done', { method: 'POST', body });
+      renderWatchReminders();
+    } catch (err) {
+      alert(err.message);
+      button.disabled = false;
+    }
+  };
+  const n = list.length;
+  host.replaceChildren(
+    h('section', { class: 'panel' },
+      h('h2', {}, `Alertes de sécurité à activer sur GitHub : ${n} dépôt${n > 1 ? 's' : ''}`),
+      h('p', { class: 'muted small' },
+        'GitHub ne permet pas de le faire automatiquement. Pour chaque dépôt : ouvrez-le, cliquez sur ',
+        h('strong', {}, 'Watch'), ' → ', h('strong', {}, 'Custom'), ', cochez ', h('strong', {}, 'Security alerts'),
+        ' (et Issues, Pull requests si vous le souhaitez), puis ', h('strong', {}, 'Apply'), '. Cliquez ensuite sur « Fait ».'),
+      h('ul', { class: 'list' }, list.map((r) =>
+        h('li', {},
+          h('span', { class: 'list-main' },
+            h('strong', {}, r.displayName),
+            h('span', { class: 'muted small' }, ` ${r.repo}`)),
+          h('span', { class: 'row' },
+            extLink(r.url, 'Ouvrir le dépôt'),
+            h('button', { class: 'button small', type: 'button', onclick: (e) => done({ ids: [r.id] }, e.currentTarget) }, 'Fait'))))),
+      n > 1
+        ? h('button', {
+            class: 'button small',
+            type: 'button',
+            onclick: (e) => confirm(`Marquer les ${n} dépôts comme faits ?`) && done({ all: true }, e.currentTarget),
+          }, 'Tout marquer comme fait')
+        : null,
+    ),
+  );
 }
 
 const BATCH_TEXTS = {
