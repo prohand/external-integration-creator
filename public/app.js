@@ -1943,6 +1943,25 @@ async function showSettings() {
           }),
           { hint: 'Pour ménager les limites de l’abonnement.' },
         ),
+        field('Modèle de Claude', choice('claudeModel', [
+          ['', 'Par défaut de l’abonnement'],
+          ['fable', 'Fable (le plus puissant)'],
+          ['opus', 'Opus'],
+          ['sonnet', 'Sonnet (bon équilibre)'],
+          ['haiku', 'Haiku (le plus léger, économise l’abonnement)'],
+        ]), {
+          hint: 'Pour les dépôts lancés à partir de maintenant (inscrit dans leur workflow claude.yml). Un modèle que l’abonnement ne propose pas fait échouer Claude : « Tester le jeton Claude » utilise ce modèle et le signale.',
+        }),
+        field('Effort de Claude', choice('claudeEffort', [
+          ['', 'Par défaut'],
+          ['low', 'Faible (rapide, économe)'],
+          ['medium', 'Moyen'],
+          ['high', 'Élevé'],
+          ['xhigh', 'Très élevé'],
+          ['max', 'Maximum (lent, consomme beaucoup)'],
+        ]), {
+          hint: 'Plus l’effort est élevé, plus Claude réfléchit avant d’agir, et plus il consomme les limites de l’abonnement.',
+        }),
       ),
       h('fieldset', {}, h('legend', {}, 'Forum Gladys'),
         field('Sujet des intégrations (lien)', text('forumTopic', { placeholder: s.forumTopicUrl, spellcheck: 'false' }), {

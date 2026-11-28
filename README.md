@@ -286,6 +286,8 @@ Bon à savoir :
 
 Pour ménager les limites de l'abonnement, chaque exécution de Claude est limitée à 40 tours (réglable dans `config/repo-settings.json`, clé `claude.max_turns`).
 
+**Modèle et effort** (Réglages → Claude) : par défaut, Claude Code prend le modèle et l'effort par défaut de l'abonnement. Vous pouvez choisir un modèle (`fable`, `opus`, `sonnet`, `haiku`, ou un nom complet `claude-…`) et un effort (`low`, `medium`, `high`, `xhigh`, `max`). Ils sont inscrits dans le `claude.yml` des dépôts lancés ensuite (options `--model` et `--effort` de Claude Code) ; les dépôts déjà lancés gardent les leurs. Un modèle léger et un effort faible ménagent les limites de l'abonnement, utile avec les lots. **Tester le jeton Claude** utilise le modèle choisi : un modèle absent de l'abonnement est donc signalé tout de suite.
+
 ---
 
 ## Lancer plusieurs intégrations d'un coup (lots)

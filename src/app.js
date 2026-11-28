@@ -561,6 +561,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       claudeTokenSource: request.actions.claude ? claudeSource(who.user.id) : null,
       githubTokenSource: githubSource(who.user.id),
       maxTurns: state.settings.claudeMaxTurns ?? repoSettings.claude?.max_turns ?? 40,
+      claudeModel: state.settings.claudeModel || repoSettings.claude?.model || '',
+      claudeEffort: state.settings.claudeEffort || repoSettings.claude?.effort || '',
     };
   }
 
@@ -882,7 +884,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     }
     if (claudeSetup.active()) throw new ApiError(409, 'Une génération de jeton est en cours : réessayez dans quelques minutes.');
     auth.audit(target === 'shared' ? 'Jeton Claude commun testé' : 'Jeton Claude personnel testé', { actor: who.user.username });
-    return setupCall(() => claudeCheck.start({ ownerId: who.user.id, username: who.user.username, target, token }));
+    const model = db.state.settings?.claudeModel || '';
+    return setupCall(() => claudeCheck.start({ ownerId: who.user.id, username: who.user.username, target, token, model }));
   });
   router.post('/api/claude-token/test/cancel', ({ auth: who }) => claudeCheck.cancel(who.user.id));
 

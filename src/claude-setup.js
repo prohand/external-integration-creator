@@ -127,9 +127,9 @@ export const DEFAULT_STEPS = {
     ],
   }),
   // « Tester le jeton » (claude-check.js): one short question, no terminal needed.
-  check: (dir) => ({
+  check: (dir, { model } = {}) => ({
     file: join(dir, 'node_modules', '.bin', 'claude'),
-    args: ['-p', 'Réponds seulement : OK', '--max-turns', '1', '--output-format', 'json'],
+    args: ['-p', 'Réponds seulement : OK', '--max-turns', '1', '--output-format', 'json', ...(model ? ['--model', model] : [])],
   }),
 };
 

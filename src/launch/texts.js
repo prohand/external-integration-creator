@@ -242,7 +242,12 @@ export function claudeMdText(templateClaudeMd, info) {
 
 // --- workflows -----------------------------------------------------------------
 
-export function claudeWorkflow({ maxTurns, checkout, setupNode }) {
+export function claudeWorkflow({ maxTurns, model, effort, checkout, setupNode }) {
+  // Model and effort: Claude Code's defaults (those of the subscription) when not chosen.
+  const extra = [model ? `--model ${model}` : null, effort ? `--effort ${effort}` : null]
+    .filter(Boolean)
+    .map((arg) => `\n            ${arg}`)
+    .join('');
   return `# -----------------------------------------------------------------------------
 # Claude Code answers "@claude" in issues, comments and pull request reviews.
 #
@@ -302,7 +307,7 @@ jobs:
           additional_permissions: |
             actions: read
           claude_args: >-
-            --max-turns ${maxTurns}
+            --max-turns ${maxTurns}${extra}
             --allowedTools "Bash(npm ci),Bash(npm install *),Bash(npm test),Bash(npm run *),Bash(node --test *),Bash(npx --yes github:GladysAssistant/integration-store *)"
 `;
 }

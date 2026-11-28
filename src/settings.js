@@ -37,6 +37,8 @@ export function githubTokenHint(token) {
 export const DEFAULT_SETTINGS = {
   owner: '',
   claudeMaxTurns: null, // null = config/repo-settings.json (claude.max_turns)
+  claudeModel: '', // '' = default of the subscription; an alias (fable, opus, sonnet, haiku) or a full name
+  claudeEffort: '', // '' = default; low | medium | high | xhigh | max
   extraTopics: '',
   referenceRepo: '', // "owner/repo": CI and repository options copied from it ('' = template + config file)
   forumTopic: '', // id of the community topic ('' = config/repo-settings.json, forum.topic_id)
@@ -46,6 +48,9 @@ export const DEFAULT_SETTINGS = {
 };
 
 export const WATCH_MODES = ['custom', 'all', 'participating', 'ignore'];
+export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Claude Code `--model`: an alias for the latest model of a family, or a full model name.
+const CLAUDE_MODEL = /^(?:fable|opus|sonnet|haiku|claude-[a-z0-9][a-z0-9.-]{2,60})$/;
 export const COLLABORATOR_PERMISSIONS = ['pull', 'triage', 'push', 'maintain', 'admin'];
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
@@ -111,6 +116,18 @@ export function validateSettingsUpdate(body) {
     const repo = parseReferenceRepo(body.referenceRepo);
     if (repo === null) throw new ApiError(400, 'Dépôt de référence invalide : écrivez propriétaire/dépôt (ex. mon-compte/gladys-mon-integration).');
     settings.referenceRepo = repo;
+  }
+  if (body.claudeModel !== undefined) {
+    const model = String(body.claudeModel ?? '').trim().toLowerCase();
+    if (model && !CLAUDE_MODEL.test(model)) {
+      throw new ApiError(400, 'Modèle Claude inconnu : fable, opus, sonnet, haiku, ou un nom complet (claude-…).');
+    }
+    settings.claudeModel = model;
+  }
+  if (body.claudeEffort !== undefined) {
+    const effort = String(body.claudeEffort ?? '');
+    if (effort && !CLAUDE_EFFORTS.includes(effort)) throw new ApiError(400, 'Effort de Claude inconnu.');
+    settings.claudeEffort = effort;
   }
   if (body.watch !== undefined) {
     if (!WATCH_MODES.includes(body.watch)) throw new ApiError(400, 'Suivi des dépôts : valeur inconnue.');
