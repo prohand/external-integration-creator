@@ -202,6 +202,13 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       return { body: { login }, headers: { 'github-authentication-token-expiration': '2027-02-25 10:00:00 UTC' } };
     }
     if (method === 'GET' && path === '/user/subscriptions') return { body: [] };
+    if (method === 'POST' && path === '/graphql') {
+      const id = body.variables?.id;
+      if (!/updateSubscription/.test(body.query) || !id) return { body: { errors: [{ message: 'unsupported' }] } };
+      if (fake.graphqlFails?.has(id)) return { body: { errors: [{ message: `Could not resolve to a node with the global id of '${id}'` }] } };
+      fake.threadSubscriptions = [...(fake.threadSubscriptions ?? []), id];
+      return { body: { data: { updateSubscription: { subscribable: { viewerSubscription: 'SUBSCRIBED' } } } } };
+    }
     const logPath = /^\/_logs\/([^/]+\/[^/]+)\/(\d+)$/.exec(path);
     if (logPath && method === 'GET') {
       const job = repoOf(logPath[1])?.runs.flatMap((r) => r.jobs).find((j) => j.id === Number(logPath[2]));
@@ -249,8 +256,22 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
 
     if ((m = /^\/contents\/(.+)$/.exec(rest)) && method === 'GET') {
       const files = filesOf(repo, query.get('ref') ?? repo.default_branch);
-      const file = files?.[decodeURIComponent(m[1])];
-      if (file === undefined) return { status: 404, body: { message: 'Not Found' } };
+      const wanted = decodeURIComponent(m[1]);
+      const file = files?.[wanted];
+      if (file === undefined) {
+        // A directory: its direct children.
+        const children = Object.keys(files ?? {})
+          .filter((p) => p.startsWith(`${wanted}/`))
+          .map((p) => p.slice(wanted.length + 1).split('/')[0]);
+        if (!children.length) return { status: 404, body: { message: 'Not Found' } };
+        return {
+          body: [...new Set(children)].map((name) => ({
+            name,
+            path: `${wanted}/${name}`,
+            type: `${wanted}/${name}` in files ? 'file' : 'dir',
+          })),
+        };
+      }
       return { body: { encoding: 'base64', content: Buffer.from(file).toString('base64') } };
     }
 
@@ -322,6 +343,20 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       repo.security[rest.slice(1)] = true;
       return { status: 204, body: '' };
     }
+    // Reads of the settings (reference repository). `repo.readable` = what the token may see.
+    if (rest === '/vulnerability-alerts' && method === 'GET') {
+      if (!repo.readable) return { status: 403, body: { message: 'Must have admin rights to Repository.' } };
+      return repo.security['vulnerability-alerts'] ? { status: 204, body: '' } : { status: 404, body: { message: 'Not Found' } };
+    }
+    if (['/automated-security-fixes', '/private-vulnerability-reporting'].includes(rest) && method === 'GET') {
+      if (!repo.readable) return { status: 403, body: { message: 'Must have admin rights to Repository.' } };
+      return { body: { enabled: Boolean(repo.security[rest.slice(1)]) } };
+    }
+    if (rest === '/actions/permissions/workflow' && method === 'GET') {
+      if (!repo.readable) return { status: 403, body: { message: 'Resource not accessible by personal access token' } };
+      return { body: repo.workflowPermissions ?? { default_workflow_permissions: 'read', can_approve_pull_request_reviews: false } };
+    }
+    if (rest === '/labels' && method === 'GET') return { body: [...repo.labels.values()] };
     if (rest === '/actions/permissions/workflow' && method === 'PUT') {
       repo.workflowPermissions = body;
       return { status: 204, body: '' };
@@ -336,7 +371,21 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     }
     if (rest === '/subscription' && method === 'PUT') {
       repo.subscribed = body.subscribed;
-      return { body: { subscribed: true } };
+      repo.ignored = body.ignored;
+      return { body: { subscribed: body.subscribed, ignored: body.ignored } };
+    }
+    if (rest === '/subscription' && method === 'DELETE') {
+      repo.subscribed = false;
+      repo.ignored = false;
+      return { status: 204, body: '' };
+    }
+    if ((m = /^\/collaborators\/([^/]+)$/.exec(rest)) && method === 'PUT') {
+      const who = decodeURIComponent(m[1]);
+      if (who === 'ghost-account') return { status: 404, body: { message: 'Not Found' } };
+      repo.collaborators ??= {};
+      if (repo.collaborators[who]) return { status: 204, body: '' };
+      repo.collaborators[who] = body.permission;
+      return { status: 201, body: { id: ++ids, invitee: { login: who }, permissions: body.permission } };
     }
     if (rest === '/labels' && method === 'POST') {
       if (repo.labels.has(body.name)) {
@@ -455,6 +504,14 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       const issue = { number: issueCounter, html_url: `${repo.html_url}/issues/${issueCounter}`, ...body };
       repo.issues.push(issue);
       return { status: 201, body: issue };
+    }
+    if (rest === '/issues' && method === 'GET') {
+      // Issues and pull requests, newest first (the REST "issues" list includes PRs).
+      const all = [
+        ...repo.issues.map((i) => ({ ...i, node_id: i.node_id ?? `I_${full}_${i.number}` })),
+        ...repo.pulls.map((p) => ({ number: p.number, title: p.title, node_id: `PR_${full}_${p.number}`, pull_request: {} })),
+      ];
+      return { body: all.sort((a, b) => b.number - a.number) };
     }
     if ((m = /^\/issues\/(\d+)$/.exec(rest)) && method === 'GET') {
       const issue = repo.issues.find((i) => i.number === Number(m[1]));

@@ -1,9 +1,27 @@
 // Fake `claude setup-token`: same kind of terminal output as the real one
 // (colors, cursor moves, a hyperlink), then waits for the code.
 // Runs only with the argument "setup-token" (node --test also loads this file).
+// With "-p": fake `claude -p … --output-format json`, the token in CLAUDE_CODE_OAUTH_TOKEN.
 import { createInterface } from 'node:readline';
 
 if (process.argv[2] === 'setup-token') fakeSetupToken();
+if (process.argv[2] === '-p') fakePrint();
+
+function fakePrint() {
+  const token = process.env.CLAUDE_CODE_OAUTH_TOKEN ?? '';
+  const ok = token === 'sk-ant-oat01-GOOD_token-0123456789abcdef';
+  const leaked = ['GITHUB_TOKEN', 'APP_PASSWORD'].some((name) => process.env[name]);
+  process.stderr.write('some noise on stderr\n');
+  process.stdout.write(
+    `${JSON.stringify({
+      type: 'result',
+      subtype: ok ? 'success' : 'error_during_execution',
+      is_error: !ok || leaked,
+      result: leaked ? 'environment leaked' : ok ? 'OK' : 'Invalid API key · Please run /login',
+    })}\n`,
+  );
+  process.exit(ok ? 0 : 1);
+}
 
 function fakeSetupToken() {
 

@@ -113,7 +113,7 @@ test('store check errors are listed, and nothing is released', async () => {
   }
 });
 
-test('a private image stops before the official topic, with the package settings link', async () => {
+test('a private image stops the publication, with the package settings link', async () => {
   const world = await startWorld();
   try {
     const id = await launchedAndDeveloped(world);
@@ -122,12 +122,13 @@ test('a private image stops before the official topic, with the package settings
     const image = stepsOf(done)['pub-image'];
     assert.equal(image.status, 'error');
     assert.match(image.message, /https:\/\/github\.com\/users\/alice\/packages\/container\/gladys-oral-b\/settings/);
-    assert.ok(world.github.repos.get(REPO).topics.includes('gladys-integration-wip'), 'no official topic yet');
+    assert.equal(stepsOf(done)['pub-topic'].status, 'todo', 'stopped before the next steps');
 
     world.ghcr.public.add(REPO);
     await world.call('POST', `launches/${id}/publish/pub-image/retry`);
     done = await world.settlePublish(id);
     assert.equal(stepsOf(done)['pub-topic'].status, 'done');
+    assert.match(stepsOf(done)['pub-topic'].message, /déjà présent/, 'set at launch since this version');
   } finally {
     await world.close();
   }

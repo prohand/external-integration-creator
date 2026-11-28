@@ -5,7 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, emptyState, errorBox, extLink, field, formatDate, h, loading, pageHead, setView, statTiles } from './ui.js';
-import { authDisabled, authStart, claudeGenerator, showAccount, showUsers, currentUser, isAdmin } from './auth.js';
+import { authDisabled, authStart, claudeGenerator, claudeTester, showAccount, showUsers, currentUser, isAdmin } from './auth.js';
 import { forumAccount } from './forum-account.js';
 
 const state = {
@@ -14,7 +14,10 @@ const state = {
   search: '',
   category: '',
   limits: { free: 60, progress: 60, exists: 60 },
+  selection: new Map(), // ideas chosen for a batch: key -> name
 };
+
+const BATCH_MAX = 10;
 
 // --- helpers -----------------------------------------------------------------
 
@@ -68,12 +71,32 @@ function renderCard(item, column) {
 
   return h(
     'article',
-    { class: `card card-${column}` },
+    { class: `card card-${column}${state.selection.has(item.key) ? ' card-picked' : ''}` },
     h(
       'div',
       { class: 'card-head' },
       h('h3', {}, item.name),
       item.prio ? h('span', { class: 'badge', title: 'Priorité dans le tracker' }, item.prio) : null,
+      column === 'free'
+        ? h('label', { class: 'card-pick', title: 'Ajouter au lot' },
+            h('input', {
+              type: 'checkbox',
+              checked: state.selection.has(item.key),
+              'aria-label': `Ajouter ${item.name} au lot`,
+              onchange: (e) => {
+                if (e.target.checked && state.selection.size >= BATCH_MAX) {
+                  e.target.checked = false;
+                  alert(`${BATCH_MAX} idées au plus par lot.`);
+                  return;
+                }
+                if (e.target.checked) state.selection.set(item.key, item.name);
+                else state.selection.delete(item.key);
+                e.target.closest('.card').classList.toggle('card-picked', e.target.checked);
+                renderBatchBar();
+              },
+            }),
+            h('span', { class: 'small' }, 'Lot'))
+        : null,
     ),
     h(
       'div',
@@ -242,9 +265,75 @@ function renderDashboard() {
     data.warning ? h('div', { class: 'alert alert-warn' }, data.warning) : null,
     totals,
     h('div', { id: 'columns', class: 'columns' }),
+    h('div', { id: 'batch-bar' }),
   );
   renderColumns();
+  renderBatchBar();
 }
+
+/** Bar shown while ideas are chosen: launch them together. */
+function renderBatchBar() {
+  const host = document.getElementById('batch-bar');
+  if (!host) return;
+  const n = state.selection.size;
+  if (!n) {
+    host.replaceChildren();
+    return;
+  }
+  const s = state.status;
+  const simulated = s.dryRun || !s.realLaunch;
+  const announce = h('input', { type: 'checkbox', checked: !simulated, disabled: simulated });
+  const claude = h('input', { type: 'checkbox', checked: s.claudeTokenSet, disabled: !s.claudeTokenSet });
+  const launch = h('button', {
+    class: 'button button-primary',
+    type: 'button',
+    disabled: n < 2,
+    onclick: async (e) => {
+      const names = [...state.selection.values()];
+      const message = simulated
+        ? `Simuler le lancement de ${n} intégrations ?\n\n- ${names.join('\n- ')}\n\nRien ne sera créé.`
+        : `Lancer ${n} intégrations ?\n\n- ${names.join('\n- ')}\n\n${n} dépôts publics seront créés sur ${s.owner ?? '?'}, l’un après l’autre.` +
+          `${announce.checked ? '\nÀ la fin, un seul message « Je prends : » est posté sur le forum pour les intégrations lancées.' : ''}` +
+          `${claude.checked ? `\n\nClaude travaillera sur les ${n} dépôts en même temps : cela consomme vite les limites de l’abonnement.` : ''}`;
+      if (!confirm(message)) return;
+      e.currentTarget.disabled = true;
+      try {
+        const batch = await api('batches', {
+          method: 'POST',
+          body: { ideaKeys: [...state.selection.keys()], simulate: simulated, announce: announce.checked, claude: claude.checked },
+        });
+        state.selection.clear();
+        state.dashboard = null;
+        location.hash = `#/lot/${batch.id}`;
+      } catch (err) {
+        alert(err.message);
+        e.target.disabled = false;
+      }
+    },
+  }, n < 2 ? 'Choisissez au moins 2 idées' : `Lancer le lot (${n})`);
+  host.replaceChildren(
+    h('div', { class: 'batch-bar' },
+      h('div', { class: 'batch-bar-main' },
+        h('strong', {}, `${n} idée${n > 1 ? 's' : ''} dans le lot`),
+        h('span', { class: 'muted small' }, [...state.selection.values()].join(', ')),
+      ),
+      h('label', { class: 'check-line small' }, announce, ' Un message « Je prends : » sur le forum à la fin'),
+      h('label', { class: 'check-line small' }, claude, ' Confier à Claude'),
+      h('button', {
+        class: 'button small',
+        type: 'button',
+        onclick: () => {
+          state.selection.clear();
+          renderColumns();
+          renderBatchBar();
+        },
+      }, 'Vider'),
+      launch,
+    ),
+  );
+}
+
+
 
 function resetLimits() {
   state.limits = { free: 60, progress: 60, exists: 60 };
@@ -387,6 +476,7 @@ async function showLaunch(key) {
     keywords: prefill.keywords.join(', '),
     spec: prefill.spec ?? '',
     actions: Object.fromEntries(s.options.map((o) => [o.key, true])),
+    referenceRepo: s.referenceRepo ?? '',
     simulate: s.dryRun || !s.realLaunch,
   };
   if (!s.claudeTokenSet) form.actions.claude = false;
@@ -640,6 +730,7 @@ async function showLaunch(key) {
           keywords: form.keywords,
           spec: form.spec,
           actions: form.actions,
+          referenceRepo: form.referenceRepo,
           simulate: form.simulate,
           // Generic descriptions kept: Claude is asked to write real ones.
           autoFilled: ['fr', 'de', 'es'].some((l) => form.description[l] === prefill.description[l]),
@@ -702,7 +793,25 @@ async function showLaunch(key) {
         { hint: 'Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.', error: errorEl('spec') },
       ),
     ),
-    h('fieldset', {}, h('legend', {}, 'Actions automatiques'), options, simulate),
+    h('fieldset', {}, h('legend', {}, 'Actions automatiques'),
+      field(
+        'Dépôt de référence (CI et options du dépôt)',
+        h('input', {
+          type: 'text',
+          value: form.referenceRepo,
+          placeholder: 'ex. mon-compte/gladys-mon-integration',
+          autocomplete: 'off',
+          spellcheck: 'false',
+          oninput: (e) => {
+            form.referenceRepo = e.target.value.trim();
+          },
+        }),
+        {
+          hint: 'Vide = CI du modèle et config/repo-settings.json. Sinon, les workflows, Dependabot, les options de fusion, la sécurité, les permissions des Actions et les étiquettes sont copiés depuis ce dépôt. Valeur par défaut : page Réglages.',
+          error: errorEl('referenceRepo'),
+        },
+      ),
+      options, simulate),
   );
 
   setView(
@@ -1324,6 +1433,59 @@ async function showFollow(id, tab) {
 
 // --- my integrations ---------------------------------------------------------------------
 
+/** A batch: its launches one after the other, then the forum message. */
+async function showBatch(id) {
+  closeStream();
+  const head = pageHead({ back: { href: '#/mes-integrations', label: 'Mes intégrations' }, title: 'Lot de lancements' });
+  setView(head, loading());
+  const labels = { waiting: 'En attente', gone: 'Oubliée', ...OVERALL_LABELS };
+  const render = (batch) => {
+    const finished = batch.launches.filter((l) => !['waiting', 'running'].includes(l.status)).length;
+    const forum = batch.forum;
+    setView(
+      pageHead({
+        back: { href: '#/mes-integrations', label: 'Mes intégrations' },
+        title: `Lot de ${batch.launches.length} lancements${batch.simulate ? ' (simulation)' : ''}`,
+        intro: `Lancé le ${formatDate(batch.createdAt)} par ${batch.launchedBy.username}. Les lancements se font l’un après l’autre.`,
+      }),
+      h('div', { class: 'step-progress' },
+        h('progress', { max: batch.launches.length, value: finished, 'aria-label': 'Avancement du lot' }),
+        h('span', { class: 'muted small' }, `${finished} / ${batch.launches.length} terminés`)),
+      h('ul', { class: 'mine' }, batch.launches.map((l) =>
+        h('li', { class: 'mine-item' },
+          h('span', { class: 'mine-avatar', 'aria-hidden': 'true' }, (l.displayName || '?').trim().charAt(0).toUpperCase()),
+          h('div', { class: 'mine-main' },
+            l.status === 'gone' ? h('span', { class: 'mine-name' }, l.displayName) : h('a', { href: `#/suivi/${l.id}`, class: 'mine-name' }, l.displayName),
+            h('span', { class: 'muted small' }, l.message ?? l.repo ?? '')),
+          statusBadge(l.status, labels)))),
+      batch.status !== 'done'
+        ? h('div', { class: 'alert alert-info' }, batch.announce && !batch.simulate
+            ? 'Le message « Je prends : » sera posté sur le forum quand tous les lancements seront finis.'
+            : 'Lancements en cours…')
+        : forum?.status === 'posted'
+          ? h('div', { class: 'alert alert-ok' }, `Message « Je prends : » posté sur le forum pour ${forum.count} intégration${forum.count > 1 ? 's' : ''} : `, extLink(forum.url, `message n° ${forum.postNumber}`))
+          : forum
+            ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, forum.message, ' ', h('a', { href: '#/mes-integrations' }, 'Mes intégrations'))
+            : h('div', { class: 'alert alert-ok' }, batch.simulate ? 'Simulation terminée : rien n’a été créé ni posté.' : 'Lot terminé.'),
+      batch.status === 'done' && !batch.simulate
+        ? h('div', { class: 'alert alert-info' },
+            'Pensez à activer les alertes de sécurité (Watch → Custom → Security alerts) sur les nouveaux dépôts : la liste est dans ',
+            h('a', { href: '#/mes-integrations' }, 'Mes intégrations'), '.')
+        : null,
+    );
+    return batch.status === 'done';
+  };
+  const tick = async () => {
+    if (!location.hash.startsWith(`#/lot/${id}`)) return;
+    try {
+      if (!render(await api(`batches/${encodeURIComponent(id)}`))) setTimeout(tick, 2000);
+    } catch (err) {
+      setView(head, errorBox(err.message));
+    }
+  };
+  tick();
+}
+
 async function showMine() {
   closeStream();
   const head = pageHead({
@@ -1378,14 +1540,83 @@ async function showMine() {
         : null,
     ),
   );
+  const batches = await api('batches').catch(() => []);
+  const batchList = batches.length
+    ? h('section', { class: 'panel' },
+        h('h2', {}, 'Lots récents'),
+        h('ul', { class: 'list' }, batches.map((b) =>
+          h('li', {},
+            h('span', { class: 'list-main' },
+              h('a', { href: `#/lot/${b.id}` }, `Lot de ${b.launches.length} : ${b.launches.map((l) => l.displayName).join(', ')}`),
+              h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ' · simulation' : ''}`)),
+            statusBadge(b.status === 'done' ? 'done' : 'running', OVERALL_LABELS)))))
+    : null;
   setView(
     head,
+    h('div', { id: 'watch-reminders' }),
+    batchList,
     h('div', { id: 'forum-batch' }),
     rows.length
       ? h('ul', { class: 'mine' }, rows)
       : emptyState('inbox', 'Aucune intégration lancée pour l’instant', 'Choisissez une idée libre dans le ', h('a', { href: '#/' }, 'tableau de bord'), '.'),
   );
   renderForumBatch();
+  renderWatchReminders();
+}
+
+/**
+ * « Security alerts » of GitHub's custom Watch: no API can turn it on, so the
+ * new repositories are listed here until they are marked as done.
+ */
+async function renderWatchReminders() {
+  const host = document.getElementById('watch-reminders');
+  if (!host) return;
+  let list;
+  try {
+    list = await api('watch-reminders');
+  } catch (err) {
+    host.replaceChildren(errorBox(err.message));
+    return;
+  }
+  if (!list.length) {
+    host.replaceChildren();
+    return;
+  }
+  const done = async (body, button) => {
+    button.disabled = true;
+    try {
+      await api('watch-reminders/done', { method: 'POST', body });
+      renderWatchReminders();
+    } catch (err) {
+      alert(err.message);
+      button.disabled = false;
+    }
+  };
+  const n = list.length;
+  host.replaceChildren(
+    h('section', { class: 'panel' },
+      h('h2', {}, `Alertes de sécurité à activer sur GitHub : ${n} dépôt${n > 1 ? 's' : ''}`),
+      h('p', { class: 'muted small' },
+        'GitHub ne permet pas de le faire automatiquement. Pour chaque dépôt : ouvrez-le, cliquez sur ',
+        h('strong', {}, 'Watch'), ' → ', h('strong', {}, 'Custom'), ', cochez ', h('strong', {}, 'Security alerts'),
+        ' (et Issues, Pull requests si vous le souhaitez), puis ', h('strong', {}, 'Apply'), '. Cliquez ensuite sur « Fait ».'),
+      h('ul', { class: 'list' }, list.map((r) =>
+        h('li', {},
+          h('span', { class: 'list-main' },
+            h('strong', {}, r.displayName),
+            h('span', { class: 'muted small' }, ` ${r.repo}`)),
+          h('span', { class: 'row' },
+            extLink(r.url, 'Ouvrir le dépôt'),
+            h('button', { class: 'button small', type: 'button', onclick: (e) => done({ ids: [r.id] }, e.currentTarget) }, 'Fait'))))),
+      n > 1
+        ? h('button', {
+            class: 'button small',
+            type: 'button',
+            onclick: (e) => confirm(`Marquer les ${n} dépôts comme faits ?`) && done({ all: true }, e.currentTarget),
+          }, 'Tout marquer comme fait')
+        : null,
+    ),
+  );
 }
 
 const BATCH_TEXTS = {
@@ -1588,6 +1819,12 @@ async function showSettings() {
       },
       ...props,
     });
+  const choice = (name, options) =>
+    h('select', {
+      onchange: (e) => {
+        values[name] = e.target.value;
+      },
+    }, options.map(([value, label]) => h('option', { value, selected: settings[name] === value }, label)));
   const message = h('div');
 
   const onSubmit = async (e) => {
@@ -1643,8 +1880,31 @@ async function showSettings() {
         field('Compte ou organisation cible', text('owner', { placeholder: s.owner ? `${s.owner} (propriétaire du jeton)` : 'ex. mon-compte' }), {
           hint: 'Vide = le compte du jeton GitHub.',
         }),
+        field('Dépôt de référence (CI et options du dépôt)', text('referenceRepo', { placeholder: 'ex. mon-compte/gladys-mon-integration', spellcheck: 'false' }), {
+          hint: 'Facultatif. Vide = CI du modèle et config/repo-settings.json. Sinon, chaque nouveau dépôt reprend de ce dépôt : workflows (.github/workflows), Dependabot, options de fusion, sécurité, permissions des Actions et étiquettes. Le jeton GitHub doit pouvoir le lire. Modifiable à chaque lancement.',
+        }),
         field('Topics en plus', text('extraTopics', { placeholder: 'ex. domotique, zigbee' }), {
-          hint: 'Ajoutés aux dépôts, en plus de gladys-integration-wip.',
+          hint: 'Ajoutés aux dépôts, en plus de gladys-assistant-integration.',
+        }),
+        field('Collaborateurs invités sur chaque nouveau dépôt', text('collaborators', { placeholder: 'ex. guim31, cicoub13', spellcheck: 'false' }), {
+          hint: 'Comptes GitHub, séparés par des virgules. Chacun reçoit une invitation à accepter (par e-mail ou sur GitHub). Vide = personne.',
+        }),
+        field('Droit des collaborateurs', choice('collaboratorPermission', [
+          ['pull', 'Lecture'],
+          ['triage', 'Tri (issues et pull requests)'],
+          ['push', 'Écriture (recommandé)'],
+          ['maintain', 'Maintenance'],
+          ['admin', 'Administration'],
+        ]), {
+          hint: 'Ne compte que pour un dépôt d’organisation : sur un compte personnel, GitHub donne toujours le droit d’écriture.',
+        }),
+        field('Suivi des nouveaux dépôts (Watch)', choice('watch', [
+          ['custom', 'Issues et pull requests (proche de « Personnalisé »)'],
+          ['all', 'Toute l’activité'],
+          ['participating', 'Participation et @mentions seulement'],
+          ['ignore', 'Ignorer'],
+        ]), {
+          hint: 'Le choix « Personnalisé » de GitHub n’existe pas dans son API. « Issues et pull requests » s’en approche : le dépôt est en « participation seulement », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes), y compris les correctifs de sécurité de Dependabot. Les releases ne sont pas suivies.',
         }),
       ),
       h(
@@ -1661,6 +1921,7 @@ async function showSettings() {
           'Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token »). Jamais réaffiché.',
           values,
         ),
+        admin && settings.claudeTokenSet ? claudeTester({ target: 'shared' }) : null,
         admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
         field(
           'Nombre de tours maximum par exécution',
@@ -1677,10 +1938,15 @@ async function showSettings() {
           { hint: 'Pour ménager les limites de l’abonnement.' },
         ),
       ),
-      // Accounts turned off (NO_PASSWORD): no « Mon compte », the forum account is here.
-      authDisabled()
-        ? h('fieldset', {}, h('legend', {}, 'Forum Gladys'), forumAccount({ onChange: async () => { state.status = await api('status'); } }))
-        : null,
+      h('fieldset', {}, h('legend', {}, 'Forum Gladys'),
+        field('Sujet des intégrations (lien)', text('forumTopic', { placeholder: s.forumTopicUrl, spellcheck: 'false' }), {
+          hint: h('span', {},
+            'Le sujet où sont listées les idées et où chacun écrit « Je prends … ». Il est lu pour savoir si une intégration est déjà prise, et l’appli y poste ses annonces. Vide = valeur par défaut. Actuel : ',
+            h('a', { href: s.forumTopicUrl, target: '_blank', rel: 'noopener noreferrer' }, s.forumTopicUrl), '.'),
+        }),
+        // Accounts turned off (NO_PASSWORD): no « Mon compte », the forum account is here.
+        authDisabled() ? forumAccount({ showTopic: false, onChange: async () => { state.status = await api('status'); } }) : null,
+      ),
       message,
       h('div', { class: 'form-actions form-actions-sticky' }, h('button', { class: 'button button-primary', type: 'submit' }, 'Enregistrer')),
     ),
@@ -1698,6 +1964,7 @@ function route() {
     lancer: 'dashboard',
     'mes-integrations': 'mine',
     suivi: 'mine',
+    lot: 'mine',
     reglages: 'settings',
     compte: 'account',
     utilisateurs: 'users',
@@ -1715,6 +1982,7 @@ function route() {
   if (page === 'lancer') return showLaunch(decodeURIComponent(rest.join('/')));
   if (page === 'suivi') return showFollow(decodeURIComponent(rest[0] ?? ''), rest[1]);
   if (page === 'mes-integrations') return showMine();
+  if (page === 'lot') return showBatch(decodeURIComponent(rest[0] ?? ''));
   if (page === 'reglages') return showSettings();
   if (page === 'compte') return showAccount();
   if (page === 'utilisateurs') return showUsers();

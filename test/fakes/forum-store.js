@@ -3,6 +3,22 @@
 import { constants, publicEncrypt, randomBytes } from 'node:crypto';
 import { startFake } from './server.js';
 
+/** Discourse-like HTML of a Markdown post (lists and paragraphs only). */
+function cook(raw) {
+  const out = [];
+  let list = false;
+  for (const line of String(raw).split('\n')) {
+    const item = /^\s*[-*]\s+(.*)$/.exec(line);
+    if (item && !list) out.push('<ul>');
+    if (!item && list) out.push('</ul>');
+    list = Boolean(item);
+    if (item) out.push(`<li>${item[1]}</li>`);
+    else if (line.trim()) out.push(`<p>${line}</p>`);
+  }
+  if (list) out.push('</ul>');
+  return out.join('\n');
+}
+
 export async function startFakeForum({ topics = [], posts = [], username = 'alice' } = {}) {
   const keys = new Map(); // user api key -> { username, clientId }
   const user = (headers) => keys.get(headers['user-api-key']);
@@ -17,6 +33,19 @@ export async function startFakeForum({ topics = [], posts = [], username = 'alic
       }
       const hits = fake.topics.filter((t) => words.some((w) => t.title.toLowerCase().includes(w)));
       return { body: { topics: hits } };
+    }
+    // Topic content (posts rendered like Discourse: "- x" lists become <ul><li>).
+    let m = /^\/t\/(\d+)\.json$/.exec(path);
+    if (method === 'GET' && m) {
+      fake.topicReads = (fake.topicReads ?? 0) + 1;
+      const all = topicPosts(Number(m[1]));
+      return { body: { post_stream: { stream: all.map((p) => p.id), posts: all.slice(0, 2) } } };
+    }
+    m = /^\/t\/(\d+)\/posts\.json$/.exec(path);
+    if (method === 'GET' && m) {
+      const ids = query.getAll('post_ids[]').map(Number);
+      fake.postsAsked = (fake.postsAsked ?? 0) + ids.length;
+      return { body: { post_stream: { posts: topicPosts(Number(m[1])).filter((p) => ids.includes(p.id)) } } };
     }
     if (method === 'GET' && path === '/categories.json') {
       return {
@@ -56,6 +85,10 @@ export async function startFakeForum({ topics = [], posts = [], username = 'alic
   });
   fake.topics = [...topics];
   fake.posts = [...posts];
+  const topicPosts = (topicId) =>
+    fake.posts
+      .filter((p) => p.topic_id === topicId)
+      .map((p) => ({ id: topicId * 10_000 + p.post_number, cooked: p.cooked ?? cook(p.raw), ...p }));
   fake.keys = keys;
 
   /**

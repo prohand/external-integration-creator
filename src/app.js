@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Cache } from './cache.js';
 import { STORE_CATEGORIES } from './categories.js';
@@ -26,16 +27,20 @@ import {
   searchTopicMentions,
   startUserApiKey,
 } from './sources/forum.js';
+import { extractClaims, fetchTopicPosts } from './sources/forum-topic.js';
+import { ThreadWatcher } from './live/threads.js';
 import { releaseBatchMessage, reserveBatchMessage } from './launch/texts.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
 import { buildBoard, fetchTracker } from './sources/tracker.js';
 import { loadRepoSettings, publicSettings, saveSettings } from './settings.js';
+import { parseReferenceRepo } from './launch/reference.js';
 import { Hub } from './sse.js';
 import { DevMonitor, devChannel } from './live/monitor.js';
 import { AuthService, roleRank } from './auth/service.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { ClaudeTokenGenerator } from './claude-setup.js';
+import { ClaudeTokenTester } from './claude-check.js';
 import {
   ApiError,
   Router,
@@ -108,11 +113,29 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       shortCache.get(`mentions:${term.toLowerCase()}`, () =>
         searchTopicMentions(config, forumTopicId(), term),
       ),
+    // "Je prends X" of the community topic (only the new posts are downloaded).
+    claims: () => {
+      const id = forumTopicId();
+      return shortCache.get(`claims:${id}`, async () => {
+        if (!topicPosts.has(id)) topicPosts.set(id, new Map());
+        const posts = await fetchTopicPosts(config, id, topicPosts.get(id));
+        return extractClaims(posts, { forumUrl: config.forumUrl, topicId: id });
+      });
+    },
   };
+  const topicPosts = new Map(); // topic id -> Map(post id -> post)
 
-  /** Community topic where launches are announced in batches. */
+  /** Community topic: the list of ideas, where launches are announced in batches. */
   function forumTopicId() {
-    return loadRepoSettings().forum?.topic_id ?? 10385;
+    return db.state.settings?.forumTopic || loadRepoSettings().forum?.topic_id || 10385;
+  }
+  const forumTopicUrl = () => `${config.forumUrl}/t/${forumTopicId()}`;
+
+  /** Forum account name of a person (their own "Je prends" do not block them). */
+  function forumUserOf(userId) {
+    const own = auth.findUser(userId)?.forum?.username;
+    if (own) return own;
+    return db.state.secrets?.forumUserApiKey ? (db.state.settings?.forumUsername ?? '') : '';
   }
 
   async function board(opts) {
@@ -152,6 +175,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     storeIndex: async () => (await sources.store()).value,
     forumSearch: async (term) => (await sources.forum(term)).value,
     forumMentions: async (term) => (await sources.mentions(term)).value,
+    forumClaims: async () => (await sources.claims()).value,
     github,
   };
 
@@ -173,6 +197,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
         secrets: { ...state.secrets, claudeToken: claudeTokenFor(integ.launchedBy?.id) },
         repoSettings: loadRepoSettings(),
         deps: checkDeps,
+        forumUser: forumUserOf(integ.launchedBy?.id),
         template: config.template,
         log: addLine,
         db,
@@ -180,6 +205,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   };
 
   const runner = new Runner({ db, hub, context: buildContext });
+  // Watch mode « Issues et pull requests »: started by index.js (not in the tests).
+  const threads = new ThreadWatcher({ db, gh: github });
   const publisher = new Runner({
     db,
     hub,
@@ -229,6 +256,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       owner: await resolveOwner(),
       claudeTokenSet: Boolean(claudeTokenFor(who.user.id)),
       claudeTokenSource: claudeSource(who.user.id),
+      referenceRepo: state.settings.referenceRepo || '',
+      forumTopicUrl: forumTopicUrl(),
       forumReady: Boolean(forumOf(who)),
       cacheMinutes: config.cacheTtlMs / 60_000,
       categories: STORE_CATEGORIES,
@@ -249,9 +278,22 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     shortCache.clear('github:user');
     return checkToken(github, { owner: db.read().settings.owner || null });
   });
+  /** The reference repository must be readable with the GitHub token. */
+  async function checkReference(fullName) {
+    if (!githubToken()) return;
+    const { status } = await github.request('GET', `/repos/${fullName}`, { allow: [404] }).catch((err) => {
+      throw new ApiError(400, `Dépôt de référence ${fullName} : ${err.message}`);
+    });
+    if (status === 404) {
+      throw new ApiError(400, `Dépôt de référence ${fullName} introuvable, ou pas accessible avec le jeton GitHub.`);
+    }
+  }
+
   router.put(
     '/api/settings',
     async ({ body, auth: a, client }) => {
+      const wanted = body?.referenceRepo === undefined ? '' : parseReferenceRepo(body.referenceRepo);
+      if (wanted) await checkReference(wanted);
       const result = await saveSettings(db, body ?? {});
       shortCache.clear('github:user');
       devGithub.etags?.clear();
@@ -282,6 +324,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const forumPendingOf = (who) =>
     who.virtual ? (db.state.secrets?.forumPending ?? null) : (auth.findUser(who.user.id)?.forumPending ?? null);
   const forumView = (who) => ({
+    topicUrl: forumTopicUrl(),
     connected: Boolean(forumOf(who)),
     username: forumOf(who)?.username ?? '',
     pending: Boolean(forumPendingOf(who)),
@@ -383,7 +426,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.get('/api/forum/batch', ({ auth: who }) => {
     const state = db.read();
     const out = {
-      topicUrl: `${config.forumUrl}/t/${forumTopicId()}`,
+      topicUrl: forumTopicUrl(),
       connected: Boolean(forumOf(who)),
       forumUsername: forumOf(who)?.username ?? '',
       dryRun: config.dryRun,
@@ -408,23 +451,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!chosen.length) throw new ApiError(400, 'Aucune intégration à annoncer.');
     const raw = String(body?.raw ?? '').trim();
     if (raw.length < 10 || raw.length > 20_000) throw new ApiError(400, 'Message vide ou trop long.');
-    const forum = forumOf(who);
-    if (!forum) throw new ApiError(400, 'Connectez d’abord votre compte du forum (page Mon compte).');
-    if (config.dryRun) return { simulated: true, count: chosen.length };
-
-    const post = await createPost(
-      config,
-      { key: forum.key, clientId: forum.clientId },
-      { topicId: forumTopicId(), raw },
-    );
-    const announced = { postNumber: post.postNumber, url: post.url, at: new Date().toISOString() };
-    await db.update((s) => {
-      for (const integ of s.integrations) {
-        if (chosen.some((c) => c.id === integ.id)) batch.mark(integ, announced);
-      }
-    });
-    shortCache.clear();
-    return { ...announced, count: chosen.length };
+    return postAnnouncement(who, kind, chosen, raw);
   });
 
   async function findIdea(key) {
@@ -443,12 +470,15 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     return { ...filled, idea: idea ? card(idea) : null, owner };
   });
 
-  router.get('/api/check-name', async ({ query }) => {
+  router.get('/api/check-name', async ({ query, auth: who }) => {
     const displayName = String(query.get('displayName') ?? '').trim();
     const repoName = String(query.get('repoName') ?? '').trim();
     if (!displayName && !repoName) throw new ApiError(400, 'Nom manquant.');
     const owner = await resolveOwner();
-    const report = await checkName({ displayName, repoName, owner, ideaKey: query.get('ideaKey') }, checkDeps);
+    const report = await checkName(
+      { displayName, repoName, owner, ideaKey: query.get('ideaKey'), forumUser: forumOf(who)?.username ?? '' },
+      checkDeps,
+    );
     return {
       ...report,
       owner,
@@ -476,6 +506,13 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.post('/api/launches', ({ body, auth: who }) => startLaunch(validateLaunch(body ?? {}), who));
 
   async function startLaunch(request, who) {
+    const integ = await runner.create(await prepareLaunch(request, who));
+    runner.start(integ.id);
+    return runner.view(runner.find(integ.id));
+  }
+
+  /** Every check of a launch, without writing anything: the fields of the new launch. */
+  async function prepareLaunch(request, who) {
     const simulate = config.dryRun || request.simulate;
     if (!simulate && !REAL_LAUNCH_READY) {
       throw new ApiError(501, 'Le lancement réel arrive à la phase 3 : cochez « Simulation » pour l’instant.');
@@ -491,18 +528,176 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (clash) throw new ApiError(409, `Ce dépôt a déjà été lancé depuis cette appli (${clash.displayName}).`);
 
     const repoSettings = loadRepoSettings();
-    const integ = await runner.create({
+    const referenceRepo = request.referenceRepo ?? (state.settings.referenceRepo || '');
+    if (referenceRepo && !simulate) await checkReference(referenceRepo);
+    return {
       ...request,
+      referenceRepo,
       simulate,
       owner,
       claude: request.actions.claude && Boolean(claudeTokenFor(who.user.id)),
       launchedBy: { id: who.user.id, username: who.user.username },
       claudeTokenSource: request.actions.claude ? claudeSource(who.user.id) : null,
       maxTurns: state.settings.claudeMaxTurns ?? repoSettings.claude?.max_turns ?? 40,
-    });
-    runner.start(integ.id);
-    return runner.view(runner.find(integ.id));
+    };
   }
+
+  // --- batches: several ideas launched one after the other, then ONE forum message ---
+  const BATCH_MAX = 10;
+  const findBatch = (id) => {
+    const batch = (db.read().batches ?? []).find((b) => b.id === id);
+    if (!batch) throw new ApiError(404, 'Lot introuvable.');
+    return batch;
+  };
+  const patchBatch = (id, changes) =>
+    db.update((s) => {
+      const batch = (s.batches ?? []).find((b) => b.id === id);
+      if (batch) Object.assign(batch, changes);
+    });
+  const neverStarted = (integ) => Object.values(integ.steps ?? {}).every((step) => step.status === 'todo');
+
+  function batchView(batch) {
+    const integrations = db.read().integrations;
+    return {
+      ...batch,
+      launches: batch.ids.map((id) => {
+        const integ = integrations.find((i) => i.id === id);
+        if (!integ) return { id, displayName: '(oubliée)', status: 'gone' };
+        const { status, stepList } = runner.summary(integ);
+        const failed = stepList.find((st) => st.status === 'error');
+        return {
+          id,
+          displayName: integ.displayName,
+          repo: `${integ.owner}/${integ.repoName}`,
+          status: neverStarted(integ) && !runner.active.has(id) ? 'waiting' : status,
+          message: failed ? `${failed.title} : ${failed.message}` : null,
+        };
+      }),
+    };
+  }
+
+  /** Posts a batched announcement with the person's forum account. */
+  async function postAnnouncement(who, kind, chosen, raw) {
+    const batch = BATCHES[kind];
+    const forum = forumOf(who);
+    if (!forum) throw new ApiError(400, 'Connectez d’abord votre compte du forum (page Mon compte).');
+    if (config.dryRun) return { simulated: true, count: chosen.length };
+    const post = await createPost(config, { key: forum.key, clientId: forum.clientId }, { topicId: forumTopicId(), raw });
+    const announced = { postNumber: post.postNumber, url: post.url, at: new Date().toISOString() };
+    await db.update((s) => {
+      for (const integ of s.integrations) {
+        if (chosen.some((c) => c.id === integ.id)) batch.mark(integ, announced);
+      }
+    });
+    shortCache.clear();
+    return { ...announced, count: chosen.length };
+  }
+
+  /** The launches of a batch, one after the other, then the forum message. */
+  async function runBatch(id) {
+    for (const integId of findBatch(id).ids) {
+      let integ;
+      try {
+        integ = runner.find(integId);
+      } catch {
+        continue; // forgotten meanwhile
+      }
+      if (!neverStarted(integ) || runner.active.has(integId)) continue;
+      await runner.start(integId);
+    }
+    const batch = findBatch(id);
+    let forum = null;
+    if (batch.announce && !batch.simulate) {
+      const who = { virtual: batch.virtual, user: { id: batch.launchedBy.id, username: batch.launchedBy.username } };
+      const chosen = BATCHES.reserve.pending(db.read()).filter((i) => batch.ids.includes(i.id));
+      if (!chosen.length) {
+        forum = { status: 'nothing', message: 'Rien à annoncer (lancements en erreur, ou annonce décochée).' };
+      } else if (!forumOf(who)) {
+        forum = { status: 'pending', message: 'Compte du forum non connecté : le message « Je prends » est à poster depuis « Mes intégrations ».' };
+      } else {
+        try {
+          const post = await postAnnouncement(who, 'reserve', chosen, reserveBatchMessage(chosen));
+          forum = { status: 'posted', count: chosen.length, ...post };
+        } catch (err) {
+          forum = { status: 'error', message: `Message du forum non posté : ${err.message} (à poster depuis « Mes intégrations »).` };
+        }
+      }
+    }
+    await patchBatch(id, { status: 'done', finishedAt: new Date().toISOString(), forum });
+    log.info(`Lot ${id} terminé${forum ? ` (forum : ${forum.status})` : ''}`);
+  }
+
+  /** After a restart: the batches still running go on with the launches never started. */
+  async function resumeBatches() {
+    for (const batch of db.read().batches ?? []) {
+      if (batch.status === 'running') runBatch(batch.id).catch((err) => log.error(`Lot ${batch.id} interrompu`, { error: err.message }));
+    }
+  }
+
+  router.post('/api/batches', async ({ body, auth: who }) => {
+    const keys = [...new Set((Array.isArray(body?.ideaKeys) ? body.ideaKeys : []).map(String))];
+    if (keys.length < 2 || keys.length > BATCH_MAX) throw new ApiError(400, `Choisissez de 2 à ${BATCH_MAX} idées.`);
+    const simulate = config.dryRun || body?.simulate === true;
+    const actions = { claude: body?.claude !== false, forum: body?.announce !== false };
+
+    // Everything is checked first: nothing is created if one idea is not ready.
+    const prepared = [];
+    for (const key of keys) {
+      const idea = await findIdea(key);
+      if (!idea) throw new ApiError(404, `Idée introuvable dans le tracker : ${key}.`);
+      if (idea.bucket !== 'free') throw new ApiError(409, `« ${idea.name} » n’est plus libre (${idea.status}).`);
+      const request = validateLaunch({ ...autofillFromIdea(idea), simulate, actions });
+      prepared.push(await prepareLaunch(request, who));
+    }
+    const repos = prepared.map((f) => f.repoName.toLowerCase());
+    const twice = repos.find((r, i) => repos.indexOf(r) !== i);
+    if (twice) throw new ApiError(409, `Deux idées donnent le même dépôt (${twice}) : lancez-les séparément.`);
+
+    const batch = {
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      launchedBy: { id: who.user.id, username: who.user.username },
+      virtual: Boolean(who.virtual),
+      simulate,
+      announce: actions.forum,
+      status: 'running',
+      ids: [],
+      forum: null,
+    };
+    for (const fields of prepared) batch.ids.push((await runner.create({ ...fields, batchId: batch.id })).id);
+    await db.update((s) => {
+      s.batches = [...(s.batches ?? []), batch].slice(-50);
+    });
+    runBatch(batch.id).catch((err) => log.error(`Lot ${batch.id} interrompu`, { error: err.message }));
+    return batchView(findBatch(batch.id));
+  });
+
+  router.get('/api/batches', () => (db.read().batches ?? []).slice(-10).reverse().map(batchView));
+  router.get('/api/batches/:id', ({ params }) => batchView(findBatch(params.id)));
+
+  // --- reminder: « Security alerts » to turn on by hand (Watch → Custom), no API for it ---
+  const needsWatchReminder = (i) => !i.simulate && i.repoCreated && !i.watchManual;
+  router.get('/api/watch-reminders', () =>
+    db
+      .read()
+      .integrations.filter(needsWatchReminder)
+      .map((i) => ({ id: i.id, displayName: i.displayName, repo: `${i.owner}/${i.repoName}`, url: `https://github.com/${i.owner}/${i.repoName}`, createdAt: i.createdAt })),
+  );
+  router.post('/api/watch-reminders/done', async ({ body }) => {
+    const all = body?.all === true;
+    const ids = Array.isArray(body?.ids) ? body.ids.map(String) : [];
+    if (!all && !ids.length) throw new ApiError(400, 'Aucun dépôt choisi.');
+    let count = 0;
+    await db.update((s) => {
+      for (const integ of s.integrations) {
+        if (needsWatchReminder(integ) && (all || ids.includes(integ.id))) {
+          integ.watchManual = { doneAt: new Date().toISOString() };
+          count += 1;
+        }
+      }
+    });
+    return { count };
+  });
 
   router.get('/api/launches/:id', ({ params }) => runner.view(runner.find(params.id)));
 
@@ -631,15 +826,37 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     }
   };
 
+  // Generation and test both download Claude Code: one at a time (memory).
+  const notTesting = () => {
+    if (claudeCheck.active()) throw new ApiError(409, 'Un test de jeton est en cours : réessayez dans une minute.');
+  };
+
   router.get('/api/claude-token/generate', ({ auth: who }) => claudeSetup.status(who.user.id));
   router.post('/api/claude-token/generate', ({ auth: who, body }) => {
     const target = setupTarget(who, body?.target);
+    notTesting();
     return setupCall(() => claudeSetup.start({ ownerId: who.user.id, username: who.user.username, target }));
   });
   router.post('/api/claude-token/generate/code', ({ auth: who, body }) =>
     setupCall(() => claudeSetup.submitCode(who.user.id, body?.code)),
   );
   router.post('/api/claude-token/generate/cancel', ({ auth: who }) => claudeSetup.cancel(who.user.id));
+
+  // --- "Tester le jeton Claude": `claude -p` run on the server with the saved token ---
+  const claudeCheck = new ClaudeTokenTester({ dataDir: config.dataDir, steps: claudeSteps });
+
+  router.get('/api/claude-token/test', ({ auth: who }) => claudeCheck.status(who.user.id));
+  router.post('/api/claude-token/test', ({ auth: who, body }) => {
+    const target = setupTarget(who, body?.target);
+    const token = target === 'shared' ? db.state.secrets?.claudeToken : auth.findUser(who.user.id)?.claudeToken;
+    if (!token) {
+      throw new ApiError(400, target === 'shared' ? 'Aucun jeton Claude commun à tester.' : 'Aucun jeton Claude personnel à tester.');
+    }
+    if (claudeSetup.active()) throw new ApiError(409, 'Une génération de jeton est en cours : réessayez dans quelques minutes.');
+    auth.audit(target === 'shared' ? 'Jeton Claude commun testé' : 'Jeton Claude personnel testé', { actor: who.user.username });
+    return setupCall(() => claudeCheck.start({ ownerId: who.user.id, username: who.user.username, target, token }));
+  });
+  router.post('/api/claude-token/test/cancel', ({ auth: who }) => claudeCheck.cancel(who.user.id));
 
   // --- HTTP -----------------------------------------------------------------------
 
@@ -736,9 +953,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   server.headersTimeout = 30_000;
   server.on('close', () => {
     monitor.stopAll();
+    threads.stop();
     hub.closeAll();
     claudeSetup.close();
+    claudeCheck.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup };
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads };
 }

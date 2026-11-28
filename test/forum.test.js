@@ -19,7 +19,8 @@ test('connecting the forum: open, approve, paste the code (OAEP)', async () => {
     const code = world.forum.approve(start.url);
     const { status, body } = await world.call('POST', 'forum/complete', { payload: code });
     assert.equal(status, 200, JSON.stringify(body));
-    assert.deepEqual(body, { connected: true, username: 'alice', pending: false });
+    assert.match(body.topicUrl, /\/t\/10385$/, 'link to the community topic');
+    assert.deepEqual({ ...body, topicUrl: undefined }, { connected: true, username: 'alice', pending: false, topicUrl: undefined });
     assert.ok(!JSON.stringify(body).includes(world.forum.keys.keys().next().value), 'the key is never sent back');
     assert.equal((await world.call('GET', 'status')).body.forumReady, true);
 
@@ -123,12 +124,12 @@ test('in DRY_RUN the batch is not posted', async () => {
   }
 });
 
-test('the name check reads the mentions in the community topic', async () => {
+test('the name check reads the community topic: a mention is a note', async () => {
   const world = await startWorld({
     forum: {
       posts: [
         { topic_id: 10385, post_number: 1, raw: 'Liste : Oral-B, Velux…', username: 'pierre-gilles', created_at: '2026-07-27T00:00:00Z' },
-        { topic_id: 10385, post_number: 554, raw: 'Je prends : Oral-B', username: 'bob', created_at: '2026-11-27T10:00:00Z' },
+        { topic_id: 10385, post_number: 554, raw: 'Quelqu’un a testé Oral-B ?', username: 'bob', created_at: '2026-11-27T10:00:00Z' },
       ],
     },
   });
@@ -149,6 +150,60 @@ test('the name check reads the mentions in the community topic', async () => {
     assert.equal(first.status, 'warning');
     assert.match(first.message, /cité dans le sujet des intégrations/);
     assert.equal(done.stepList.at(-1).status, 'done');
+  } finally {
+    await world.close();
+  }
+});
+
+test('the name check reads the community topic: « Je prends » takes the name', async () => {
+  const world = await startWorld({
+    forum: {
+      posts: [
+        { topic_id: 10385, post_number: 1, raw: 'Je prends ce que vous voulez : Oral-B, Velux…', username: 'pierre-gilles' },
+        { topic_id: 10385, post_number: 554, raw: 'Je prends :\n\n- Oral-B : brosses à dents\n- Velux', username: 'bob', created_at: '2026-11-27T10:00:00Z' },
+      ],
+    },
+  });
+  try {
+    const report = (await world.call('GET', 'check-name?displayName=Oral-B&repoName=gladys-oral-b')).body;
+    const forum = report.checks.find((c) => c.source === 'forum');
+    assert.equal(forum.ok, false);
+    assert.match(forum.message, /Réservée dans le sujet du forum : « Oral-B » par bob au n° 554 \(2026-11-27\)/);
+    assert.equal(forum.link, `${world.forum.url}/t/10385/554`);
+    assert.equal(report.free, false);
+
+    // The launch stops at the first step.
+    const { body } = await world.call('POST', 'launches', { ...FORM });
+    const done = await world.settle(body.id);
+    assert.equal(done.stepList[0].status, 'error');
+    assert.match(done.stepList[0].message, /Nom déjà pris.*Réservée dans le sujet du forum/);
+
+  } finally {
+    await world.close();
+  }
+});
+
+test('my own « Je prends » does not block me; the topic link can be changed', async () => {
+  const world = await startWorld({
+    forum: {
+      posts: [{ topic_id: 777, post_number: 12, raw: 'Je prends Oral-B', username: 'alice' }],
+    },
+  });
+  try {
+    assert.equal((await world.call('PUT', 'settings', { forumTopic: 'pas un lien' })).status, 400);
+    const saved = await world.call('PUT', 'settings', { forumTopic: 'https://community.gladysassistant.com/t/mon-sujet/777/3' });
+    assert.equal(saved.body.forumTopic, 777);
+    assert.match((await world.call('GET', 'status')).body.forumTopicUrl, /\/t\/777$/);
+    assert.match((await world.call('GET', 'forum/account')).body.topicUrl, /\/t\/777$/);
+
+    // Not connected: alice's claim counts as someone else's.
+    let forum = (await world.call('GET', 'check-name?displayName=Oral-B&repoName=gladys-oral-b')).body.checks.find((c) => c.source === 'forum');
+    assert.equal(forum.ok, false);
+
+    await world.connectForum(); // forum account « alice »
+    forum = (await world.call('GET', 'check-name?displayName=Oral-B&repoName=gladys-oral-b')).body.checks.find((c) => c.source === 'forum');
+    assert.equal(forum.ok, true);
+    assert.match(forum.message, /Réservée par vous dans le sujet du forum \(n° 12\)/);
   } finally {
     await world.close();
   }
@@ -190,7 +245,9 @@ test('with accounts, the forum account is personal; the old shared one goes to t
 
     const admin = session();
     await admin('POST', 'auth/login', { username: 'admin', password: 'a-long-enough-pass' });
-    assert.deepEqual((await admin('GET', 'forum/account')).body, { connected: true, username: 'proprietaire', pending: false });
+    const { topicUrl, ...account } = (await admin('GET', 'forum/account')).body;
+    assert.ok(topicUrl);
+    assert.deepEqual(account, { connected: true, username: 'proprietaire', pending: false });
 
     // A member connects their own forum account, without admin rights.
     await admin('POST', 'users', { username: 'bob', role: 'member', password: 'temporary-password-1' });

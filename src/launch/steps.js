@@ -12,11 +12,33 @@ import { sealSecret } from '../crypto.js';
 import { checkName } from './checks.js';
 import { SOURCE_FILES, buildFiles, dockerImage } from './files.js';
 import { issueBody, issueTitle } from './texts.js';
-import { parseTopics } from '../settings.js';
+import { DEFAULT_SETTINGS, parseLogins, parseTopics } from '../settings.js';
+import { mergeSettings, readReference } from './reference.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const sim = (ctx) => (ctx.dryRun ? 'Simulation : ' : '');
+
+/**
+ * Repository options and CI source: config/repo-settings.json, or the reference
+ * repository chosen at launch (read once per run, notes logged once).
+ */
+async function effective(ctx) {
+  const name = ctx.integ.referenceRepo;
+  if (!name) return { settings: ctx.repoSettings, source: 'config/repo-settings.json', ref: null };
+  ctx.reference ??= readReference(ctx.gh, name).then((ref) => {
+    for (const note of ref.notes) ctx.log(`Dépôt de référence : ${note}`);
+    return ref;
+  });
+  let ref;
+  try {
+    ref = await ctx.reference;
+  } catch (err) {
+    ctx.reference = null; // read again on retry
+    throw err;
+  }
+  return { settings: mergeSettings(ctx.repoSettings, ref), source: `dépôt de référence ${name}`, ref };
+}
 const repoPath = (integ) => `/repos/${integ.owner}/${integ.repoName}`;
 const repoUrl = (integ) => `https://github.com/${integ.owner}/${integ.repoName}`;
 
@@ -43,6 +65,7 @@ async function stepCheckName(ctx) {
       repoName: integ.repoName,
       owner: integ.owner,
       ideaKey: integ.ideaKey,
+      forumUser: ctx.forumUser,
     },
     ctx.deps,
   );
@@ -210,7 +233,20 @@ async function stepCustomize(ctx) {
     return { message: 'Déjà personnalisé (manifeste à jour).' };
   }
 
+  // Reference repository: its CI replaces the template's (same names), the
+  // other workflows are added.
+  const { ref: reference } = await effective(ctx);
+  const refFiles = reference?.files ?? {};
+  const CI = '.github/workflows/ci.yml';
+  if (refFiles[CI]) sources[CI] = refFiles[CI];
   const { files } = buildFiles(integ, sources, branch);
+  for (const [path, content] of Object.entries(refFiles)) {
+    if (!(path in files)) files[path] = content;
+  }
+  if (reference) {
+    const names = Object.keys(refFiles);
+    ctx.log(`CI copiée depuis ${reference.fullName} : ${names.length ? names.join(', ') : 'aucun fichier'}`);
+  }
   const list = Object.entries(files).map(([path, content]) => ({ path, size: Buffer.byteLength(content) }));
   for (const f of list) ctx.log(`${f.path} (${f.size} octets)`);
 
@@ -241,7 +277,8 @@ async function stepCustomize(ctx) {
 // --- 5 to 10. repository settings ---------------------------------------------------------
 
 async function stepRepoSettings(ctx) {
-  const { security_and_analysis: security, ...settings } = ctx.repoSettings.repository ?? {};
+  const { settings: all, source } = await effective(ctx);
+  const { security_and_analysis: security, ...settings } = all.repository ?? {};
   await ctx.gh.patch(repoPath(ctx.integ), settings);
   if (security) {
     // Separate call: a plan or an organization policy may refuse it alone.
@@ -254,11 +291,12 @@ async function stepRepoSettings(ctx) {
       };
     }
   }
-  return { message: `${sim(ctx)}Réglages appliqués (config/repo-settings.json).` };
+  return { message: `${sim(ctx)}Réglages appliqués (${source}).` };
 }
 
 async function stepSecurity(ctx) {
-  const wanted = ctx.repoSettings.security ?? {};
+  const { settings, source } = await effective(ctx);
+  const wanted = settings.security ?? {};
   const calls = [
     ['vulnerability_alerts', 'vulnerability-alerts', 'alertes de vulnérabilité'],
     ['automated_security_fixes', 'automated-security-fixes', 'correctifs automatiques'],
@@ -275,43 +313,94 @@ async function stepSecurity(ctx) {
     }
   }
   if (failed.length) return { status: 'warning', message: `Non activé : ${failed.join(' ; ')}` };
-  return { message: `${sim(ctx)}Alertes, correctifs automatiques et signalement privé activés.` };
+  const on = calls.filter(([key]) => wanted[key] !== false).map(([, , label]) => label);
+  return { message: `${sim(ctx)}Activé : ${on.length ? on.join(', ') : 'rien'} (${source}).` };
 }
 
 async function stepActionsPermissions(ctx) {
-  const body = ctx.repoSettings.actions ?? {
+  const { settings, source } = await effective(ctx);
+  const body = settings.actions ?? {
     default_workflow_permissions: 'read',
     can_approve_pull_request_reviews: true,
   };
   await ctx.gh.put(`${repoPath(ctx.integ)}/actions/permissions/workflow`, body);
   return {
-    message: `${sim(ctx)}Jeton des workflows : ${body.default_workflow_permissions}, approbation des PR autorisée.`,
+    message: `${sim(ctx)}Jeton des workflows : ${body.default_workflow_permissions}, approbation des PR ${body.can_approve_pull_request_reviews ? 'autorisée' : 'interdite'} (${source}).`,
   };
 }
 
 async function stepTopics(ctx) {
   const { gh, integ } = ctx;
   const cfg = ctx.repoSettings.topics ?? {};
-  const wip = cfg.wip ?? 'gladys-integration-wip';
-  const official = cfg.official ?? 'gladys-assistant-integration';
+  const launch = cfg.launch ?? [cfg.official ?? 'gladys-assistant-integration'];
   let existing = [];
   if (!ctx.dryRun) existing = (await gh.get(`${repoPath(integ)}/topics`)).names ?? [];
   const names = [
-    ...new Set([...existing, wip, ...(cfg.extra ?? []), ...parseTopics(ctx.settings.extraTopics)]),
-  ]
-    .filter((t) => t !== official) // not yet: the store would index an empty integration
-    .slice(0, 20);
+    ...new Set([...existing.filter((t) => t !== cfg.wip), ...launch, ...(cfg.extra ?? []), ...parseTopics(ctx.settings.extraTopics)]),
+  ].slice(0, 20);
   await gh.put(`${repoPath(integ)}/topics`, { names });
   return { message: `${sim(ctx)}Topics : ${names.join(', ')}` };
 }
 
+// GitHub's API has three modes only: the "Custom" choice (Issues, Pull requests,
+// Releases, Security alerts…) is not available outside github.com.
 async function stepWatch(ctx) {
-  await ctx.gh.put(`${repoPath(ctx.integ)}/subscription`, { subscribed: true, ignored: false });
-  return { message: `${sim(ctx)}Dépôt suivi (Watch).` };
+  const mode = ctx.settings.watch ?? DEFAULT_SETTINGS.watch;
+  const path = `${repoPath(ctx.integ)}/subscription`;
+  ctx.integ.watchMode = mode;
+  if (mode === 'custom') {
+    // Not watched; the issues and pull requests are subscribed one by one (src/live/threads.js).
+    await ctx.gh.delete(path, { allow: [404] });
+    ctx.integ.watchedUpTo ??= 0;
+    return {
+      message: `${sim(ctx)}Suivi : issues et pull requests seulement (abonnement à chacune, vérifié toutes les 10 minutes). Les alertes de sécurité s’activent à la main : rappel dans « Mes intégrations ».`,
+    };
+  }
+  if (mode === 'participating') {
+    await ctx.gh.delete(path, { allow: [404] });
+    return { message: `${sim(ctx)}Suivi : participation et @mentions seulement (Watch retiré).` };
+  }
+  if (mode === 'ignore') {
+    await ctx.gh.put(path, { subscribed: false, ignored: true });
+    return { message: `${sim(ctx)}Suivi : notifications ignorées.` };
+  }
+  await ctx.gh.put(path, { subscribed: true, ignored: false });
+  return { message: `${sim(ctx)}Suivi : toute l’activité (Watch).` };
+}
+
+// --- collaborators -----------------------------------------------------------------------------
+
+async function stepCollaborators(ctx) {
+  const { gh, integ } = ctx;
+  const settings = { ...DEFAULT_SETTINGS, ...ctx.settings };
+  const permission = settings.collaboratorPermission;
+  const me = ctx.dryRun ? '' : String((await gh.get('/user').catch(() => null))?.login ?? '').toLowerCase();
+  const logins = parseLogins(settings.collaborators).filter(
+    (l) => l.toLowerCase() !== integ.owner.toLowerCase() && l.toLowerCase() !== me,
+  );
+  if (!logins.length) return { status: 'skipped', message: 'Aucun collaborateur à inviter (page Réglages).' };
+  const invited = [];
+  const already = [];
+  const failed = [];
+  for (const login of logins) {
+    try {
+      const { status } = await gh.put(`${repoPath(integ)}/collaborators/${encodeURIComponent(login)}`, { permission });
+      (status === 204 ? already : invited).push(login);
+    } catch (err) {
+      failed.push(`${login} (${err.message})`);
+    }
+  }
+  const parts = [];
+  if (invited.length) parts.push(`${sim(ctx)}invitation envoyée à ${invited.join(', ')}`);
+  if (already.length) parts.push(`déjà collaborateurs : ${already.join(', ')}`);
+  if (failed.length) parts.push(`échec : ${failed.join(' ; ')}`);
+  const message = `${parts.join(' · ')} (droit : ${permission}).`;
+  return { status: failed.length ? 'warning' : 'done', message: message.charAt(0).toUpperCase() + message.slice(1) };
 }
 
 async function stepLabels(ctx) {
-  const labels = ctx.repoSettings.labels ?? [];
+  const { settings, source } = await effective(ctx);
+  const labels = settings.labels ?? [];
   for (const label of labels) {
     const { status } = await ctx.gh.post(`${repoPath(ctx.integ)}/labels`, label, { allow: [422] });
     if (status === 422) {
@@ -324,7 +413,7 @@ async function stepLabels(ctx) {
       ctx.log(`Étiquette créée : ${label.name}`);
     }
   }
-  return { message: `${sim(ctx)}Étiquettes : ${labels.map((l) => l.name).join(', ')}` };
+  return { message: `${sim(ctx)}Étiquettes : ${labels.map((l) => l.name).join(', ')} (${source}).` };
 }
 
 // --- 11. Claude secret ------------------------------------------------------------------------
@@ -425,7 +514,8 @@ export const STEPS = [
   { id: 'security', title: 'Sécurité', option: 'security', run: stepSecurity },
   { id: 'actions', title: 'Permissions des Actions', option: 'actionsPermissions', run: stepActionsPermissions },
   { id: 'topics', title: 'Topics', option: 'topics', run: stepTopics },
-  { id: 'watch', title: 'Suivre le dépôt (Watch)', option: 'watch', run: stepWatch },
+  { id: 'watch', title: 'Suivi du dépôt (Watch)', option: 'watch', run: stepWatch },
+  { id: 'collaborators', title: 'Inviter les collaborateurs', option: 'collaborators', run: stepCollaborators },
   { id: 'labels', title: 'Étiquettes', option: 'labels', run: stepLabels },
   { id: 'claude-secret', title: 'Secret Claude', option: 'claude', run: stepClaudeSecret },
   { id: 'forum', title: 'Annonce sur le forum (par lot)', option: 'forum', run: stepForumBatch },
@@ -437,8 +527,9 @@ export const OPTIONS = [
   { key: 'settings', label: 'Appliquer les réglages du dépôt (squash, auto-merge, détection des secrets…)' },
   { key: 'security', label: 'Activer les alertes et correctifs de sécurité' },
   { key: 'actionsPermissions', label: 'Régler les permissions des GitHub Actions' },
-  { key: 'topics', label: 'Ajouter les topics (gladys-integration-wip…)' },
-  { key: 'watch', label: 'Suivre le dépôt (Watch)' },
+  { key: 'topics', label: 'Ajouter le topic gladys-assistant-integration' },
+  { key: 'watch', label: 'Régler le suivi du dépôt (Watch, voir Réglages)' },
+  { key: 'collaborators', label: 'Inviter les collaborateurs (voir Réglages)' },
   { key: 'labels', label: 'Créer les étiquettes claude, en cours, publication' },
   { key: 'claude', label: 'Confier le développement à Claude (workflow, secret, @claude)' },
   { key: 'forum', label: 'Annoncer sur le forum, dans le prochain message « Je prends » (par lot)' },

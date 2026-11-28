@@ -18,6 +18,7 @@ Chacun lance sa propre instance, avec son propre jeton GitHub. Il n'y a pas d'in
 - [Installation avec Docker](#installation-avec-docker)
 - [Comptes, double authentification et passkeys](#comptes-double-authentification-et-passkeys)
 - [Créer le jeton GitHub](#créer-le-jeton-github)
+- [Dépôt de référence (CI et options du dépôt)](#dépôt-de-référence-ci-et-options-du-dépôt)
 - [Jeton Claude (abonnement Pro, Max, Team ou Enterprise)](#jeton-claude-abonnement-pro-max-team-ou-enterprise)
 - [Suivre le développement en direct](#suivre-le-développement-en-direct)
 - [Publier dans le store](#publier-dans-le-store)
@@ -169,7 +170,7 @@ L'appli utilise un jeton **fine-grained** (plus sûr qu'un jeton classique : les
 
    | Droit | Niveau | À quoi il sert |
    | --- | --- | --- |
-   | Administration | Read and write | créer le dépôt, appliquer ses réglages, topics, alertes de sécurité |
+   | Administration | Read and write | créer le dépôt, appliquer ses réglages, topics, alertes de sécurité, inviter les collaborateurs |
    | Contents | Read and write | personnaliser les fichiers (un seul commit), lire le code |
    | Workflows | Read and write | ajouter `.github/workflows/claude.yml` |
    | Secrets | Read and write | enregistrer le secret `CLAUDE_CODE_OAUTH_TOKEN` |
@@ -199,9 +200,41 @@ Pendant un lancement, si un droit manque, l'étape concernée dit lequel et à q
 
 ---
 
+## Dépôt de référence (CI et options du dépôt)
+
+Par défaut, un nouveau dépôt reprend la CI du modèle officiel et les options de `config/repo-settings.json`. Pour partir plutôt d'un dépôt existant (une intégration déjà publiée par exemple), indiquez-le dans **Réglages → Dépôt de référence**, sous la forme `propriétaire/dépôt` (un lien GitHub est aussi accepté). La valeur peut être changée à chaque lancement (formulaire de lancement, partie avancée ; laisser vide = sans référence).
+
+Ce qui est copié depuis le dépôt de référence :
+
+| Quoi | Détail |
+| --- | --- |
+| CI | tous les fichiers `.github/workflows/*.yml` (ils remplacent ceux du modèle qui ont le même nom) et `.github/dependabot.yml` |
+| Options du dépôt | issues, wiki, boutons de fusion (squash, merge, rebase), auto-merge, suppression des branches, détection des secrets |
+| Sécurité | alertes Dependabot, correctifs automatiques, signalement privé |
+| Actions | permissions du jeton des workflows, approbation des PR |
+| Étiquettes | toutes celles du dépôt de référence |
+
+Ce qui ne change pas :
+
+- `claude.yml` et `store-check.yml` sont toujours écrits par l'appli ;
+- `workflow_dispatch:` est ajouté à `ci.yml` (l'appli lance la CI) ;
+- les topics, le type de release et les réglages de Claude restent ceux de `config/repo-settings.json` (les topics sont propres à chaque intégration).
+
+Droits du jeton GitHub : il doit pouvoir **lire** le dépôt de référence (Contents et Metadata en lecture). Pour copier aussi les options, la sécurité et les permissions des Actions, il faut en plus **Administration** en lecture sur ce dépôt. Ce qui n'est pas lisible reprend la valeur de `config/repo-settings.json`, et le journal du lancement l'indique. Le dépôt est vérifié à l'enregistrement et au lancement.
+
+---
+
 ## Jeton Claude (abonnement Pro, Max, Team ou Enterprise)
 
 Claude peut écrire le code de l'intégration directement dans le dépôt, via GitHub Actions. L'appli utilise **uniquement un abonnement Claude** (Pro, Max, Team ou Enterprise), jamais une clé d'API payante.
+
+Chaque intégration est construite sur le **SDK officiel des intégrations externes Gladys**, [`@gladysassistant/integration-sdk`](https://github.com/GladysAssistant/integration-sdk-js) (le dépôt part du modèle officiel, qui l'utilise). Le `CLAUDE.md` et l'issue créés par l'appli demandent à Claude de :
+
+- tout faire passer par le SDK (jamais d'appel direct à l'API ou à la WebSocket de Gladys) ;
+- passer le SDK à sa dernière version avant de coder ;
+- suivre le README du SDK (livré dans `node_modules`) et ses types ;
+- utiliser les constantes du SDK (catégories, types, unités) et son faux Gladys pour les tests ;
+- retirer le code d'exemple du modèle qui ne sert pas à l'intégration.
 
 **Le plus simple : depuis l'appli, sans ordinateur** (page **Mon compte → Claude**, bouton **Générer le jeton ici**) :
 
@@ -231,6 +264,14 @@ Connectez-vous avec votre compte Claude (sur un serveur, appuyez sur `c` pour co
 
 Chaque personne met son propre jeton : ses lancements utilisent **son** abonnement (sur l'offre Team, son siège). Un administrateur peut aussi régler un **jeton commun** (page **Réglages**), utilisé pour les personnes sans jeton personnel : il consomme l'abonnement de celui qui l'a créé.
 
+**Tester le jeton** : une fois le jeton enregistré, le bouton **Tester le jeton Claude** (dans **Mon compte → Claude**, et dans **Réglages** pour le jeton commun) vérifie qu'il marche, comme le feront les lancements :
+
+1. le serveur télécharge Claude Code dans `/data/claude-check` (environ 1 minute) ;
+2. il lance la commande officielle `claude -p "Réponds seulement : OK"` avec le jeton ;
+3. l'appli affiche le résultat (« Le jeton fonctionne », ou la raison du refus : jeton invalide, expiré, limite atteinte…), puis **supprime Claude Code du serveur**.
+
+Le test utilise un tout petit peu de l'abonnement. Un seul test à la fois, et jamais pendant une génération de jeton. La commande ne reçoit que le jeton à tester (ni le jeton GitHub, ni les mots de passe).
+
 À chaque lancement, l'appli enregistre le jeton de la personne qui lance comme secret `CLAUDE_CODE_OAUTH_TOKEN` dans le nouveau dépôt (chiffré avec la clé publique du dépôt). Le workflow `claude.yml` (`anthropics/claude-code-action@v1`) l'utilise. Sans jeton, les étapes liées à Claude sont simplement sautées. Changer de jeton ne modifie pas les dépôts déjà lancés.
 
 Bon à savoir :
@@ -240,6 +281,18 @@ Bon à savoir :
 - au bout d'un an, générez un nouveau jeton (bouton **Générer le jeton ici** ou commande).
 
 Pour ménager les limites de l'abonnement, chaque exécution de Claude est limitée à 40 tours (réglable dans `config/repo-settings.json`, clé `claude.max_turns`).
+
+---
+
+## Lancer plusieurs intégrations d'un coup (lots)
+
+Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez de 2 à 10 idées : une barre apparaît en bas de l'écran, avec le bouton **Lancer le lot**.
+
+- Tout est vérifié avant de commencer (idées encore libres, noms de dépôts) : si une idée pose problème, rien n'est créé.
+- Les lancements se font **l'un après l'autre** (pour ménager les limites de GitHub), chacun avec les mêmes étapes qu'un lancement normal.
+- À la fin, **un seul message « Je prends : »** est posté dans le sujet du forum pour toutes les intégrations bien lancées (case cochée par défaut, compte du forum connecté). Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
+- La case **Confier à Claude** peut être décochée : avec Claude, les dépôts sont développés en même temps, ce qui consomme vite les limites de l'abonnement.
+- La page du lot montre l'avancement ; les lots récents sont listés dans **Mes intégrations**. Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
 
 ---
 
@@ -273,7 +326,7 @@ Quand le travail de Claude est fusionné sur la branche principale, un clic sur 
 2. **Contrôle du store** : le workflow `store-check.yml` lance `npx github:GladysAssistant/integration-store . --skip-image-check` sur GitHub. Les erreurs trouvées sont affichées telles quelles.
 3. **Release** : le workflow `release.yml` du modèle, en `minor` (réglable dans `config/repo-settings.json`, `publish.release_type`). L'appli suit l'exécution jusqu'au bout (construction de l'image comprise).
 4. **Image téléchargeable sans compte** : l'appli vérifie que `ghcr.io/<compte>/<dépôt>:<version>` se télécharge sans identifiant. Si le paquet est privé, elle affiche le lien vers ses réglages : **Danger Zone → Change visibility → Public**, puis **Relancer**.
-5. **Topic officiel** : `gladys-integration-wip` est remplacé par `gladys-assistant-integration`. L'indexeur du store peut alors trouver l'intégration.
+5. **Topic officiel** : vérifie que `gladys-assistant-integration` est bien là (il est mis dès le lancement ; un ancien `gladys-integration-wip` est retiré). L'indexeur du store peut alors trouver l'intégration.
 6. **Indexeur du store** : l'appli lit `rejected.json` et affiche la raison si l'indexeur refuse l'intégration. Si elle n'est pas encore indexée, **Relancer** vérifie à nouveau plus tard.
 7. **Annonce de la sortie** : l'intégration rejoint le prochain message de sortie du forum (« … sont sorties en v1.1.0 »), à poster depuis **Mes intégrations**, comme le message « Je prends : ».
 
@@ -287,7 +340,13 @@ L'appli fait pareil :
 
 - au lancement, l'intégration est mise de côté pour le **prochain lot** ;
 - dans **Mes intégrations**, le bloc « Annonces sur le forum » prépare le message « Je prends : » avec toutes les intégrations en attente. Vous choisissez lesquelles annoncer, vous relisez et modifiez le texte, puis vous cliquez sur **Poster sur le forum** (avec une confirmation) ;
-- avant chaque lancement, l'appli cherche aussi le nom dans ce sujet. S'il y est cité (un « Je prends » récent, par exemple), elle affiche les messages concernés pour que vous les lisiez.
+- avant chaque lancement (et pendant la saisie du nom), l'appli lit ce sujet pour savoir si l'intégration est **déjà prise** :
+  - un message qui la réserve (« Je prends X », « Je prends X et Y », « Je prends : » suivi d'une liste, « Je me lance sur X », « J'ai pris X », « Je suis sur X »…) compte comme **pris** : le nom est refusé, avec le lien vers le message ;
+  - vos propres « Je prends » (compte du forum connecté) ne vous bloquent pas ;
+  - le premier message (la liste des idées) est ignoré, et une simple mention (une question, par exemple) est seulement affichée « à vérifier » ;
+  - le sujet est téléchargé au démarrage de l'appli, puis seuls les nouveaux messages sont lus (au plus une fois par minute).
+
+Le lien du sujet est affiché dans **Mon compte → Forum Gladys**. Les administrateurs peuvent le changer dans **Réglages → Forum Gladys** (coller le lien du sujet ou son numéro ; vide = valeur de `config/repo-settings.json`).
 
 Pour poster, l'appli utilise **votre propre compte** du forum, avec une clé personnelle (Discourse « User API Key »). C'est un réglage **personnel** : chaque utilisateur de l'appli connecte son compte, et ses messages « Je prends : » sont postés à son nom. Pas besoin d'une clé d'administrateur :
 
@@ -377,7 +436,12 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 4. **Suivi, onglet Développement** : voir [Suivre le développement en direct](#suivre-le-développement-en-direct).
    Le bouton **Publier**, sous les étapes du lancement : voir [Publier dans le store](#publier-dans-le-store).
 5. **Mes intégrations** : toutes vos intégrations lancées et leur état, et le message « Je prends : » à poster sur le forum pour celles pas encore annoncées. Une simulation peut être oubliée.
-6. **Réglages communs** (pour toute l'appli, modifiables par les administrateurs) : jeton GitHub, compte GitHub cible, topics en plus, jeton Claude commun, nombre de tours de Claude.
+6. **Réglages communs** (pour toute l'appli, modifiables par les administrateurs) : jeton GitHub, compte GitHub cible, dépôt de référence, topics en plus, collaborateurs invités et leur droit, suivi des dépôts (Watch), jeton Claude commun, nombre de tours de Claude, sujet du forum.
+
+   - **Topic** : chaque nouveau dépôt reçoit le topic `gladys-assistant-integration` dès le lancement (réglable dans `config/repo-settings.json`, `topics.launch`).
+   - **Collaborateurs** : par défaut `guim31`, `cicoub13`, `William-De71` et `LM1LC3N7` reçoivent une invitation sur chaque nouveau dépôt, avec le droit « Écriture ». Le droit choisi ne compte que pour un dépôt d'organisation (sur un compte personnel, GitHub donne toujours l'écriture). Le compte propriétaire n'est jamais invité.
+   - **Suivi (Watch)** : le choix « Personnalisé » de GitHub (Issues, Pull requests, Releases, Alertes de sécurité) n'existe pas dans son API (ni REST, ni GraphQL). Le mode par défaut, **« Issues et pull requests »**, s'en approche : le dépôt est en « participation et @mentions », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes en arrière-plan), y compris les pull requests de correctifs de sécurité de Dependabot. Les releases ne sont pas suivies, ni les alertes de sécurité sans correctif. Autres choix : toute l'activité, participation seulement, ignorer.
+   - **Rappel « Security alerts »** : comme GitHub ne permet pas de cocher « Security alerts » automatiquement, **Mes intégrations** liste chaque nouveau dépôt (lancements réels) avec un lien direct : **Watch → Custom → Security alerts → Apply**, puis **Fait**. Le bouton **Tout marquer comme fait** vide la liste d'un coup. La page d'un lot terminé le rappelle aussi.
 7. **Mon compte** (réglages personnels) : mot de passe, double authentification, jeton Claude personnel, compte du forum, sessions. Voir [Comptes](#comptes-double-authentification-et-passkeys).
 8. **Utilisateurs** (administrateurs) : comptes, rôles, journal.
 

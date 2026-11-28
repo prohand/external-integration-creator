@@ -12,7 +12,7 @@ import { USER_AGENT } from './http.js';
 export const PERMISSIONS = {
   administration: {
     label: 'Administration',
-    use: 'créer le dépôt, appliquer ses réglages, ses topics et ses alertes de sécurité',
+    use: 'créer le dépôt, appliquer ses réglages, ses topics et ses alertes de sécurité, inviter les collaborateurs',
   },
   contents: { label: 'Contents', use: 'personnaliser les fichiers du dépôt et lire le code' },
   workflows: { label: 'Workflows', use: 'ajouter les workflows dans .github/workflows' },
@@ -180,6 +180,15 @@ export class GitHub {
 
   delete(path, opts) {
     return this.request('DELETE', path, opts);
+  }
+
+  /** GraphQL call; throws on errors (GitHub answers 200 with `errors`). */
+  async graphql(query, variables = {}) {
+    const { data } = await this.request('POST', '/graphql', { body: { query, variables }, simulate: { data: {} } });
+    if (data?.errors?.length) {
+      throw new GitHubError(data.errors.map((e) => e.message).join(' ; '), { status: 200, method: 'POST', path: '/graphql' });
+    }
+    return data?.data ?? {};
   }
 
   /** Text content of a file, or null when it does not exist. */

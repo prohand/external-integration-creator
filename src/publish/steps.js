@@ -260,9 +260,12 @@ async function stepTopic(ctx) {
   const wip = cfg.wip ?? 'gladys-integration-wip';
   const official = cfg.official ?? 'gladys-assistant-integration';
   const current = (await gh.get(`${repoPath(integ)}/topics`)).names ?? [];
+  if (current.includes(official) && !current.includes(wip)) {
+    return { message: `Topic ${official} déjà présent : l’indexeur du store peut la trouver.` };
+  }
   const names = [official, ...current.filter((t) => t !== wip && t !== official)].slice(0, 20);
   await gh.put(`${repoPath(integ)}/topics`, { names });
-  return { message: `Topic ${official} ajouté, ${wip} retiré : l’indexeur du store peut la trouver.` };
+  return { message: `Topic ${official} ajouté${current.includes(wip) ? `, ${wip} retiré` : ''} : l’indexeur du store peut la trouver.` };
 }
 
 // --- 6. store indexer ----------------------------------------------------------------------------

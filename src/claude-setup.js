@@ -58,7 +58,7 @@ export const findToken = (raw) => plainText(raw).match(TOKEN)?.[0] ?? null;
 export const asksForCode = (raw) => /Paste\s*code/i.test(plainText(raw));
 
 /** Last readable lines of the output, for an error message. */
-function tail(raw) {
+export function tail(raw) {
   const lines = plainText(raw)
     .split(/[\r\n]+/)
     .map((l) => l.replace(/\s+/g, ' ').replace(/[─│╭╮╰╯·✢✶✻✽*]+/g, '').trim())
@@ -66,7 +66,7 @@ function tail(raw) {
   return redact(lines.slice(-3).join(' · ')).slice(0, 300);
 }
 
-function childEnv(dir) {
+export function childEnv(dir) {
   const env = {
     PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
     HOME: join(dir, 'home'),
@@ -103,6 +103,11 @@ export const DEFAULT_STEPS = {
       `stty cols 2000 rows 50 2>/dev/null; exec ${shellQuote(join(dir, 'node_modules', '.bin', 'claude'))} setup-token`,
       '/dev/null',
     ],
+  }),
+  // « Tester le jeton » (claude-check.js): one short question, no terminal needed.
+  check: (dir) => ({
+    file: join(dir, 'node_modules', '.bin', 'claude'),
+    args: ['-p', 'Réponds seulement : OK', '--max-turns', '1', '--output-format', 'json'],
   }),
 };
 

@@ -27,6 +27,22 @@ export function mdFenced(value, info = 'text') {
 
 const FORUM = 'https://community.gladysassistant.com';
 
+// The official SDK of Gladys external integrations: every integration is built on it.
+export const SDK_PACKAGE = '@gladysassistant/integration-sdk';
+export const SDK_URL = 'https://github.com/GladysAssistant/integration-sdk-js';
+const SDK_README = `node_modules/${SDK_PACKAGE}/README.md`;
+
+/** SDK version range in a package.json text ("^0.16.1"), or null. */
+export function sdkVersion(packageJsonText) {
+  try {
+    const pkg = JSON.parse(packageJsonText ?? '');
+    const range = pkg?.dependencies?.[SDK_PACKAGE];
+    return typeof range === 'string' && /^[\w.^~<>=| -]{1,40}$/.test(range) ? range : null;
+  } catch {
+    return null;
+  }
+}
+
 // --- user documentation (docs/<lang>.md, 300 characters minimum each) --------
 
 const DOCS = {
@@ -128,7 +144,7 @@ export function docText(lang, { displayName, description, repoUrl }) {
 
 // --- README / CHANGELOG / CLAUDE.md ------------------------------------------
 
-export function readmeText({ displayName, description, repoUrl, image, owner, repo }) {
+export function readmeText({ displayName, description, repoUrl, image, owner, repo, sdk }) {
   const n = mdInline(displayName);
   return `# ${n}
 
@@ -136,7 +152,7 @@ ${mdInline(description.en)}
 
 _${mdInline(description.fr)}_
 
-An external integration for [Gladys Assistant](https://gladysassistant.com), built on the [official JavaScript template](https://github.com/GladysAssistant/integration-template-js).
+An external integration for [Gladys Assistant](https://gladysassistant.com), built with the official SDK [\`${SDK_PACKAGE}\`](${SDK_URL})${sdk ? ` (\`${sdk}\`)` : ''}, from the [official JavaScript template](https://github.com/GladysAssistant/integration-template-js).
 
 > Status: in development. Follow the progress in the [issues](${repoUrl}/issues).
 
@@ -157,7 +173,7 @@ npm run format:check
 
 Open in a codespace: https://codespaces.new/${owner}/${repo}
 
-The Docker image is published by the **Release** workflow as \`${image}\`. The template documentation (SDK, manifest, release process) is in the [template README](https://github.com/GladysAssistant/integration-template-js#readme).
+The Docker image is published by the **Release** workflow as \`${image}\`. SDK reference: [SDK README](${SDK_URL}#readme). Manifest and release process: [template README](https://github.com/GladysAssistant/integration-template-js#readme).
 
 ## License
 
@@ -180,7 +196,21 @@ export function changelogText(templateChangelog, { displayName, repoUrl, branch 
 `;
 }
 
-export function claudeObjectiveSection({ displayName, description, spec }) {
+/** Rules about the Gladys SDK, in the "## Objectif" section of CLAUDE.md. */
+export function sdkRules(sdk) {
+  return `SDK des intégrations externes Gladys (obligatoire) :
+
+- Tout passe par le SDK officiel [\`${SDK_PACKAGE}\`](${SDK_URL})${sdk ? ` (version du modèle : \`${sdk}\`)` : ''} : ne jamais appeler l'API REST ou la WebSocket de Gladys à la main.
+- Avant de coder, passer le SDK à sa dernière version (\`npm install ${SDK_PACKAGE}@latest\`), relancer \`npm test\` et noter la montée de version dans \`CHANGELOG.md\`.
+- La référence est le README du SDK (\`${SDK_README}\`) et ses types (\`index.d.ts\`) : les lire avant d'utiliser une fonction, et ne rien utiliser qui n'y figure pas.
+- Catégories, types, unités et fréquences des appareils : uniquement les constantes du SDK (\`DEVICE_FEATURE_CATEGORIES\`, \`DEVICE_FEATURE_TYPES\`, \`DEVICE_FEATURE_UNITS\`, \`DEVICE_POLL_FREQUENCIES\`), jamais de chaînes recopiées à la main.
+- Identifiants externes : \`gladys.externalIds(type, platformId)\`.
+- Tests : le faux Gladys du SDK (\`createFakeGladys()\` de \`${SDK_PACKAGE}/testing\`), sans réseau.
+- Retirer le code d'exemple du modèle qui ne sert pas à cette intégration (appareils de démonstration, \`src/weather.js\`, scènes et widgets d'exemple), avec ses entrées du manifeste, ses tests et sa documentation.
+`;
+}
+
+export function claudeObjectiveSection({ displayName, description, spec, sdk }) {
   const specBlock = String(spec ?? '').trim()
     ? mdFenced(spec)
     : '_Pas de cahier des charges détaillé : partir de la description._';
@@ -192,6 +222,7 @@ Cahier des charges écrit au lancement du projet :
 
 ${specBlock}
 
+${sdkRules(sdk)}
 Règles pour ce projet :
 
 - Garder la structure du template : \`index.js\`, \`src/\`, \`test/\`.
@@ -329,7 +360,9 @@ export function actionVersions(ciYaml) {
 // --- tracking issue / forum topic ----------------------------------------------
 
 export const ISSUE_CHECKLIST = [
-  'Code de l’intégration (appareils, configuration)',
+  'SDK `@gladysassistant/integration-sdk` à sa dernière version',
+  'Code de l’intégration (appareils, configuration) basé sur le SDK',
+  'Code d’exemple du modèle retiré',
   'Tests à jour (`npm test`)',
   '`npm run lint` et `npm run format:check` passent',
   'Documentation `docs/fr.md`, `docs/en.md`, `docs/de.md`, `docs/es.md`',
@@ -351,7 +384,7 @@ export function issueBody({ displayName, description, spec, claude, autoFilled }
     ? ['Descriptions fr, de et es rédigées dans le manifeste (10 à 100 caractères)', ...ISSUE_CHECKLIST]
     : ISSUE_CHECKLIST;
   const intro = claude
-    ? "@claude Développe cette intégration Gladys en suivant le cahier des charges ci-dessous et les règles de `CLAUDE.md`. Travaille sur une branche, ouvre une pull request quand les tests passent, et coche la check-list au fur et à mesure.\n\n"
+    ? "@claude Développe cette intégration Gladys avec le SDK officiel `@gladysassistant/integration-sdk`, en suivant le cahier des charges ci-dessous et les règles de `CLAUDE.md` (section « SDK des intégrations externes Gladys »). Travaille sur une branche, ouvre une pull request quand les tests passent, et coche la check-list au fur et à mesure.\n\n"
     : '';
   return `${intro}## Intégration
 
