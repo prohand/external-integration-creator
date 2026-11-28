@@ -124,9 +124,10 @@ async function setupAdmin(app, c = client(app)) {
 async function enableTotp(c) {
   const { body } = await c.call('POST', 'account/totp/setup', {});
   assert.match(body.uri, /^otpauth:\/\/totp\/Gladys%20Integration%20Creator%3Aalice\?secret=/);
-  const done = await c.call('POST', 'account/totp/enable', { code: totpNow(body.secret) });
+  const code = totpNow(body.secret);
+  const done = await c.call('POST', 'account/totp/enable', { code });
   assert.equal(done.status, 200, JSON.stringify(done.body));
-  return { secret: body.secret, recoveryCodes: done.body.recoveryCodes };
+  return { secret: body.secret, recoveryCodes: done.body.recoveryCodes, code };
 }
 
 test('TOTP: RFC 6238 test vector, drift window, no replay', () => {
@@ -203,7 +204,7 @@ test('login with password + TOTP, replay refused, recovery code works once', asy
   const app = await startApp(ACCOUNTS);
   try {
     const admin = await setupAdmin(app);
-    const { secret, recoveryCodes } = await enableTotp(admin);
+    const { recoveryCodes, code: setupCode } = await enableTotp(admin);
     assert.equal(recoveryCodes.length, 10);
 
     const c = client(app);
@@ -215,8 +216,9 @@ test('login with password + TOTP, replay refused, recovery code works once', asy
     const step1 = await c.call('POST', 'auth/login', { username: 'alice', password: 'correct horse battery' });
     assert.deepEqual(step1.body.mfa.methods, ['totp', 'recovery']);
     assert.equal(step1.setCookie, null, 'no session before the 2nd factor');
-    // The code used during the setup cannot be used again.
-    const replay = await c.call('POST', 'auth/login/totp', { ticket: step1.body.mfa.ticket, code: totpNow(secret) });
+    // The code used during the setup cannot be used again. The very same code is
+    // replayed: computing it again could give the next one at a 30-second boundary.
+    const replay = await c.call('POST', 'auth/login/totp', { ticket: step1.body.mfa.ticket, code: setupCode });
     assert.equal(replay.status, 401);
 
     const r1 = await c.call('POST', 'auth/login', { username: 'alice', password: 'correct horse battery' });
