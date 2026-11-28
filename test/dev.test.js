@@ -40,7 +40,7 @@ test('subscription limits are recognized in the logs', () => {
 });
 
 async function launched(world) {
-  await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x' });
+  await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF' });
   const { body } = await world.call('POST', 'launches', { ...FORM, simulate: false });
   await world.settle(body.id);
   return body.id;

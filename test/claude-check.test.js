@@ -144,3 +144,30 @@ test('shared token: administrators only, one test at a time, not during a genera
     await app.close();
   }
 });
+
+test('a pasted value that is not a Claude token is refused, with the reason; the saved one is recognizable', async () => {
+  const { app, admin } = await setup();
+  try {
+    const code = await admin('PUT', 'account/claude-token', { token: 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789#state-1234567890' });
+    assert.equal(code.status, 400);
+    assert.match(code.body.error, /code affiché après la connexion/);
+    const other = await admin('PUT', 'settings', { claudeToken: 'just-some-random-text-1234567890' });
+    assert.equal(other.status, 400);
+    assert.match(other.body.error, /commence par « sk-ant-oat01- »/);
+
+    await admin('PUT', 'account/claude-token', { token: GOOD });
+    const account = (await admin('GET', 'account')).body;
+    assert.equal(account.claudeTokenHint, 'sk-ant-oat01-…cdef');
+    assert.equal(account.claudeTokenBadFormat, false);
+
+    // A value saved before this check existed is flagged.
+    await app.auth.updateUser(account.user?.id ?? (await admin('GET', 'auth/me')).body.user.id, (u) => {
+      u.claudeToken = 'old-code#saved-before-the-check-123456';
+    });
+    const flagged = (await admin('GET', 'account')).body;
+    assert.equal(flagged.claudeTokenBadFormat, true);
+    assert.match(flagged.claudeTokenHint, /format inconnu/);
+  } finally {
+    await app.close();
+  }
+});

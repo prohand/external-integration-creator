@@ -6,7 +6,7 @@ import { storeEntry } from './fakes/forum-store.js';
 test('a simulated launch runs every step and creates nothing', async () => {
   const world = await startWorld();
   try {
-    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-secret-value' });
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-secret-value-0123456789abcdefABCD' });
     await world.connectForum();
     const writesBefore = world.writes().length;
     const { status, body } = await world.call('POST', 'launches', FORM);
@@ -34,7 +34,7 @@ test('a simulated launch runs every step and creates nothing', async () => {
     assert.equal((await world.call('GET', 'forum/batch')).body.reserve.pending.length, 0, 'simulations are never announced');
     const dash = (await world.call('GET', 'dashboard')).body;
     assert.ok(dash.columns.free.some((i) => i.key === 'idea:28'));
-    assert.ok(!JSON.stringify(done).includes('sk-ant-oat01-secret-value'));
+    assert.ok(!JSON.stringify(done).includes('sk-ant-oat01-secret-value-0123456789abcdefABCD'));
     assert.equal(done.links.codespaces, 'https://codespaces.new/alice/gladys-oral-b');
 
     // It shows up in "Mes intégrations", and can be forgotten.
@@ -169,7 +169,7 @@ test('the SSE stream is proxy friendly and sends the launch state', async () => 
 test('settings never send secrets back', async () => {
   const world = await startWorld();
   try {
-    const saved = await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-very-secret', owner: 'my-org', extraTopics: 'Zigbee, domotique' });
+    const saved = await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-very-secret-0123456789abcdefABCD', owner: 'my-org', extraTopics: 'Zigbee, domotique' });
     assert.equal(saved.status, 200);
     assert.equal(saved.body.claudeTokenSet, true);
     assert.equal(saved.body.extraTopics, 'zigbee, domotique');

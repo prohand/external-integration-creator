@@ -10,7 +10,7 @@ const summary = (launch) => JSON.stringify(launch.stepList.map((s) => [s.id, s.s
 test('a real launch creates and sets up the repository, end to end', async () => {
   const world = await startWorld();
   try {
-    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-real-secret' });
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-real-secret-0123456789abcdefABCD' });
     const { status, body } = await world.call('POST', 'launches', REAL);
     assert.equal(status, 200, JSON.stringify(body));
     assert.equal(body.simulate, false);
@@ -43,7 +43,7 @@ test('a real launch creates and sets up the repository, end to end', async () =>
     assert.equal(repo.subscribed, false, 'default watch mode: issues and pull requests, not the whole repository');
     assert.equal(done.watchMode, 'custom');
     assert.deepEqual([...repo.labels.keys()], ['claude', 'en cours', 'publication']);
-    assert.equal(openSecret(world.github, repo.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-real-secret');
+    assert.equal(openSecret(world.github, repo.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-real-secret-0123456789abcdefABCD');
 
     const [issue] = repo.issues;
     assert.match(issue.body, /^@claude /);
@@ -266,7 +266,7 @@ test('each person launches with their own Claude token, else the shared one', as
     });
     const admin = session();
     await admin('POST', 'auth/login', { username: 'admin', password: 'a-long-enough-pass' });
-    await admin('PUT', 'settings', { claudeToken: 'sk-ant-oat01-shared-secret' });
+    await admin('PUT', 'settings', { claudeToken: 'sk-ant-oat01-shared-secret-0123456789abcdefABCD' });
     const created = await admin('POST', 'users', { username: 'bob', role: 'member', password: 'temporary-password-1' });
     assert.equal(created.status, 200);
 
@@ -275,7 +275,7 @@ test('each person launches with their own Claude token, else the shared one', as
     await bob('POST', 'account/password', { current: 'temporary-password-1', password: 'a fresh secret phrase' });
     assert.equal((await bob('GET', 'status')).body.claudeTokenSource, 'shared');
     assert.equal((await bob('PUT', 'account/claude-token', { token: 'bad token' })).status, 400);
-    const saved = await bob('PUT', 'account/claude-token', { token: 'sk-ant-oat01-bob-personal-secret' });
+    const saved = await bob('PUT', 'account/claude-token', { token: 'sk-ant-oat01-bob-personal-secret-0123456789abcdefABCD' });
     assert.equal(saved.body.claudeTokenSet, true);
     assert.equal(JSON.stringify((await bob('GET', 'account')).body).includes('bob-personal'), false, 'never sent back');
     assert.equal((await bob('GET', 'status')).body.claudeTokenSource, 'personal');
@@ -296,7 +296,7 @@ test('each person launches with their own Claude token, else the shared one', as
     const done = await settle(bob, launched.body.id);
     assert.equal(done.status, 'done', summary(done));
     const repo = world.github.repos.get('alice/gladys-oral-b');
-    assert.equal(openSecret(world.github, repo.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-bob-personal-secret');
+    assert.equal(openSecret(world.github, repo.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-bob-personal-secret-0123456789abcdefABCD');
 
     // The admin has no personal token: the shared one is used.
     const other = await admin('POST', 'launches', { ...REAL, ideaKey: undefined, displayName: 'Autre', repoName: 'gladys-autre' });
@@ -304,7 +304,7 @@ test('each person launches with their own Claude token, else the shared one', as
     const last = await settle(admin, other.body.id);
     assert.equal(last.status, 'done', summary(last));
     const repo2 = world.github.repos.get('alice/gladys-autre');
-    assert.equal(openSecret(world.github, repo2.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-shared-secret');
+    assert.equal(openSecret(world.github, repo2.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-shared-secret-0123456789abcdefABCD');
   } finally {
     await world.close();
   }
