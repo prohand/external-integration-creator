@@ -21,7 +21,10 @@ try {
   process.exit(1);
 }
 setLogLevel(config.logLevel);
-registerSecret(config.githubToken);
+if (process.env.GITHUB_TOKEN) {
+  registerSecret(process.env.GITHUB_TOKEN);
+  log.warn('GITHUB_TOKEN dans .env est ignoré : le jeton GitHub se règle seulement dans la page Réglages. Retirez cette ligne de .env.');
+}
 registerSecret(config.appPassword);
 
 const db = await new Db(config.dataDir).load();

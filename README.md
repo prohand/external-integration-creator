@@ -80,7 +80,6 @@ Les réglages se trouvent dans `.env` (chaque ligne est commentée dans `.env.ex
 | `BIND_ADDRESS` | adresse où docker compose publie le port : `127.0.0.1` = cette machine seulement | `127.0.0.1` |
 | `ALLOWED_HOSTS` | noms de domaine acceptés (ex. `creator.mondomaine.fr`) ; les adresses IP et `localhost` marchent toujours | vide |
 | `TRUST_PROXY` | `true` seulement derrière un reverse proxy | `false` |
-| `GITHUB_TOKEN` | jeton GitHub fine-grained (facultatif : il se règle aussi dans **Réglages**, qui a priorité) | — |
 | `DRY_RUN` | mode simulation : rien n'est créé | `false` |
 | `CACHE_TTL_MINUTES` | durée du cache des sources | `15` |
 
@@ -187,7 +186,7 @@ L'appli utilise un jeton **fine-grained** (plus sûr qu'un jeton classique : les
 9. Cliquez sur **Generate token** et copiez le jeton (`github_pat_…`).
 10. Dans l'appli, page **Réglages → GitHub → Jeton GitHub**, collez-le et cliquez sur **Enregistrer** (administrateurs seulement). Il est gardé dans `/data` et n'est **jamais réaffiché**. Pas besoin de redémarrer.
 
-   Autre possibilité : `GITHUB_TOKEN=` dans `.env`, puis `docker compose up -d`. Le jeton saisi dans l'interface a priorité ; **Effacer** revient à celui de `.env`.
+   Le jeton se règle **seulement dans l'interface** : une ligne `GITHUB_TOKEN=` dans `.env` est ignorée (un avertissement s'affiche dans les journaux).
 
 Ensuite, dans l'appli, page **Réglages → Tester le jeton GitHub** :
 

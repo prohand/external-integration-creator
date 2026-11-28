@@ -319,7 +319,8 @@ test('the CBOR decoder refuses truncated input', () => {
 });
 
 test('roles, user management and the GitHub token set from the web page', async () => {
-  const app = await startApp(ACCOUNTS);
+  // A GITHUB_TOKEN in .env is ignored: the token is set on the web page only.
+  const app = await startApp({ ...ACCOUNTS, GITHUB_TOKEN: 'github_pat_from_env_file_000000000000' });
   try {
     const admin = await setupAdmin(app);
     await enableTotp(admin);
@@ -346,12 +347,13 @@ test('roles, user management and the GitHub token set from the web page', async 
     assert.equal((await bob.call('GET', 'users')).status, 403);
     assert.equal((await bob.call('PUT', 'settings', { githubToken: 'github_pat_xxxxxxxxxxxxxxxxxxxxxxxxxx' })).status, 403);
 
-    // Admin sets the GitHub token on the web page.
+    // Admin sets the GitHub token on the web page (the one in .env does not count).
+    assert.equal((await admin.call('GET', 'status')).body.githubTokenSet, false);
+    assert.equal((await admin.call('GET', 'settings')).body.githubTokenSet, false);
     assert.equal((await admin.call('PUT', 'settings', { githubToken: 'not-a-token' })).status, 400);
     const saved = await admin.call('PUT', 'settings', { githubToken: 'github_pat_abcdefghijklmnopqrstuvwxyz0123' });
     assert.equal(saved.status, 200);
     assert.equal(saved.body.githubTokenSet, true);
-    assert.equal(saved.body.githubTokenSource, 'web');
     assert.equal(JSON.stringify(saved.body).includes('github_pat_abc'), false, 'never sent back');
     assert.equal((await admin.call('GET', 'status')).body.githubTokenSet, true);
 

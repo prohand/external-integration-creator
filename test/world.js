@@ -7,7 +7,7 @@ import { startApp } from './helpers.js';
 
 export const HEADERS = { 'x-requested-with': 'integration-creator', 'content-type': 'application/json' };
 
-export async function startWorld({ env = {}, github = {}, forum = {}, store = {} } = {}) {
+export async function startWorld({ env = {}, github = {}, forum = {}, store = {}, githubToken = 'test-token' } = {}) {
   const fakes = {
     tracker: await startFakeTracker(),
     github: await startFakeGitHub(github),
@@ -22,11 +22,10 @@ export async function startWorld({ env = {}, github = {}, forum = {}, store = {}
     STORE_BASE_URL: fakes.store.url,
     GHCR_URL: fakes.ghcr.url,
     PUBLISH_POLL_SECONDS: '0.01',
-    GITHUB_TOKEN: 'test-token',
     BRANCH_POLL_MS: '5',
     BRANCH_WAIT_SECONDS: '2',
     ...env,
-  });
+  }, { githubToken });
   const call = async (method, path, body) => {
     const res = await fetch(`${app.base}/api/${path}`, {
       method,

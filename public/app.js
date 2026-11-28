@@ -1598,11 +1598,7 @@ async function showSettings() {
       h(
         'dd',
         {},
-        settings.githubTokenSource === 'web'
-          ? 'Réglé sur cette page'
-          : settings.githubTokenSource === 'env'
-            ? 'Réglé dans .env'
-            : 'Non réglé',
+        settings.githubTokenSet ? 'Réglé' : 'Non réglé',
       ),
       h('dt', {}, 'Mode simulation (DRY_RUN)'),
       h('dd', {}, s.dryRun ? 'Oui' : 'Non'),
@@ -1621,10 +1617,8 @@ async function showSettings() {
         secretField(
           'Jeton GitHub (fine-grained)',
           'githubToken',
-          settings.githubTokenSource === 'web',
-          settings.githubTokenSource === 'env'
-            ? 'Un jeton est réglé dans .env (GITHUB_TOKEN) : celui saisi ici le remplace. Effacer = revenir à celui de .env. Jamais réaffiché.'
-            : 'github_pat_… Les droits nécessaires sont listés dans le README. Jamais réaffiché.',
+          settings.githubTokenSet,
+          'github_pat_… Les droits nécessaires sont listés dans le README. Jamais réaffiché.',
           values,
         ),
         field('Compte ou organisation cible', text('owner', { placeholder: s.owner ? `${s.owner} (propriétaire du jeton)` : 'ex. mon-compte' }), {

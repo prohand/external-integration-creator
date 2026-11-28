@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS = {
   extraTopics: '',
 };
 
-export function publicSettings(state, config = {}) {
+export function publicSettings(state) {
   const settings = { ...DEFAULT_SETTINGS, ...state.settings };
   const secrets = Object.fromEntries(
     SECRET_NAMES.map((name) => [`${name}Set`, Boolean(state.secrets?.[name])]),
@@ -37,8 +37,6 @@ export function publicSettings(state, config = {}) {
   return {
     ...settings,
     ...secrets,
-    // Where the GitHub token comes from: the web page wins over .env.
-    githubTokenSource: state.secrets?.githubToken ? 'web' : config.githubToken ? 'env' : null,
   };
 }
 
@@ -94,7 +92,7 @@ export function validateSettingsUpdate(body) {
   return { settings, secrets };
 }
 
-export async function saveSettings(db, body, config) {
+export async function saveSettings(db, body) {
   const { settings, secrets } = validateSettingsUpdate(body);
   await db.update((state) => {
     state.settings = { ...state.settings, ...settings };
@@ -106,5 +104,5 @@ export async function saveSettings(db, body, config) {
       }
     }
   });
-  return publicSettings(db.read(), config);
+  return publicSettings(db.read());
 }
