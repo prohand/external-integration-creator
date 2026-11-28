@@ -96,3 +96,20 @@ test('only the new posts of the topic are downloaded', async () => {
     await forum.close();
   }
 });
+
+test('the app’s own « Je prends » message is read back correctly', async () => {
+  const { reserveBatchMessage } = await import('../src/launch/texts.js');
+  const raw = reserveBatchMessage([
+    { displayName: 'Navitia', description: { en: 'Next departures of French networks' }, spec: 'Documentation Home Assistant : https://www.home-assistant.io/integrations/navitia/' },
+    { displayName: 'Oral-B', description: { fr: 'Intégration Oral-B pour Gladys Assistant.' } },
+  ]);
+  const cooked = raw
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2">$1</a>')
+    .split('\n\n')
+    .map((block) => (block.startsWith('- ') ? `<ul>${block.split('\n').map((l) => `<li>${l.slice(2)}</li>`).join('')}</ul>` : `<p>${block}</p>`))
+    .join('');
+  const claims = extractClaims([{ postNumber: 5, username: 'me', cooked }], { forumUrl: 'f', topicId: 1 });
+  assert.deepEqual(claims.map((c) => c.names[0]).sort(), ['Navitia', 'Oral-B']);
+  assert.deepEqual(claimsFor(claims, ['Home Assistant']), [], 'the Home Assistant link is not a claim');
+});

@@ -83,7 +83,10 @@ test('launches are announced together in one "Je prends" reply of the topic', as
     await queueReal(world, 'Oral-B');
     const batch = (await world.call('GET', 'forum/batch')).body;
     assert.deepEqual(batch.reserve.pending.map((p) => p.displayName), ['Velux', 'Oral-B']);
-    assert.equal(batch.reserve.message, 'Je prends :\n\n- Velux : Velux dans Gladys, en local.\n- Oral-B : Oral-B dans Gladys, en local.\n');
+    assert.equal(
+      batch.reserve.message,
+      'Je prends :\n\n- **Velux** : Velux dans Gladys, en local\n- **Oral-B** : Oral-B dans Gladys, en local\n\nDéveloppement en cours, je reviens ici quand elles seront sorties.\n',
+    );
     assert.equal(batch.topicUrl, `${world.forum.url}/t/10385`);
     assert.equal(batch.connected, false);
 

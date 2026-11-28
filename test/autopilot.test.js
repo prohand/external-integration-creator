@@ -67,7 +67,7 @@ test('tout automatique: Claude’s PR opened, CI failure sent back once, merged 
     const topic = () => world.forum.posts.filter((p) => p.topic_id === 10385);
     const end = Date.now() + 3000;
     while (!topic().some((p) => /est sortie en v1\.1\.0/.test(p.raw)) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
-    assert.ok(topic().some((p) => /^Oral-B réservée au n° \d+ est sortie en v1\.1\.0/.test(p.raw)));
+    assert.ok(topic().some((p) => /^\*\*Oral-B\*\* est sortie en v1\.1\.0 \(réservée au \[n° \d+\]/.test(p.raw)));
     assert.equal(await pilot.check(world.app.db.read().integrations.find((i) => i.id === integ.id)), 'already-published');
   } finally {
     await world.close();

@@ -465,28 +465,75 @@ _Issue créée par External Integration Creator._
  * "Je prends :" message, posted in batch in the community topic, like the
  * other contributors do. One line per integration.
  */
+// Descriptions written at launch when nothing better was known: they say
+// nothing ("Intégration X pour Gladys Assistant."), so they stay out of the messages.
+const GENERIC_DESCRIPTION = /^(Intégration .+ pour Gladys Assistant|.+ integration for Gladys Assistant)\.?$/i;
+const useful = (text) => {
+  const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return clean.length >= 10 && !GENERIC_DESCRIPTION.test(clean) ? clean : '';
+};
+
+/** What the integration does, in one line: Claude's French text, else the idea's, else nothing. */
+export function forumDescription(integ) {
+  return (
+    useful(integ.release?.description?.fr) ||
+    useful(integ.description?.fr) ||
+    useful(integ.release?.description?.en) ||
+    useful(integ.description?.en)
+  );
+}
+
+/** Home Assistant page of the idea, from the specification written at launch. */
+const haDoc = (integ) => /Documentation Home Assistant : (https:\/\/\S+)/.exec(String(integ.spec ?? ''))?.[1] ?? null;
+const nameOf = (integ) => mdInline(integ.release?.name || integ.displayName);
+const repoLink = (integ) => `[dépôt GitHub](https://github.com/${integ.owner}/${integ.repoName})`;
+/** In a list line: no final period before what follows. */
+const inLine = (text) => mdInline(String(text).replace(/[.\s]+$/, ''));
+
+/**
+ * « Je prends : » message, posted before the launches: one line per
+ * integration, its name in bold (read back by the claim detection), what it
+ * does and the Home Assistant page it comes from.
+ */
 export function reserveBatchMessage(items) {
-  const lines = items.map((i) => `- ${mdInline(i.displayName)} : ${mdInline(i.description.fr)}`);
-  return `Je prends :\n\n${lines.join('\n')}\n`;
+  const lines = items.map((i) => {
+    const what = forumDescription(i);
+    const doc = haDoc(i);
+    return `- **${nameOf(i)}**${what ? ` : ${inLine(what)}` : ''}${doc ? ` ([équivalent Home Assistant](${doc}))` : ''}`;
+  });
+  const n = items.length;
+  return `Je prends :\n\n${lines.join('\n')}\n\nDéveloppement en cours, je reviens ici quand ${n > 1 ? 'elles seront sorties' : 'elle sera sortie'}.\n`;
 }
 
 /**
- * "sorties" message, posted in batch in the community topic, like
+ * « sorties » message, posted after the publications, like
  * "Les 10 réservées au n° 550 sont sorties en v1.0.0".
  */
 export function releaseBatchMessage(items) {
-  const posts = [...new Set(items.map((i) => i.forum?.announced?.postNumber).filter(Boolean))];
+  const announced = items.map((i) => i.forum?.announced).filter((a) => a?.postNumber);
+  const posts = [...new Map(announced.map((a) => [a.postNumber, a])).values()];
   const versions = [...new Set(items.map((i) => i.release?.version))];
   const n = items.length;
-  const where = posts.length === 1 ? ` réservée${n > 1 ? 's' : ''} au n° ${posts[0]}` : '';
+  const reserved =
+    posts.length === 1
+      ? ` (réservée${n > 1 ? 's' : ''} au [n° ${posts[0].postNumber}](${posts[0].url}))`
+      : '';
+  const install = `Pour ${n > 1 ? 'les ' : 'l’'}installer : dans Gladys, **Intégrations** → store des intégrations externes`;
   if (n === 1) {
     const [i] = items;
-    return `${mdInline(i.displayName)}${where} est sortie en v${versions[0]} : ${mdInline(i.description.fr)} https://github.com/${i.owner}/${i.repoName}\n`;
+    const what = forumDescription(i);
+    return (
+      `**${nameOf(i)}** est sortie en v${versions[0]}${reserved} 🎉\n\n` +
+      `${what ? `${mdInline(what)}\n\n` : ''}` +
+      `- ${install} → **${nameOf(i)}**\n` +
+      `- Code et documentation : ${repoLink(i)}\n\n` +
+      'Les retours sont les bienvenus !\n'
+    );
   }
-  const head = `Les ${n}${where} sont sorties${versions.length === 1 ? ` en v${versions[0]}` : ''} :`;
-  const lines = items.map(
-    (i) =>
-      `- ${mdInline(i.displayName)}${versions.length > 1 ? ` (v${i.release?.version})` : ''} : ${mdInline(i.description.fr)} https://github.com/${i.owner}/${i.repoName}`,
-  );
-  return `${head}\n\n${lines.join('\n')}\n`;
+  const head = `Les ${n} intégrations${reserved} sont sorties${versions.length === 1 ? ` en v${versions[0]}` : ''} 🎉`;
+  const lines = items.map((i) => {
+    const what = forumDescription(i);
+    return `- **${nameOf(i)}**${versions.length > 1 ? ` v${i.release?.version}` : ''}${what ? ` : ${inLine(what)}` : ''} — ${repoLink(i)}`;
+  });
+  return `${head}\n\n${lines.join('\n')}\n\n${install}.\n\nLes retours sont les bienvenus !\n`;
 }

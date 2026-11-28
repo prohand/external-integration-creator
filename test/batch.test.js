@@ -33,7 +33,7 @@ test('a real batch: ONE « Je prends » posted before the launches, then the lau
     assert.equal(body.forum.count, 3);
     const posts = topicPosts(world).slice(before);
     assert.equal(posts.length, 1);
-    assert.match(posts[0].raw, /^Je prends :\n\n- Oral-B : .+\n- Météo Truc : .+\n- Velux : .+\n$/);
+    assert.match(posts[0].raw, /^Je prends :\n\n- \*\*Oral-B\*\* : .+\n- \*\*Météo Truc\*\* : .+\n- \*\*Velux\*\*.*\n\nDéveloppement en cours, je reviens ici quand elles seront sorties\.\n$/);
 
     const done = await settleBatch(world, body.id);
     assert.deepEqual(done.launches.map((l) => l.status), ['done', 'done', 'done'], JSON.stringify(done.launches));
@@ -158,7 +158,7 @@ test('automatic mode: the « sorties » message of a batch waits until all its i
     const end = Date.now() + 3000;
     while (topic().length < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
     assert.equal(topic().length, 2);
-    assert.match(topic()[1].raw, /^Les 2 réservées au n° 1 sont sorties en v1\.1\.0 :\n\n- Oral-B : .+\n- Météo Truc : /);
+    assert.match(topic()[1].raw, /^Les 2 intégrations \(réservées au \[n° 1\]\(.+\)\) sont sorties en v1\.1\.0 🎉\n\n- \*\*Oral-B\*\* : .+ — \[dépôt GitHub\]\(https:\/\/github\.com\/alice\/gladys-oral-b\)\n- \*\*Météo Truc\*\*/);
   } finally {
     await world.close();
   }

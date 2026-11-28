@@ -200,7 +200,15 @@ async function stepRelease(ctx) {
   }
 
   const manifest = JSON.parse((await gh.readFile(integ.owner, integ.repoName, 'gladys-assistant-integration.json', branch)) ?? '{}');
-  integ.release = { version: manifest.version, image: manifest.docker_image, runUrl: run.html_url, at: new Date().toISOString() };
+  integ.release = {
+    version: manifest.version,
+    image: manifest.docker_image,
+    runUrl: run.html_url,
+    at: new Date().toISOString(),
+    // Name and descriptions as Claude finished them: used in the « sorties » message.
+    name: typeof manifest.name === 'string' ? manifest.name : null,
+    description: manifest.description && typeof manifest.description === 'object' ? manifest.description : null,
+  };
   integ.links = { ...integ.links, release: `https://github.com/${integ.owner}/${integ.repoName}/releases/tag/v${manifest.version}` };
   return { message: `Version ${manifest.version} publiée (image ${manifest.docker_image}).` };
 }
