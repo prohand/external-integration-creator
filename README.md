@@ -450,6 +450,7 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
    - le cahier des charges demande de reproduire l'intégration Home Assistant, avec le lien vers sa documentation ;
    - pas de mots-clés par défaut : l'intégration reste compatible avec Gladys 5.1.0.
 2. **Personnaliser…** (lien sous le bouton Lancer) ouvre le formulaire : nom, dépôt et vérification du nom en direct. Le reste (descriptions, catégories, mots-clés, cahier des charges, actions automatiques, simulation) est dans le bloc **Avancé**, replié.
+   L'action « Activer les alertes et correctifs de sécurité (Dependabot) » est **décochée par défaut** (les correctifs automatiques ouvrent des pull requests Dependabot sur chaque nouveau dépôt) : cochez-la dans le formulaire pour l'appliquer. Le lancement en un clic et les lots ne l'appliquent pas.
 3. **Suivi** : les 14 étapes s'affichent en direct, avec leur état (fait, en cours, attention, erreur, à faire). Chaque étape a un bouton **Relancer** et un journal. En simulation, l'étape « Personnaliser » montre le contenu exact des fichiers qui seraient écrits.
 4. **Suivi, onglet Développement** : voir [Suivre le développement en direct](#suivre-le-développement-en-direct).
    Le bouton **Publier**, sous les étapes du lancement : voir [Publier dans le store](#publier-dans-le-store).

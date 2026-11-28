@@ -17,7 +17,10 @@ test('a simulated launch runs every step and creates nothing', async () => {
     const done = await world.settle(body.id);
     const byId = Object.fromEntries(done.stepList.map((s) => [s.id, s]));
     assert.equal(done.status, 'done', JSON.stringify(done.stepList.map((s) => [s.id, s.status, s.message])));
-    for (const step of done.stepList) assert.equal(step.status, 'done', `${step.id}: ${step.message}`);
+    for (const step of done.stepList) {
+      // Security (Dependabot alerts and fixes): unchecked by default.
+      assert.equal(step.status, step.id === 'security' ? 'skipped' : 'done', `${step.id}: ${step.message}`);
+    }
     assert.match(byId['check-name'].message, /Nom libre partout/);
     assert.match(byId['create-repo'].message, /Simulation/);
     assert.match(byId.customize.message, /Simulation : un commit de 14 fichiers/);

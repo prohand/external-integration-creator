@@ -63,7 +63,7 @@ test('real launch with a reference repository: its CI and options are copied', a
     assert.equal(saved.body.referenceRepo, 'bob/gladys-reference');
     assert.equal((await world.call('GET', 'status')).body.referenceRepo, 'bob/gladys-reference');
 
-    const { body } = await world.call('POST', 'launches', REAL);
+    const { body } = await world.call('POST', 'launches', { ...REAL, actions: { security: true } });
     const done = await world.settle(body.id);
     assert.equal(done.status, 'done', summary(done));
     const steps = stepsOf(done);

@@ -515,6 +515,7 @@ async function stepReservation(ctx) {
 
 /**
  * option: key of the form checkbox that enables the step (always on when absent).
+ * OPTIONS[].default: false for a checkbox unchecked unless asked for.
  */
 export const STEPS = [
   { id: 'check-name', title: 'Vérifier que le nom est libre', essential: true, run: stepCheckName },
@@ -536,7 +537,8 @@ export const STEPS = [
 
 export const OPTIONS = [
   { key: 'settings', label: 'Appliquer les réglages du dépôt (squash, auto-merge, détection des secrets…)' },
-  { key: 'security', label: 'Activer les alertes et correctifs de sécurité' },
+  // Off by default: the automatic fixes open Dependabot pull requests on every new repository.
+  { key: 'security', label: 'Activer les alertes et correctifs de sécurité (Dependabot)', default: false },
   { key: 'actionsPermissions', label: 'Régler les permissions des GitHub Actions' },
   { key: 'topics', label: 'Ajouter le topic gladys-assistant-integration' },
   { key: 'watch', label: 'Régler le suivi du dépôt (Watch, voir Réglages)' },

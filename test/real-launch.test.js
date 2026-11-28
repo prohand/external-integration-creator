@@ -33,11 +33,8 @@ test('a real launch creates and sets up the repository, end to end', async () =>
     assert.equal(repo.settings.allow_merge_commit, false);
     assert.equal(repo.settings.delete_branch_on_merge, true);
     assert.equal(repo.settings.security_and_analysis.secret_scanning.status, 'enabled');
-    assert.deepEqual(Object.keys(repo.security).sort(), [
-      'automated-security-fixes',
-      'private-vulnerability-reporting',
-      'vulnerability-alerts',
-    ]);
+    assert.deepEqual(repo.security, {}, 'Dependabot alerts and fixes: unchecked by default');
+    assert.equal(stepsOf(done).security.status, 'skipped');
     assert.deepEqual(repo.workflowPermissions, { default_workflow_permissions: 'read', can_approve_pull_request_reviews: true });
     assert.deepEqual(repo.topics, ['gladys-assistant-integration']);
     assert.equal(repo.subscribed, false, 'default watch mode: issues and pull requests, not the whole repository');
@@ -444,6 +441,23 @@ test('fine-grained token: the watch step is skipped (GitHub does not allow it), 
     assert.equal(done.watchMode, 'manual');
     assert.equal(world.github.authors.some((w) => w.path.endsWith('/subscription')), false, 'no subscription call');
     assert.equal((await world.call('GET', 'watch-reminders')).body.length, 1, 'the manual reminder is there');
+  } finally {
+    await world.close();
+  }
+});
+
+test('security alerts and fixes: unchecked by default, applied when checked', async () => {
+  const world = await startWorld();
+  try {
+    const done = await world.settle((await world.call('POST', 'launches', { ...REAL, actions: { security: true } })).body.id);
+    assert.equal(stepsOf(done).security.status, 'done');
+    assert.deepEqual(Object.keys(world.github.repos.get('alice/gladys-oral-b').security).sort(), [
+      'automated-security-fixes',
+      'private-vulnerability-reporting',
+      'vulnerability-alerts',
+    ]);
+    const status = (await world.call('GET', 'status')).body;
+    assert.equal(status.options.find((o) => o.key === 'security').default, false);
   } finally {
     await world.close();
   }

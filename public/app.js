@@ -475,7 +475,7 @@ async function showLaunch(key) {
     categories: new Set(prefill.categories),
     keywords: prefill.keywords.join(', '),
     spec: prefill.spec ?? '',
-    actions: Object.fromEntries(s.options.map((o) => [o.key, true])),
+    actions: Object.fromEntries(s.options.map((o) => [o.key, o.default !== false])),
     referenceRepo: s.referenceRepo ?? '',
     simulate: s.dryRun || !s.realLaunch,
   };
