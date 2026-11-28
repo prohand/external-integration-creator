@@ -67,6 +67,9 @@ test('terminal output: sign-in link, code prompt and token are found', () => {
   assert.equal(findSignInUrl('\x1b]8;;https://evil.example/claude.ai\x07 see https://evil.example/x'), null, 'Anthropic links only');
   assert.equal(findToken('token: \x1b[1msk-ant-oat01-abcDEF_123-4567890123456789\x1b[22m\r\n'), 'sk-ant-oat01-abcDEF_123-4567890123456789');
   assert.equal(plainText('\x1b[31mred\x1b[39m'), ' red ');
+  // The output arrives in pieces: half a token is not a token.
+  assert.equal(findToken('sk-ant-oat01-abcDEF_123-4567890123456789'), null);
+  assert.equal(findToken('sk-ant-oat01-abcDEF_123-4567890123456789\r\n'), 'sk-ant-oat01-abcDEF_123-4567890123456789');
 });
 
 test('generate my token: sign-in link, code, token saved, folder deleted', { skip: !hasScript && 'util-linux script missing' }, async () => {

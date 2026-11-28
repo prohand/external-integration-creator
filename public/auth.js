@@ -240,7 +240,8 @@ function showLogin(notice) {
 
   const fail = (err) => error.replaceChildren(errorBox(err.message ?? String(err)));
 
-  const passkeyLogin = async (button, ticket) => {
+  // `onError`: where to show the error (the second-factor page has its own box).
+  const passkeyLogin = async (button, ticket, onError = fail) => {
     error.replaceChildren();
     button.disabled = true;
     try {
@@ -253,7 +254,7 @@ function showLogin(notice) {
       }
       await loggedIn(await api('auth/passkey/login', { method: 'POST', body: { credential } }));
     } catch (err) {
-      fail(err);
+      onError(err);
       button.disabled = false;
     }
   };
@@ -334,7 +335,7 @@ function showSecondFactor({ ticket, methods }, passkeyLogin) {
       ? [
           methods.includes('totp') ? h('p', { class: 'auth-sep' }, 'ou') : null,
           passkeysPossible()
-            ? h('button', { class: 'button button-wide', type: 'button', onclick: (e) => passkeyLogin(e.currentTarget, ticket) }, '🔑 Utiliser ma clé d’accès')
+            ? h('button', { class: 'button button-wide', type: 'button', onclick: (e) => { error.replaceChildren(); passkeyLogin(e.currentTarget, ticket, fail); } }, '🔑 Utiliser ma clé d’accès')
             : h('p', { class: 'muted small' }, PASSKEY_HELP),
         ]
       : null,

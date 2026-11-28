@@ -80,9 +80,14 @@ export function parseAuthData(buf) {
     const idLength = buf.readUInt16BE(53);
     if (idLength > 1023 || buf.length < 55 + idLength) fail('Identifiant de clé invalide.');
     out.credentialId = Buffer.from(buf.subarray(55, 55 + idLength));
-    const { value, length } = decodeFirst(buf.subarray(55 + idLength));
-    out.cose = value;
-    out.coseLength = length;
+    let decoded;
+    try {
+      decoded = decodeFirst(buf.subarray(55 + idLength));
+    } catch {
+      fail('Clé publique de la clé d’accès illisible.');
+    }
+    out.cose = decoded.value;
+    out.coseLength = decoded.length;
   }
   return out;
 }

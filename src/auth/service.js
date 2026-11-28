@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { log, registerSecret } from '../log.js';
 import { ApiError } from '../web.js';
 import {
+  MIN_PASSWORD_LENGTH,
   b64url,
   hashPassword,
   newRecoveryCodes,
@@ -29,7 +30,8 @@ export const ROLES = {
   member: { rank: 2, label: 'Membre' },
   viewer: { rank: 1, label: 'Lecteur' },
 };
-export const roleRank = (role) => ROLES[role]?.rank ?? 0;
+export const isRole = (role) => typeof role === 'string' && Object.hasOwn(ROLES, role);
+export const roleRank = (role) => (isRole(role) ? ROLES[role].rank : 0);
 
 export const COOKIE = 'eic_session';
 const TICKET_MS = 5 * 60_000;
@@ -176,16 +178,24 @@ export class AuthService {
       return;
     }
     if (this.config.appPassword) {
-      await this.createUser(
-        { username: this.config.appUser, password: this.config.appPassword, role: 'admin' },
-        { actor: 'APP_PASSWORD', temporary: false },
-      );
-      await this.adoptLegacyForum();
-      log.info(
-        `Compte administrateur « ${this.config.appUser} » créé avec APP_PASSWORD. ` +
-          'Connectez-vous, puis retirez APP_PASSWORD de .env.',
-      );
-      return;
+      try {
+        await this.createUser(
+          { username: this.config.appUser, password: this.config.appPassword, role: 'admin' },
+          // The password already protected the app (Basic Auth before 0.6):
+          // only its length is checked (APP_PASSWORD, 12 characters minimum).
+          { actor: 'APP_PASSWORD', temporary: false, lengthOnly: true },
+        );
+        await this.adoptLegacyForum();
+        log.info(
+          `Compte administrateur « ${this.config.appUser} » créé avec APP_PASSWORD. ` +
+            'Connectez-vous, puis retirez APP_PASSWORD de .env.',
+        );
+        return;
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+        // A refused APP_USER / APP_PASSWORD must not stop the app: setup code instead.
+        log.warn(`APP_USER / APP_PASSWORD refusés (${err.message}) : code d’installation à la place.`);
+      }
     }
     this.setupCode = `${randomCode(4)}-${randomCode(4)}-${randomCode(4)}`.toUpperCase();
     log.warn(
@@ -225,8 +235,16 @@ export class AuthService {
       this.limiter.fail(key);
       throw new ApiError(400, 'Code d’installation incorrect : il est affiché dans les journaux (docker compose logs).');
     }
-    const user = await this.createUser({ username, password, role: 'admin' }, { actor: 'installation', temporary: false });
+    // Used up right away: two requests at once cannot both create an administrator.
+    const setupCode = this.setupCode;
     this.setupCode = null;
+    let user;
+    try {
+      user = await this.createUser({ username, password, role: 'admin' }, { actor: 'installation', temporary: false });
+    } catch (err) {
+      this.setupCode = setupCode;
+      throw err;
+    }
     await this.adoptLegacyForum();
     this.audit('Compte administrateur créé (installation)', { actor: user.username, ip: client.ip });
     return user;
@@ -249,10 +267,12 @@ export class AuthService {
     if (problem) throw new ApiError(400, problem);
   }
 
-  async createUser({ username, password, role }, { temporary = true } = {}) {
+  async createUser({ username, password, role }, { temporary = true, lengthOnly = false } = {}) {
     const name = this.checkUsername(username);
-    if (!ROLES[role]) throw new ApiError(400, 'Rôle inconnu.');
-    this.checkPassword(password, name);
+    if (!isRole(role)) throw new ApiError(400, 'Rôle inconnu.');
+    if (lengthOnly) {
+      if (String(password ?? '').length < MIN_PASSWORD_LENGTH) throw new ApiError(400, 'Mot de passe trop court.');
+    } else this.checkPassword(password, name);
     const user = {
       id: randomToken(9),
       username: name,
@@ -284,9 +304,11 @@ export class AuthService {
     }
   }
 
-  async updateRoleOrStatus(id, { role, disabled }, actor) {
+  async updateRoleOrStatus(id, { role, disabled: rawDisabled }, actor) {
     const user = this.mustFind(id);
-    if (role !== undefined && !ROLES[role]) throw new ApiError(400, 'Rôle inconnu.');
+    if (role !== undefined && !isRole(role)) throw new ApiError(400, 'Rôle inconnu.');
+    if (rawDisabled !== undefined && typeof rawDisabled !== 'boolean') throw new ApiError(400, 'Valeur « disabled » invalide.');
+    const disabled = rawDisabled;
     if ((role !== undefined && role !== 'admin' && user.role === 'admin') || disabled === true) {
       this.checkLastAdmin(id, role !== undefined && role !== 'admin' ? 'changement de rôle' : 'désactivation');
     }
@@ -494,6 +516,8 @@ export class AuthService {
       const u = s.users.find((x) => x.id === user.id);
       if (u) u.lastLoginAt = session.createdAt;
     });
+    const kept = new Set((this.state.sessions ?? []).map((x) => x.id));
+    for (const id of this.seen.keys()) if (!kept.has(id)) this.seen.delete(id);
     this.seen.set(session.id, t);
     this.limiter.success(`user:${user.id}`);
     this.audit(`Connexion réussie (${method})`, { actor: user.username, ip: client.ip });

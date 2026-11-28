@@ -21,7 +21,8 @@ import { join } from 'node:path';
 import { log, redact } from './log.js';
 
 export const CLAUDE_PACKAGE = '@anthropic-ai/claude-code@latest';
-const TOKEN = /sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}/;
+// Only a complete token: followed by something else (the output can arrive in pieces).
+const TOKEN = /sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}(?=[^A-Za-z0-9_-])/;
 // Only links of Anthropic are shown to the user.
 const SIGN_IN_URL = /https:\/\/(?:[a-z0-9-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com)\/[^\s\x07\x1b"'<>]+/;
 const PASSTHROUGH_ENV = [
@@ -179,6 +180,11 @@ export class ClaudeTokenGenerator {
   async run(job) {
     await mkdir(join(job.dir, 'home'), { recursive: true, mode: 0o700 });
     await mkdir(join(job.dir, 'tmp'), { recursive: true, mode: 0o700 });
+    if (job.state !== 'installing') {
+      // Cancelled (or timed out) meanwhile: nothing downloaded, nothing left behind.
+      await rm(job.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+      return;
+    }
     log.info(`Jeton Claude : téléchargement de Claude Code pour ${job.username}`);
     const install = this.steps.install(job.dir);
     await this.runInstall(job, install.file, install.args);
@@ -205,6 +211,12 @@ export class ClaudeTokenGenerator {
     );
     child.on('exit', () => {
       job.child = null;
+      // A token printed last, with nothing after it.
+      const last = job.state === 'checking' ? findToken(`${job.output}\n`) : null;
+      if (last) {
+        this.succeed(job, last);
+        return;
+      }
       if (this.active() === job) {
         this.fail(job, `La commande s’est arrêtée sans donner de jeton. ${tail(job.output)}`.trim());
       }
@@ -280,6 +292,9 @@ export class ClaudeTokenGenerator {
   async succeed(job, token) {
     if (this.active() !== job) return;
     job.state = 'saving';
+    // The timeouts must not turn a token being saved into an error.
+    clearTimeout(job.timer);
+    clearTimeout(job.codeTimer);
     try {
       await this.onToken(job, token);
       this.stop(job, 'done');

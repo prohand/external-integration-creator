@@ -448,3 +448,54 @@ test('NO_PASSWORD: no login, account pages turned off', async () => {
     await app.close();
   }
 });
+
+test('upgrade from 0.5: an APP_PASSWORD containing the user name still creates the administrator', async () => {
+  const app = await startApp({ NO_PASSWORD: '', APP_USER: 'admin', APP_PASSWORD: 'admin-password-2024' });
+  try {
+    assert.equal(app.auth.setupCode, null);
+    const res = await client(app).call('POST', 'auth/login', { username: 'admin', password: 'admin-password-2024' });
+    assert.equal(res.status, 200);
+  } finally {
+    await app.close();
+  }
+  // An APP_USER that is not a valid name: the app starts anyway, with a setup code.
+  const bad = await startApp({ NO_PASSWORD: '', APP_USER: 'mon admin', APP_PASSWORD: 'a-long-enough-pass' });
+  try {
+    assert.match(bad.auth.setupCode, /^[A-Z0-9]{4}-/);
+  } finally {
+    await bad.close();
+  }
+});
+
+test('user management refuses odd values: role names of Object, non-boolean "disabled"', async () => {
+  const app = await startApp({ ...ACCOUNTS, APP_PASSWORD: 'a-long-enough-pass' });
+  try {
+    await app.db.update((s) => {
+      s.security = { requireMfa: false };
+    });
+    const c = client(app);
+    await c.call('POST', 'auth/login', { username: 'admin', password: 'a-long-enough-pass' });
+    assert.equal((await c.call('POST', 'users', { username: 'x1', role: 'constructor' })).status, 400);
+    assert.equal((await c.call('POST', 'users', { username: 'x2', role: 'toString' })).status, 400);
+    const me = (await c.call('GET', 'auth/me')).body.user.id;
+    assert.equal((await c.call('PUT', `users/${me}`, { disabled: 1 })).status, 400, 'the last admin cannot be disabled sideways');
+    assert.equal((await c.call('GET', 'auth/me')).body.user.disabled, false);
+  } finally {
+    await app.close();
+  }
+});
+
+test('first setup: two requests at once create one administrator only', async () => {
+  const app = await startApp(ACCOUNTS);
+  try {
+    const code = app.auth.setupCode;
+    const [a, b] = await Promise.all([
+      client(app).call('POST', 'auth/setup', { code, username: 'alice', password: 'correct horse battery' }),
+      client(app).call('POST', 'auth/setup', { code, username: 'bobby', password: 'correct horse battery' }),
+    ]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 400]);
+    assert.equal(app.db.read().users.length, 1);
+  } finally {
+    await app.close();
+  }
+});
