@@ -1080,7 +1080,7 @@ function renderDev() {
   }
   if (snap.simulated) {
     el.replaceChildren(
-      emptyState('🧪', 'Rien à suivre en simulation', 'Aucun dépôt n’a été créé : il n’y a pas de développement réel. Faites un vrai lancement pour suivre Claude ici.'),
+      emptyState('flask', 'Rien à suivre en simulation', 'Aucun dépôt n’a été créé : il n’y a pas de développement réel. Faites un vrai lancement pour suivre Claude ici.'),
     );
     return el;
   }
@@ -1383,7 +1383,7 @@ async function showMine() {
     h('div', { id: 'forum-batch' }),
     rows.length
       ? h('ul', { class: 'mine' }, rows)
-      : emptyState('🚀', 'Aucune intégration lancée pour l’instant', 'Choisissez une idée libre dans le ', h('a', { href: '#/' }, 'tableau de bord'), '.'),
+      : emptyState('inbox', 'Aucune intégration lancée pour l’instant', 'Choisissez une idée libre dans le ', h('a', { href: '#/' }, 'tableau de bord'), '.'),
   );
   renderForumBatch();
 }

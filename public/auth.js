@@ -3,7 +3,7 @@
 // recovery code), first setup, "Mon compte" and "Utilisateurs" pages.
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, field, formatDate, h, loading, pageHead, setLoggedOutHandler, setView, statTiles } from './ui.js';
+import { api, errorBox, field, formatDate, h, icon, loading, pageHead, setLoggedOutHandler, setView, statTiles } from './ui.js';
 import { qrSvg } from './qr.js';
 import { forumAccount } from './forum-account.js';
 
@@ -283,7 +283,7 @@ function showLogin(notice) {
     return undefined;
   };
 
-  const passkeyButton = h('button', { class: 'button button-wide', type: 'button', onclick: (e) => passkeyLogin(e.currentTarget) }, '🔑 Se connecter avec une clé d’accès');
+  const passkeyButton = h('button', { class: 'button button-wide', type: 'button', onclick: (e) => passkeyLogin(e.currentTarget) }, icon('key'), 'Se connecter avec une clé d’accès');
 
   authCard(
     'Connexion',
@@ -343,7 +343,7 @@ function showSecondFactor({ ticket, methods }, passkeyLogin) {
       ? [
           methods.includes('totp') ? h('p', { class: 'auth-sep' }, 'ou') : null,
           passkeysPossible()
-            ? h('button', { class: 'button button-wide', type: 'button', onclick: (e) => { error.replaceChildren(); passkeyLogin(e.currentTarget, ticket, fail); } }, '🔑 Utiliser ma clé d’accès')
+            ? h('button', { class: 'button button-wide', type: 'button', onclick: (e) => { error.replaceChildren(); passkeyLogin(e.currentTarget, ticket, fail); } }, icon('key'), 'Utiliser ma clé d’accès')
             : h('p', { class: 'muted small' }, PASSKEY_HELP),
         ]
       : null,
@@ -706,7 +706,7 @@ export function claudeGenerator({ target, onDone }) {
               poll();
             }
           },
-        }, '🔑 Générer le jeton ici (sans ordinateur)'),
+        }, icon('key'), 'Générer le jeton ici (sans ordinateur)'),
         h('p', { class: 'muted small' },
           status.busy
             ? 'Une autre génération est en cours : réessayez dans quelques minutes.'

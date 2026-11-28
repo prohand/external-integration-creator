@@ -105,12 +105,32 @@ export function statTiles(items) {
   );
 }
 
+// Line icons (24×24, stroke = currentColor). Fixed strings written here, never outside input.
+const ICONS = {
+  key: '<path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+  flask:
+    '<path d="M10 2v7.5a2 2 0 0 1-.2.9L4.7 20.5a1 1 0 0 0 .9 1.5h12.8a1 1 0 0 0 .9-1.5l-5.1-10.1a2 2 0 0 1-.2-.9V2"/><path d="M8.5 2h7M7 16h10"/>',
+  inbox:
+    '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+};
+
+/** An inline SVG icon from ICONS. */
+export function icon(name, size = 16) {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" ` +
+    `stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ''}</svg>`;
+  const el = document.importNode(new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement, true);
+  el.setAttribute('aria-hidden', 'true');
+  el.classList.add('icon');
+  return el;
+}
+
 /** Friendly block for a page or tab with nothing to show. */
-export function emptyState(icon, title, ...text) {
+export function emptyState(iconName, title, ...text) {
   return h(
     'div',
     { class: 'empty-state' },
-    h('span', { class: 'empty-icon', 'aria-hidden': 'true' }, icon),
+    h('span', { class: 'empty-icon' }, icon(iconName, 22)),
     h('p', { class: 'empty-title' }, title),
     text.length ? h('p', { class: 'muted' }, text) : null,
   );
