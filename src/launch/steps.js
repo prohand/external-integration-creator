@@ -347,6 +347,15 @@ async function stepTopics(ctx) {
 async function stepWatch(ctx) {
   const mode = ctx.settings.watch ?? DEFAULT_SETTINGS.watch;
   const path = `${repoPath(ctx.integ)}/subscription`;
+  ctx.integ.watchMode = mode;
+  if (mode === 'custom') {
+    // Not watched; the issues and pull requests are subscribed one by one (src/live/threads.js).
+    await ctx.gh.delete(path, { allow: [404] });
+    ctx.integ.watchedUpTo ??= 0;
+    return {
+      message: `${sim(ctx)}Suivi : issues et pull requests seulement (abonnement à chacune, vérifié toutes les 10 minutes). Releases et alertes de sécurité non suivies.`,
+    };
+  }
   if (mode === 'participating') {
     await ctx.gh.delete(path, { allow: [404] });
     return { message: `${sim(ctx)}Suivi : participation et @mentions seulement (Watch retiré).` };

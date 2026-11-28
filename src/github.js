@@ -182,6 +182,15 @@ export class GitHub {
     return this.request('DELETE', path, opts);
   }
 
+  /** GraphQL call; throws on errors (GitHub answers 200 with `errors`). */
+  async graphql(query, variables = {}) {
+    const { data } = await this.request('POST', '/graphql', { body: { query, variables }, simulate: { data: {} } });
+    if (data?.errors?.length) {
+      throw new GitHubError(data.errors.map((e) => e.message).join(' ; '), { status: 200, method: 'POST', path: '/graphql' });
+    }
+    return data?.data ?? {};
+  }
+
   /** Text content of a file, or null when it does not exist. */
   async readFile(owner, repo, path, ref) {
     const query = ref ? `?ref=${encodeURIComponent(ref)}` : '';

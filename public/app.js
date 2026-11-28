@@ -1837,11 +1837,12 @@ async function showSettings() {
           hint: 'Ne compte que pour un dépôt d’organisation : sur un compte personnel, GitHub donne toujours le droit d’écriture.',
         }),
         field('Suivi des nouveaux dépôts (Watch)', choice('watch', [
+          ['custom', 'Issues et pull requests (proche de « Personnalisé »)'],
           ['all', 'Toute l’activité'],
           ['participating', 'Participation et @mentions seulement'],
           ['ignore', 'Ignorer'],
         ]), {
-          hint: 'Le choix « Personnalisé » de GitHub (cocher Issues, Pull requests, Releases, Alertes de sécurité…) n’existe pas dans l’API de GitHub : réglez-le à la main avec le bouton Watch du dépôt.',
+          hint: 'Le choix « Personnalisé » de GitHub n’existe pas dans son API. « Issues et pull requests » s’en approche : le dépôt est en « participation seulement », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes), y compris les correctifs de sécurité de Dependabot. Les releases ne sont pas suivies.',
         }),
       ),
       h(

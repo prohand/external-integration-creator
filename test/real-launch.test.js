@@ -40,7 +40,8 @@ test('a real launch creates and sets up the repository, end to end', async () =>
     ]);
     assert.deepEqual(repo.workflowPermissions, { default_workflow_permissions: 'read', can_approve_pull_request_reviews: true });
     assert.deepEqual(repo.topics, ['gladys-assistant-integration']);
-    assert.equal(repo.subscribed, true);
+    assert.equal(repo.subscribed, false, 'default watch mode: issues and pull requests, not the whole repository');
+    assert.equal(done.watchMode, 'custom');
     assert.deepEqual([...repo.labels.keys()], ['claude', 'en cours', 'publication']);
     assert.equal(openSecret(world.github, repo.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-real-secret');
 
@@ -96,7 +97,7 @@ test('every step can be run again without breaking anything', async () => {
 
 test('a missing permission on a non-essential step gives a warning, named', async () => {
   const world = await startWorld();
-  world.github.deny['PUT /repos/alice/gladys-oral-b/subscription'] = 'watching=write';
+  world.github.deny['DELETE /repos/alice/gladys-oral-b/subscription'] = 'watching=write';
   try {
     const { body } = await world.call('POST', 'launches', REAL);
     const done = await world.settle(body.id);
@@ -108,7 +109,7 @@ test('a missing permission on a non-essential step gives a warning, named', asyn
     assert.equal(done.status, 'warning');
 
     // Once the right is given, "Relancer" fixes it.
-    delete world.github.deny['PUT /repos/alice/gladys-oral-b/subscription'];
+    delete world.github.deny['DELETE /repos/alice/gladys-oral-b/subscription'];
     await world.call('POST', `launches/${body.id}/steps/watch/retry`);
     assert.equal((await world.settle(body.id)).status, 'done');
   } finally {
@@ -334,6 +335,40 @@ test('collaborators are invited and the watch mode follows the settings', async 
     const second = stepsOf(await world.settle(other.body.id));
     assert.equal(second.collaborators.status, 'skipped');
     assert.equal(world.github.repos.get('alice/gladys-autre').ignored, true);
+  } finally {
+    await world.close();
+  }
+});
+
+test('watch mode « issues et pull requests »: each new issue and PR is subscribed', async () => {
+  const world = await startWorld();
+  try {
+    const { body } = await world.call('POST', 'launches', REAL);
+    const done = await world.settle(body.id);
+    assert.match(stepsOf(done).watch.message, /issues et pull requests seulement/);
+    const repo = world.github.repos.get('alice/gladys-oral-b');
+    assert.equal(repo.subscribed, false);
+
+    // First pass: the tracking issue.
+    await world.app.threads.checkAll();
+    assert.deepEqual(world.github.threadSubscriptions, [`I_alice/gladys-oral-b_${done.issueNumber}`]);
+
+    // A pull request (Claude, Dependabot, a contributor…) and an issue arrive.
+    repo.pulls.push({ number: 7, title: 'Bump x (security)', head: { ref: 'dependabot/npm/x' }, state: 'open' });
+    repo.issues.push({ number: 8, title: 'Bug' });
+    world.github.graphqlFails = new Set(['I_alice/gladys-oral-b_8']);
+    await world.app.threads.checkAll();
+    assert.ok(world.github.threadSubscriptions.includes('PR_alice/gladys-oral-b_7'));
+    let integ = (await world.call('GET', `launches/${body.id}`)).body;
+    assert.equal(integ.watchedUpTo, 7, 'stops at the failure: retried at the next pass');
+
+    world.github.graphqlFails = new Set();
+    await world.app.threads.checkAll();
+    integ = (await world.call('GET', `launches/${body.id}`)).body;
+    assert.equal(integ.watchedUpTo, 8);
+    const count = world.github.threadSubscriptions.length;
+    await world.app.threads.checkAll();
+    assert.equal(world.github.threadSubscriptions.length, count, 'nothing subscribed twice');
   } finally {
     await world.close();
   }

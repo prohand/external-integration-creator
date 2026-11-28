@@ -31,12 +31,12 @@ export const DEFAULT_SETTINGS = {
   extraTopics: '',
   referenceRepo: '', // "owner/repo": CI and repository options copied from it ('' = template + config file)
   forumTopic: '', // id of the community topic ('' = config/repo-settings.json, forum.topic_id)
-  watch: 'all', // notifications of the new repositories: all | participating | ignore
+  watch: 'custom', // notifications of the new repositories: custom | all | participating | ignore
   collaborators: 'guim31, cicoub13, William-De71, LM1LC3N7', // invited on every new repository
   collaboratorPermission: 'push', // pull | triage | push | maintain | admin (organizations only)
 };
 
-export const WATCH_MODES = ['all', 'participating', 'ignore'];
+export const WATCH_MODES = ['custom', 'all', 'participating', 'ignore'];
 export const COLLABORATOR_PERMISSIONS = ['pull', 'triage', 'push', 'maintain', 'admin'];
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 

@@ -28,6 +28,7 @@ import {
   startUserApiKey,
 } from './sources/forum.js';
 import { extractClaims, fetchTopicPosts } from './sources/forum-topic.js';
+import { ThreadWatcher } from './live/threads.js';
 import { releaseBatchMessage, reserveBatchMessage } from './launch/texts.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
@@ -204,6 +205,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   };
 
   const runner = new Runner({ db, hub, context: buildContext });
+  // Watch mode « Issues et pull requests »: started by index.js (not in the tests).
+  const threads = new ThreadWatcher({ db, gh: github });
   const publisher = new Runner({
     db,
     hub,
@@ -926,10 +929,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   server.headersTimeout = 30_000;
   server.on('close', () => {
     monitor.stopAll();
+    threads.stop();
     hub.closeAll();
     claudeSetup.close();
     claudeCheck.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches };
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads };
 }

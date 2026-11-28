@@ -202,6 +202,13 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       return { body: { login }, headers: { 'github-authentication-token-expiration': '2027-02-25 10:00:00 UTC' } };
     }
     if (method === 'GET' && path === '/user/subscriptions') return { body: [] };
+    if (method === 'POST' && path === '/graphql') {
+      const id = body.variables?.id;
+      if (!/updateSubscription/.test(body.query) || !id) return { body: { errors: [{ message: 'unsupported' }] } };
+      if (fake.graphqlFails?.has(id)) return { body: { errors: [{ message: `Could not resolve to a node with the global id of '${id}'` }] } };
+      fake.threadSubscriptions = [...(fake.threadSubscriptions ?? []), id];
+      return { body: { data: { updateSubscription: { subscribable: { viewerSubscription: 'SUBSCRIBED' } } } } };
+    }
     const logPath = /^\/_logs\/([^/]+\/[^/]+)\/(\d+)$/.exec(path);
     if (logPath && method === 'GET') {
       const job = repoOf(logPath[1])?.runs.flatMap((r) => r.jobs).find((j) => j.id === Number(logPath[2]));
@@ -497,6 +504,14 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       const issue = { number: issueCounter, html_url: `${repo.html_url}/issues/${issueCounter}`, ...body };
       repo.issues.push(issue);
       return { status: 201, body: issue };
+    }
+    if (rest === '/issues' && method === 'GET') {
+      // Issues and pull requests, newest first (the REST "issues" list includes PRs).
+      const all = [
+        ...repo.issues.map((i) => ({ ...i, node_id: i.node_id ?? `I_${full}_${i.number}` })),
+        ...repo.pulls.map((p) => ({ number: p.number, title: p.title, node_id: `PR_${full}_${p.number}`, pull_request: {} })),
+      ];
+      return { body: all.sort((a, b) => b.number - a.number) };
     }
     if ((m = /^\/issues\/(\d+)$/.exec(rest)) && method === 'GET') {
       const issue = repo.issues.find((i) => i.number === Number(m[1]));

@@ -440,7 +440,7 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 
    - **Topic** : chaque nouveau dépôt reçoit le topic `gladys-assistant-integration` dès le lancement (réglable dans `config/repo-settings.json`, `topics.launch`).
    - **Collaborateurs** : par défaut `guim31`, `cicoub13`, `William-De71` et `LM1LC3N7` reçoivent une invitation sur chaque nouveau dépôt, avec le droit « Écriture ». Le droit choisi ne compte que pour un dépôt d'organisation (sur un compte personnel, GitHub donne toujours l'écriture). Le compte propriétaire n'est jamais invité.
-   - **Suivi (Watch)** : toute l'activité, participation et @mentions seulement, ou ignorer. Le choix « Personnalisé » de GitHub (Issues, Pull requests, Releases, Alertes de sécurité) n'existe pas dans l'API de GitHub : il se règle à la main avec le bouton **Watch** du dépôt.
+   - **Suivi (Watch)** : le choix « Personnalisé » de GitHub (Issues, Pull requests, Releases, Alertes de sécurité) n'existe pas dans son API (ni REST, ni GraphQL). Le mode par défaut, **« Issues et pull requests »**, s'en approche : le dépôt est en « participation et @mentions », et le compte du jeton GitHub est abonné à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes en arrière-plan), y compris les pull requests de correctifs de sécurité de Dependabot. Les releases ne sont pas suivies, ni les alertes de sécurité sans correctif. Autres choix : toute l'activité, participation seulement, ignorer.
 7. **Mon compte** (réglages personnels) : mot de passe, double authentification, jeton Claude personnel, compte du forum, sessions. Voir [Comptes](#comptes-double-authentification-et-passkeys).
 8. **Utilisateurs** (administrateurs) : comptes, rôles, journal.
 
