@@ -5,6 +5,7 @@
 
 import { api, errorBox, field, formatDate, h, loading, setLoggedOutHandler, setView } from './ui.js';
 import { qrSvg } from './qr.js';
+import { forumAccount } from './forum-account.js';
 
 const auth = { me: null, onReady: null };
 
@@ -876,6 +877,10 @@ export async function showAccount() {
       !account.mfa ? h('div', { class: 'alert alert-warn' }, 'Aucune double authentification : votre compte n’est protégé que par le mot de passe.') : null,
       mfaSection(account, { onChange: refresh })),
     account.role === 'viewer' ? null : h('section', { class: 'panel' }, h('h2', {}, 'Claude'), claudeSection(account, refresh)),
+    account.role === 'viewer'
+      ? null
+      : h('section', { class: 'panel' }, h('h2', {}, 'Forum Gladys'), forumAccount(),
+          h('p', { class: 'muted small' }, 'Les lancements sont annoncés par lot, dans un seul message « Je prends : » du sujet des intégrations candidates, préparé et posté depuis « Mes intégrations ».')),
     h('section', { class: 'panel' }, h('h2', {}, 'Mot de passe'), passwordForm()),
     h('section', { class: 'panel' }, h('h2', {}, 'Sessions ouvertes'), sessionsSection(account, refresh)),
   );

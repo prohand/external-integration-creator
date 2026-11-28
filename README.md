@@ -112,6 +112,7 @@ L'appli agit avec votre jeton GitHub : chaque personne a son propre compte, prot
 - clés d'accès : ajouter, renommer, supprimer ;
 - 10 codes de secours (un seul usage chacun), à régénérer si besoin ;
 - jeton Claude personnel (voir [Jeton Claude](#jeton-claude-abonnement-pro-max-team-ou-enterprise)) ;
+- compte du forum Gladys (voir [Connecter son compte du forum](#connecter-son-compte-du-forum)) ;
 - changement du mot de passe (ferme les autres sessions) ;
 - sessions ouvertes (appareil, adresse IP, dernière activité), à fermer à distance.
 
@@ -121,7 +122,7 @@ Les changements sensibles redemandent le mot de passe si la connexion date de pl
 
 | Rôle | Peut |
 | --- | --- |
-| Administrateur | tout, dont les comptes, le jeton GitHub, le jeton Claude commun et le forum |
+| Administrateur | tout, dont les comptes et les réglages communs (jeton GitHub, jeton Claude commun) |
 | Membre | lancer, suivre et publier des intégrations, écrire à Claude |
 | Lecteur | consulter seulement |
 
@@ -289,9 +290,9 @@ L'appli fait pareil :
 - dans **Mes intégrations**, le bloc « Annonces sur le forum » prépare le message « Je prends : » avec toutes les intégrations en attente. Vous choisissez lesquelles annoncer, vous relisez et modifiez le texte, puis vous cliquez sur **Poster sur le forum** (avec une confirmation) ;
 - avant chaque lancement, l'appli cherche aussi le nom dans ce sujet. S'il y est cité (un « Je prends » récent, par exemple), elle affiche les messages concernés pour que vous les lisiez.
 
-Pour poster, l'appli utilise **votre propre compte** du forum, avec une clé personnelle (Discourse « User API Key »). Pas besoin d'une clé d'administrateur :
+Pour poster, l'appli utilise **votre propre compte** du forum, avec une clé personnelle (Discourse « User API Key »). C'est un réglage **personnel** : chaque utilisateur de l'appli connecte son compte, et ses messages « Je prends : » sont postés à son nom. Pas besoin d'une clé d'administrateur :
 
-1. Page **Réglages → Forum Gladys** : cliquez sur **Connecter mon compte du forum**.
+1. Page **Mon compte → Forum Gladys** (ou **Réglages** si les comptes sont désactivés avec `NO_PASSWORD=true`) : cliquez sur **Connecter mon compte du forum**.
 2. Cliquez sur **Ouvrir le forum et autoriser**. Connectez-vous au forum si besoin, puis cliquez sur **Autoriser**.
 3. Le forum affiche un code. Copiez-le en entier.
 4. Revenez dans l'appli, collez le code et cliquez sur **Valider le code**. L'appli affiche « Connecté en tant que … ».
@@ -302,7 +303,8 @@ Bon à savoir :
 - il n'y a pas d'adresse de retour : le code passe par copier-coller, rien n'a besoin d'être joignable depuis Internet ;
 - le code est chiffré : seule votre instance peut le lire ;
 - **Déconnecter** révoque la clé sur le forum. Vous pouvez aussi la révoquer depuis votre profil du forum (onglet **Applications**) ;
-- le numéro du sujet se règle dans `config/repo-settings.json` (`forum.topic_id`).
+- le numéro du sujet se règle dans `config/repo-settings.json` (`forum.topic_id`) ;
+- mise à jour depuis la 0.6 : le compte du forum, qui servait à toute l'appli, est rattaché au premier administrateur.
 
 ## Derrière un reverse proxy (exemple Pangolin)
 
@@ -346,7 +348,7 @@ Pour l'ouvrir via un nom de domaine, ajoutez-le à `ALLOWED_HOSTS`.
 
 ## Sauvegarder /data
 
-Tout l'état de l'appli tient dans **un seul fichier** : `data/state.json` (comptes et sessions, intégrations lancées, réservations, réglages, jetons GitHub et Claude saisis dans l'interface, clé du forum, journal).
+Tout l'état de l'appli tient dans **un seul fichier** : `data/state.json` (comptes et sessions, réglages personnels et communs, intégrations lancées, réservations, jetons saisis dans l'interface, clés du forum, journal).
 
 ```bash
 # sauvegarde (le fichier est écrit de façon atomique : pas besoin d'arrêter l'appli)
@@ -376,8 +378,11 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 4. **Suivi, onglet Développement** : voir [Suivre le développement en direct](#suivre-le-développement-en-direct).
    Le bouton **Publier**, sous les étapes du lancement : voir [Publier dans le store](#publier-dans-le-store).
 5. **Mes intégrations** : toutes vos intégrations lancées et leur état, et le message « Je prends : » à poster sur le forum pour celles pas encore annoncées. Une simulation peut être oubliée.
-6. **Réglages** : jeton GitHub, compte GitHub cible, topics en plus, jeton Claude commun, compte du forum. Les clés ne sont jamais réaffichées. Modifiables par les administrateurs.
-7. **Mon compte** et **Utilisateurs** : voir [Comptes](#comptes-double-authentification-et-passkeys).
+6. **Réglages communs** (pour toute l'appli, modifiables par les administrateurs) : jeton GitHub, compte GitHub cible, topics en plus, jeton Claude commun, nombre de tours de Claude.
+7. **Mon compte** (réglages personnels) : mot de passe, double authentification, jeton Claude personnel, compte du forum, sessions. Voir [Comptes](#comptes-double-authentification-et-passkeys).
+8. **Utilisateurs** (administrateurs) : comptes, rôles, journal.
+
+Les clés et jetons ne sont jamais réaffichés.
 
 ## Mode simulation
 

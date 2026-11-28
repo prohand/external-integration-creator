@@ -25,7 +25,6 @@ const GITHUB_TOKEN = /^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$/;
 
 export const DEFAULT_SETTINGS = {
   owner: '',
-  forumUsername: '',
   claudeMaxTurns: null, // null = config/repo-settings.json (claude.max_turns)
   extraTopics: '',
 };
@@ -38,8 +37,6 @@ export function publicSettings(state, config = {}) {
   return {
     ...settings,
     ...secrets,
-    forumConnected: Boolean(state.secrets?.forumUserApiKey),
-    forumPending: Boolean(state.secrets?.forumPending),
     // Where the GitHub token comes from: the web page wins over .env.
     githubTokenSource: state.secrets?.githubToken ? 'web' : config.githubToken ? 'env' : null,
   };

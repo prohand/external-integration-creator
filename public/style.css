@@ -1407,6 +1407,17 @@ progress::-moz-progress-bar {
 
 /* --- accounts: login page, my account, users ------------------------------------ */
 
+/* Medium screens: the logo alone, so that the top bar stays on one line. */
+@media (min-width: 641px) and (max-width: 1200px) {
+  .brand-text {
+    display: none;
+  }
+
+  .topbar {
+    column-gap: 1rem;
+  }
+}
+
 .user-box {
   display: flex;
   align-items: center;
@@ -1862,6 +1873,22 @@ form[inert] {
     right: auto;
     min-width: min(260px, calc(100vw - 3rem));
   }
+}
+
+.page-intro {
+  margin: -0.25rem 0 1.25rem;
+  color: var(--muted);
+  max-width: 900px;
+}
+
+.forum-account {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.forum-account p {
+  margin: 0;
 }
 
 /* « Générer le jeton ici » */

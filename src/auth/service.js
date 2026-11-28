@@ -166,8 +166,10 @@ export class AuthService {
     for (const user of this.users()) {
       if (user.totp?.secret) registerSecret(user.totp.secret);
       if (user.claudeToken) registerSecret(user.claudeToken);
+      if (user.forum?.key) registerSecret(user.forum.key);
     }
     if (this.users().length) {
+      await this.adoptLegacyForum();
       if (this.config.appPassword) {
         log.info('APP_PASSWORD n’est plus utilisé (des comptes existent déjà) : vous pouvez le retirer de .env.');
       }
@@ -178,6 +180,7 @@ export class AuthService {
         { username: this.config.appUser, password: this.config.appPassword, role: 'admin' },
         { actor: 'APP_PASSWORD', temporary: false },
       );
+      await this.adoptLegacyForum();
       log.info(
         `Compte administrateur « ${this.config.appUser} » créé avec APP_PASSWORD. ` +
           'Connectez-vous, puis retirez APP_PASSWORD de .env.',
@@ -188,6 +191,26 @@ export class AuthService {
     log.warn(
       `Première installation : ouvrez l’appli et entrez ce code pour créer le compte administrateur : ${this.setupCode}`,
     );
+  }
+
+  /**
+   * Before 0.7, one forum account served the whole app. It now belongs to a
+   * person: it goes to the first administrator (the owner of the instance).
+   */
+  async adoptLegacyForum() {
+    const sec = this.state.secrets ?? {};
+    if (!sec.forumUserApiKey || this.users().some((u) => u.forum)) return;
+    const admin = this.users().find((u) => u.role === 'admin' && !u.disabled);
+    if (!admin) return;
+    await this.db.update((s) => {
+      const u = s.users.find((x) => x.id === admin.id);
+      u.forum = { key: s.secrets.forumUserApiKey, clientId: s.secrets.forumClientId, username: s.settings?.forumUsername ?? '' };
+      delete s.secrets.forumUserApiKey;
+      delete s.secrets.forumClientId;
+      delete s.secrets.forumPending;
+      if (s.settings) delete s.settings.forumUsername;
+    });
+    log.info(`Compte du forum de l’appli rattaché à ${admin.username} (il est maintenant personnel).`);
   }
 
   needsSetup() {
@@ -204,6 +227,7 @@ export class AuthService {
     }
     const user = await this.createUser({ username, password, role: 'admin' }, { actor: 'installation', temporary: false });
     this.setupCode = null;
+    await this.adoptLegacyForum();
     this.audit('Compte administrateur créé (installation)', { actor: user.username, ip: client.ip });
     return user;
   }
