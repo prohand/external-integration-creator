@@ -1346,18 +1346,50 @@ progress::-moz-progress-bar {
     padding: 0.6rem 1rem;
   }
 
+  /* One line of tabs, scrolled sideways when it does not fit. */
   .nav {
     order: 3;
     width: 100%;
-    justify-content: space-between;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav::-webkit-scrollbar {
+    display: none;
   }
 
   .nav a {
-    flex: 1 1 auto;
+    flex: 1 0 auto;
     text-align: center;
     white-space: nowrap;
     font-size: 0.84rem;
-    padding: 0.35rem 0.4rem;
+    padding: 0.35rem 0.7rem;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  /* "Mode simulation": a thin strip under the tabs. */
+  #mode {
+    order: 4;
+    width: 100%;
+    margin-left: 0;
+    justify-content: center;
+  }
+
+  .user-box,
+  #mode:not([hidden]) + .user-box {
+    margin-left: auto;
+  }
+
+  .user-name {
+    max-width: 7.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .view {
@@ -1747,7 +1779,102 @@ form[inert] {
     padding: 1.25rem;
   }
 
-  .user-box {
-    margin-left: auto;
+  .panel {
+    padding: 0.9rem 1rem 1rem;
   }
+
+  /* Facts: the label column never squeezes the value off the screen. */
+  .facts {
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+    gap: 0.4rem 0.9rem;
+  }
+
+  .facts dd {
+    overflow-wrap: anywhere;
+  }
+
+  /* Input + button rows: the input takes a full line when space is short. */
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .row input {
+    flex: 1 1 12rem;
+  }
+
+  /* Tables as cards: one block per row, "label: value" lines. */
+  .table-wrap {
+    overflow-x: visible;
+  }
+
+  .table-stack thead {
+    display: none;
+  }
+
+  .table-stack,
+  .table-stack tbody,
+  .table-stack tr,
+  .table-stack td {
+    display: block;
+    width: 100%;
+  }
+
+  .table-stack tr {
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .table-stack td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.6rem;
+    padding: 0.2rem 0;
+    border: 0;
+  }
+
+  .table-stack td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 8.5rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+
+  .table-stack td > div {
+    flex-basis: 100%;
+    padding-left: 9.1rem;
+  }
+
+  .table-stack .td-title {
+    font-weight: 600;
+  }
+
+  .table-stack .td-empty {
+    display: none;
+  }
+
+  .table-stack .td-actions {
+    padding-top: 0.4rem;
+  }
+
+  .menu-items {
+    left: 0;
+    right: auto;
+    min-width: min(260px, calc(100vw - 3rem));
+  }
+}
+
+/* Empty helpers (hidden step, no link yet, no error) take no room. */
+fieldset p:empty,
+fieldset div:empty,
+.panel div:empty {
+  display: none;
+}
+
+fieldset > p {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
 }

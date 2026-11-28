@@ -1582,7 +1582,7 @@ async function showSettings() {
         settings.githubTokenSource === 'web'
           ? 'Réglé sur cette page'
           : settings.githubTokenSource === 'env'
-            ? 'Réglé dans .env (GITHUB_TOKEN)'
+            ? 'Réglé dans .env'
             : 'Non réglé',
       ),
       h('dt', {}, 'Mode simulation (DRY_RUN)'),
@@ -1778,6 +1778,12 @@ function route() {
   document.querySelectorAll('[data-nav]').forEach((a) => {
     a.toggleAttribute('aria-current', a.dataset.nav === nav);
   });
+  // Phones: the tabs scroll sideways; keep the current one in view.
+  const current = document.querySelector('.nav [aria-current]');
+  const bar = current?.parentElement;
+  if (bar && bar.scrollWidth > bar.clientWidth) {
+    bar.scrollLeft = current.offsetLeft - (bar.clientWidth - current.offsetWidth) / 2;
+  }
   if (page !== 'suivi') closeStream();
   if (page === 'lancer') return showLaunch(decodeURIComponent(rest.join('/')));
   if (page === 'suivi') return showFollow(decodeURIComponent(rest[0] ?? ''), rest[1]);
