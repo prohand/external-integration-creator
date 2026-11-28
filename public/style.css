@@ -115,9 +115,9 @@ a:hover {
 }
 
 :focus-visible {
-  outline: none;
-  box-shadow: var(--ring);
-  border-radius: 6px;
+  /* An outline, not a box-shadow: components set their own box-shadow and would hide the ring. */
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 h1 {
@@ -308,6 +308,12 @@ textarea:focus {
   box-shadow: var(--ring);
 }
 
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 input[type='checkbox'],
 input[type='radio'] {
   accent-color: var(--primary);
@@ -352,10 +358,6 @@ textarea {
   transform: translateY(1px);
 }
 
-.button:focus-visible {
-  border-radius: var(--radius);
-}
-
 .button:disabled {
   opacity: 0.55;
   cursor: wait;
@@ -363,6 +365,7 @@ textarea {
 }
 
 .button-primary {
+  background: var(--primary);
   background: linear-gradient(180deg, color-mix(in srgb, var(--primary) 88%, white) 0%, var(--primary) 100%);
   border-color: var(--primary);
   color: var(--primary-text);
@@ -566,7 +569,7 @@ textarea {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-.column .muted.small {
+.column > .muted.small {
   margin: -0.35rem 0 0.15rem;
 }
 
