@@ -182,11 +182,11 @@ test('an existing repository of someone else is never reused', async () => {
 });
 
 test('a real launch needs a GitHub token', async () => {
-  const world = await startWorld({ env: { GITHUB_TOKEN: '' } });
+  const world = await startWorld({ githubToken: '' });
   try {
     const { status, body } = await world.call('POST', 'launches', REAL);
     assert.equal(status, 400);
-    assert.match(body.error, /GITHUB_TOKEN/);
+    assert.match(body.error, /Réglages/);
   } finally {
     await world.close();
   }
@@ -229,7 +229,7 @@ test('the token check names the missing permissions without changing anything', 
 });
 
 test('the token check explains a refused token or a missing token', async () => {
-  const world = await startWorld({ env: { GITHUB_TOKEN: 'expired' } });
+  const world = await startWorld({ githubToken: 'expired' });
   try {
     const res = (await world.call('POST', 'github/check')).body;
     assert.equal(res.ok, false);
@@ -237,7 +237,7 @@ test('the token check explains a refused token or a missing token', async () => 
   } finally {
     await world.close();
   }
-  const none = await startWorld({ env: { GITHUB_TOKEN: '' } });
+  const none = await startWorld({ githubToken: '' });
   try {
     assert.match((await none.call('POST', 'github/check')).body.message, /Aucun jeton/);
   } finally {

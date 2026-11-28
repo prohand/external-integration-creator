@@ -10,10 +10,12 @@ import { setLogLevel } from '../src/log.js';
 
 setLogLevel('error');
 
-export async function startApp(env = {}, options = {}) {
+export async function startApp(env = {}, { githubToken, ...options } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'ic-test-'));
   const config = loadConfig({ DATA_DIR: dataDir, PORT: '0', HOST: '127.0.0.1', NO_PASSWORD: 'true', ...env });
   const db = await new Db(dataDir).load();
+  // The GitHub token lives in /data only (set on the Réglages page).
+  if (githubToken) await db.update((state) => { state.secrets.githubToken = githubToken; });
   const app = createApp({ config, db, ...options });
   await app.auth.init();
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));

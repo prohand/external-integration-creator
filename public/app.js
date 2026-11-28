@@ -4,7 +4,7 @@
 // textContent (see `h()`), never with innerHTML.
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, extLink, field, formatDate, h, loading, setView } from './ui.js';
+import { api, emptyState, errorBox, extLink, field, formatDate, h, loading, pageHead, setView, statTiles } from './ui.js';
 import { authDisabled, authStart, claudeGenerator, showAccount, showUsers, currentUser, isAdmin } from './auth.js';
 import { forumAccount } from './forum-account.js';
 
@@ -227,6 +227,10 @@ function renderDashboard() {
   );
 
   setView(
+    pageHead({
+      title: 'Tableau de bord',
+      intro: 'Les idées d’intégrations externes pour Gladys, classées par état. Choisissez une idée « Libre » et lancez-la.',
+    }),
     h(
       'div',
       { class: 'toolbar' },
@@ -702,9 +706,11 @@ async function showLaunch(key) {
   );
 
   setView(
-    h('p', {}, h('a', { href: '#/' }, '← Tableau de bord')),
-    h('h1', {}, `Lancer ${prefill.displayName || 'une intégration'}`),
-    prefill.idea?.description ? h('p', { class: 'muted' }, prefill.idea.description) : null,
+    pageHead({
+      back: { href: '#/', label: 'Tableau de bord' },
+      title: `Lancer ${prefill.displayName || 'une intégration'}`,
+      intro: prefill.idea?.description || null,
+    }),
     h(
       'form',
       { class: 'launch-form', onsubmit: onSubmit, novalidate: true },
@@ -739,7 +745,18 @@ async function showLaunch(key) {
 const follow = { integ: null, tab: 'lancement', open: new Set(), live: {} };
 
 function linkOrText(href, label, simulated) {
-  return simulated ? h('span', { class: 'muted', title: 'Simulation : n’existe pas' }, label) : extLink(href, label);
+  return simulated ? h('span', { class: 'link-off', title: 'Simulation : n’existe pas' }, label) : extLink(href, label);
+}
+
+/** Launch progress: finished steps / all steps. */
+function stepProgress(steps) {
+  const finished = steps.filter((s) => ['done', 'skipped', 'warning'].includes(s.status)).length;
+  return h(
+    'div',
+    { class: 'step-progress' },
+    h('progress', { max: steps.length || 1, value: finished, 'aria-label': 'Avancement du lancement' }),
+    h('span', { class: 'muted small' }, `${finished} / ${steps.length} étapes`),
+  );
 }
 
 /** Text with its https links made clickable (safe: text nodes + extLink). */
@@ -918,19 +935,23 @@ function renderFollow() {
   const body =
     follow.tab === 'dev'
       ? renderDev()
-      : [h('ol', { class: 'steps' }, integ.stepList.map((step) => renderStep(step, integ))), renderPublish(integ)];
+      : [
+          stepProgress(integ.stepList),
+          h('ol', { class: 'steps' }, integ.stepList.map((step) => renderStep(step, integ))),
+          renderPublish(integ),
+        ];
 
   setView(
-    h('p', {}, h('a', { href: '#/mes-integrations' }, '← Mes intégrations')),
-    h(
-      'div',
-      { class: 'follow-head' },
-      h('h1', {}, integ.displayName),
-      statusBadge(integ.status, OVERALL_LABELS),
-      sim ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
-      integ.release ? h('span', { class: 'badge st-done' }, `Publiée v${integ.release.version}`) : null,
-    ),
-    h('p', { class: 'muted' }, h('code', {}, `${integ.owner}/${integ.repoName}`), ` · lancé le ${formatDate(integ.createdAt)}`),
+    pageHead({
+      back: { href: '#/mes-integrations', label: 'Mes intégrations' },
+      title: integ.displayName,
+      badges: [
+        statusBadge(integ.status, OVERALL_LABELS),
+        sim ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
+        integ.release ? h('span', { class: 'badge st-done' }, `Publiée v${integ.release.version}`) : null,
+      ],
+      meta: [h('code', {}, `${integ.owner}/${integ.repoName}`), ` · lancé le ${formatDate(integ.createdAt)}`],
+    }),
     linkItems.length ? h('p', { class: 'links' }, linkItems) : null,
     sim && linkItems.length ? h('p', { class: 'muted small' }, 'Simulation : ces liens ne mènent nulle part.') : null,
     tabs,
@@ -1058,7 +1079,9 @@ function renderDev() {
     return el;
   }
   if (snap.simulated) {
-    el.replaceChildren(h('p', { class: 'muted' }, 'Simulation : il n’y a pas de développement réel à suivre.'));
+    el.replaceChildren(
+      emptyState('flask', 'Rien à suivre en simulation', 'Aucun dépôt n’a été créé : il n’y a pas de développement réel. Faites un vrai lancement pour suivre Claude ici.'),
+    );
     return el;
   }
 
@@ -1303,18 +1326,23 @@ async function showFollow(id, tab) {
 
 async function showMine() {
   closeStream();
-  setView(h('h1', {}, 'Mes intégrations'), loading());
+  const head = pageHead({
+    title: 'Mes intégrations',
+    intro: 'Les intégrations lancées depuis cette appli : suivez leur lancement, leur développement et leur publication.',
+  });
+  setView(head, loading());
   let list;
   try {
     list = await api('launches');
   } catch (err) {
-    setView(h('h1', {}, 'Mes intégrations'), errorBox(err.message));
+    setView(head, errorBox(err.message));
     return;
   }
   const rows = list.map((integ) =>
     h(
       'li',
       { class: 'mine-item' },
+      h('span', { class: 'mine-avatar', 'aria-hidden': 'true' }, (integ.displayName || '?').trim().charAt(0).toUpperCase()),
       h(
         'div',
         { class: 'mine-main' },
@@ -1351,11 +1379,11 @@ async function showMine() {
     ),
   );
   setView(
-    h('h1', {}, 'Mes intégrations'),
+    head,
     h('div', { id: 'forum-batch' }),
     rows.length
       ? h('ul', { class: 'mine' }, rows)
-      : h('p', { class: 'muted' }, 'Aucune intégration lancée pour l’instant. Choisissez une idée libre dans le ', h('a', { href: '#/' }, 'tableau de bord'), '.'),
+      : emptyState('inbox', 'Aucune intégration lancée pour l’instant', 'Choisissez une idée libre dans le ', h('a', { href: '#/' }, 'tableau de bord'), '.'),
   );
   renderForumBatch();
 }
@@ -1540,12 +1568,12 @@ function tokenCheckBox() {
 
 async function showSettings() {
   closeStream();
-  setView(h('h1', {}, 'Réglages'), loading());
+  setView(pageHead({ title: 'Réglages communs' }), loading());
   let settings;
   try {
     settings = await api('settings');
   } catch (err) {
-    setView(h('h1', {}, 'Réglages'), errorBox(err.message));
+    setView(pageHead({ title: 'Réglages communs' }), errorBox(err.message));
     return;
   }
   const s = state.status;
@@ -1576,39 +1604,26 @@ async function showSettings() {
   };
 
   setView(
-    h('h1', {}, 'Réglages communs'),
-    h(
-      'p',
-      { class: 'page-intro' },
-      'Valables pour toute l’appli et tous les comptes. Seuls les administrateurs les modifient.',
-      authDisabled()
-        ? null
-        : [
-            ' Vos réglages à vous (mot de passe, double authentification, jeton Claude, compte du forum) sont dans ',
-            h('a', { href: '#/compte' }, 'Mon compte'),
-            '.',
-          ],
-    ),
-    h(
-      'dl',
-      { class: 'facts' },
-      h('dt', {}, 'Version'),
-      h('dd', {}, s.version),
-      h('dt', {}, 'Jeton GitHub'),
-      h(
-        'dd',
-        {},
-        settings.githubTokenSource === 'web'
-          ? 'Réglé sur cette page'
-          : settings.githubTokenSource === 'env'
-            ? 'Réglé dans .env'
-            : 'Non réglé',
-      ),
-      h('dt', {}, 'Mode simulation (DRY_RUN)'),
-      h('dd', {}, s.dryRun ? 'Oui' : 'Non'),
-      h('dt', {}, 'Cache des sources'),
-      h('dd', {}, `${s.cacheMinutes} min`),
-    ),
+    pageHead({
+      title: 'Réglages communs',
+      intro: [
+        'Valables pour toute l’appli et tous les comptes. Seuls les administrateurs les modifient.',
+        authDisabled()
+          ? null
+          : [
+              ' Vos réglages à vous (mot de passe, double authentification, jeton Claude, compte du forum) sont dans ',
+              h('a', { href: '#/compte' }, 'Mon compte'),
+              '.',
+            ],
+      ],
+    }),
+    statTiles([
+      { label: 'Jeton GitHub', value: settings.githubTokenSet ? 'Réglé' : 'Non réglé', tone: settings.githubTokenSet ? 'ok' : 'error' },
+      { label: 'Jeton Claude commun', value: settings.claudeTokenSet ? 'Réglé' : 'Non réglé', tone: settings.claudeTokenSet ? 'ok' : undefined },
+      { label: 'Mode simulation', value: s.dryRun ? 'Oui (DRY_RUN)' : 'Non', tone: s.dryRun ? 'warn' : undefined },
+      { label: 'Cache des sources', value: `${s.cacheMinutes} min` },
+      { label: 'Version', value: s.version },
+    ]),
     tokenCheckBox(),
     admin ? null : h('div', { class: 'alert alert-info' }, 'Lecture seule : seuls les administrateurs modifient les réglages et les jetons.'),
     h(
@@ -1621,10 +1636,8 @@ async function showSettings() {
         secretField(
           'Jeton GitHub (fine-grained)',
           'githubToken',
-          settings.githubTokenSource === 'web',
-          settings.githubTokenSource === 'env'
-            ? 'Un jeton est réglé dans .env (GITHUB_TOKEN) : celui saisi ici le remplace. Effacer = revenir à celui de .env. Jamais réaffiché.'
-            : 'github_pat_… Les droits nécessaires sont listés dans le README. Jamais réaffiché.',
+          settings.githubTokenSet,
+          'github_pat_… Les droits nécessaires sont listés dans le README. Jamais réaffiché.',
           values,
         ),
         field('Compte ou organisation cible', text('owner', { placeholder: s.owner ? `${s.owner} (propriétaire du jeton)` : 'ex. mon-compte' }), {
@@ -1669,7 +1682,7 @@ async function showSettings() {
         ? h('fieldset', {}, h('legend', {}, 'Forum Gladys'), forumAccount({ onChange: async () => { state.status = await api('status'); } }))
         : null,
       message,
-      h('div', { class: 'form-actions' }, h('button', { class: 'button button-primary', type: 'submit' }, 'Enregistrer')),
+      h('div', { class: 'form-actions form-actions-sticky' }, h('button', { class: 'button button-primary', type: 'submit' }, 'Enregistrer')),
     ),
   );
 }

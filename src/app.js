@@ -84,8 +84,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const shortCache = new Cache(60_000);
   const auth = new AuthService({ config, db });
   const router = new Router();
-  // The token set on the web page (Réglages) wins over GITHUB_TOKEN in .env.
-  const githubToken = () => db.state.secrets?.githubToken || config.githubToken || '';
+  // The GitHub token is set on the web page only (Réglages), never in .env.
+  const githubToken = () => db.state.secrets?.githubToken || '';
   // Claude: the personal token of the person (Mon compte), else the shared one (Réglages).
   const claudeSource = (userId) =>
     auth.findUser(userId)?.claudeToken ? 'personal' : db.state.secrets?.claudeToken ? 'shared' : null;
@@ -242,7 +242,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   // Forces a new download; the previous data stays available if it fails.
   router.post('/api/refresh', () => dashboard({ force: true }));
 
-  router.get('/api/settings', () => publicSettings(db.read(), config));
+  router.get('/api/settings', () => publicSettings(db.read()));
 
   // Probes the token rights without changing anything (see github-check.js).
   router.post('/api/github/check', async () => {
@@ -252,7 +252,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.put(
     '/api/settings',
     async ({ body, auth: a, client }) => {
-      const result = await saveSettings(db, body ?? {}, config);
+      const result = await saveSettings(db, body ?? {});
       shortCache.clear('github:user');
       devGithub.etags?.clear();
       for (const name of ['githubToken', 'claudeToken']) {
@@ -480,7 +480,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!simulate && !REAL_LAUNCH_READY) {
       throw new ApiError(501, 'Le lancement réel arrive à la phase 3 : cochez « Simulation » pour l’instant.');
     }
-    if (!simulate && !githubToken()) throw new ApiError(400, 'Aucun jeton GitHub réglé (page Réglages ou GITHUB_TOKEN).');
+    if (!simulate && !githubToken()) throw new ApiError(400, 'Aucun jeton GitHub réglé : collez-le dans la page Réglages.');
     const owner = (await resolveOwner()) ?? (simulate ? 'votre-compte' : null);
     if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (page Réglages).');
 
@@ -524,7 +524,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!['done', 'warning'].includes(launch)) {
       throw new ApiError(409, 'Le lancement doit être terminé avant de publier (voir les étapes en erreur).');
     }
-    if (!githubToken()) throw new ApiError(400, 'Aucun jeton GitHub réglé (page Réglages ou GITHUB_TOKEN).');
+    if (!githubToken()) throw new ApiError(400, 'Aucun jeton GitHub réglé : collez-le dans la page Réglages.');
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : la publication est désactivée.');
     await publisher.reset(integ.id, { publishAttempt: { startedAt: new Date().toISOString() } });
     publisher.start(integ.id);
