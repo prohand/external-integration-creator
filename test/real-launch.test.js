@@ -401,3 +401,32 @@ test('reminder: « Security alerts » to turn on by hand, until marked as done',
     await world.close();
   }
 });
+
+test('Claude model and effort chosen in Réglages go into claude.yml', async () => {
+  const world = await startWorld();
+  try {
+    assert.equal((await world.call('PUT', 'settings', { claudeModel: 'gpt-4' })).status, 400);
+    assert.equal((await world.call('PUT', 'settings', { claudeEffort: 'huge' })).status, 400);
+    await world.call('PUT', 'settings', {
+      claudeToken: 'sk-ant-oat01-real-secret-0123456789abcdefABCD',
+      claudeModel: 'Sonnet',
+      claudeEffort: 'low',
+    });
+    assert.equal((await world.call('GET', 'settings')).body.claudeModel, 'sonnet');
+    const done = await world.settle((await world.call('POST', 'launches', REAL)).body.id);
+    assert.equal(done.claudeModel, 'sonnet');
+    const yml = world.github.filesOf(world.github.repos.get('alice/gladys-oral-b'))['.github/workflows/claude.yml'];
+    assert.match(yml, /claude_args: >-\n {12}--max-turns 40\n {12}--model sonnet\n {12}--effort low\n {12}--allowedTools /);
+
+    // Back to the defaults: no --model nor --effort.
+    await world.call('PUT', 'settings', { claudeModel: '', claudeEffort: '' });
+    const other = await world.settle(
+      (await world.call('POST', 'launches', { ...REAL, displayName: 'Autre', repoName: 'gladys-autre', ideaKey: null })).body.id,
+    );
+    assert.equal(other.status, 'done');
+    const plain = world.github.filesOf(world.github.repos.get('alice/gladys-autre'))['.github/workflows/claude.yml'];
+    assert.doesNotMatch(plain, /--model|--effort/);
+  } finally {
+    await world.close();
+  }
+});

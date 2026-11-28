@@ -54,7 +54,7 @@ Ouvrez ensuite `http://localhost:3000` sur le serveur :
 
 1. **Première installation** : entrez le code affiché dans les journaux, puis créez le compte administrateur (nom + mot de passe de 12 caractères minimum). Le code change à chaque redémarrage tant qu'aucun compte n'existe.
 2. **Double authentification** : elle est obligatoire par défaut. Ajoutez une application d'authentification (QR code) ou une clé d'accès (passkey). Notez les 10 codes de secours affichés.
-3. **Réglages** : collez le jeton GitHub et le jeton Claude (voir plus bas).
+3. **Réglages** (jetons communs) ou **Mon compte** (jetons personnels) : collez le jeton GitHub et le jeton Claude (voir plus bas).
 
 Pour y accéder depuis un autre poste, passez par un reverse proxy (obligatoire pour les passkeys : HTTPS et nom de domaine), ou réglez `BIND_ADDRESS=0.0.0.0` (voir [Derrière un reverse proxy](#derrière-un-reverse-proxy-exemple-pangolin)).
 
@@ -185,7 +185,11 @@ L'appli utilise un jeton **fine-grained** (plus sûr qu'un jeton classique : les
    | Watching | Read and write | suivre (« Watch ») le nouveau dépôt |
 
 9. Cliquez sur **Generate token** et copiez le jeton (`github_pat_…`).
-10. Dans l'appli, page **Réglages → GitHub → Jeton GitHub**, collez-le et cliquez sur **Enregistrer** (administrateurs seulement). Il est gardé dans `/data` et n'est **jamais réaffiché**. Pas besoin de redémarrer.
+10. Dans l'appli, collez-le et cliquez sur **Enregistrer** : il est gardé dans `/data` et n'est **jamais réaffiché**. Pas besoin de redémarrer. Deux possibilités :
+    - **Mon compte → GitHub** : votre **jeton personnel** (et, si besoin, votre compte ou organisation cible). Vos lancements créent les dépôts avec ce jeton, et tout le suivi de ces dépôts (Claude, publication, abonnements) l'utilise ensuite ;
+    - **Réglages → GitHub → Jeton GitHub commun** (administrateurs) : utilisé par les personnes qui n'ont pas de jeton personnel.
+
+    Le bouton **Tester le jeton GitHub que j'utilise** (Mon compte) ou **Tester le jeton GitHub commun** (Réglages) vérifie chaque droit sans rien modifier.
 
    Le jeton se règle **seulement dans l'interface** : une ligne `GITHUB_TOKEN=` dans `.env` est ignorée (un avertissement s'affiche dans les journaux).
 
@@ -281,6 +285,8 @@ Bon à savoir :
 - au bout d'un an, générez un nouveau jeton (bouton **Générer le jeton ici** ou commande).
 
 Pour ménager les limites de l'abonnement, chaque exécution de Claude est limitée à 40 tours (réglable dans `config/repo-settings.json`, clé `claude.max_turns`).
+
+**Modèle et effort** (Réglages → Claude) : par défaut, Claude Code prend le modèle et l'effort par défaut de l'abonnement. Vous pouvez choisir un modèle (`fable`, `opus`, `sonnet`, `haiku`, ou un nom complet `claude-…`) et un effort (`low`, `medium`, `high`, `xhigh`, `max`). Ils sont inscrits dans le `claude.yml` des dépôts lancés ensuite (options `--model` et `--effort` de Claude Code) ; les dépôts déjà lancés gardent les leurs. Un modèle léger et un effort faible ménagent les limites de l'abonnement, utile avec les lots. **Tester le jeton Claude** utilise le modèle choisi : un modèle absent de l'abonnement est donc signalé tout de suite.
 
 ---
 

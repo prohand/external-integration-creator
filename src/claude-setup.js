@@ -127,9 +127,9 @@ export const DEFAULT_STEPS = {
     ],
   }),
   // « Tester le jeton » (claude-check.js): one short question, no terminal needed.
-  check: (dir) => ({
+  check: (dir, { model } = {}) => ({
     file: join(dir, 'node_modules', '.bin', 'claude'),
-    args: ['-p', 'Réponds seulement : OK', '--max-turns', '1', '--output-format', 'json'],
+    args: ['-p', 'Réponds seulement : OK', '--max-turns', '1', '--output-format', 'json', ...(model ? ['--model', model] : [])],
   }),
 };
 
@@ -139,12 +139,13 @@ export class ClaudeTokenGenerator {
    * @param {string} o.dataDir
    * @param {(job, token) => Promise<void>} o.onToken - saves the token
    */
-  constructor({ dataDir, onToken, steps = DEFAULT_STEPS, timeoutMs = 10 * 60_000, codeTimeoutMs = 90_000 }) {
+  constructor({ dataDir, onToken, steps = DEFAULT_STEPS, timeoutMs = 10 * 60_000, codeTimeoutMs = 90_000, enterDelayMs = 400 }) {
     this.root = join(dataDir, 'claude-setup');
     this.onToken = onToken;
     this.steps = steps;
     this.timeoutMs = timeoutMs;
     this.codeTimeoutMs = codeTimeoutMs;
+    this.enterDelayMs = enterDelayMs;
     this.job = null;
   }
 
@@ -286,7 +287,16 @@ export class ClaudeTokenGenerator {
     }
     if (job.state === 'checking') {
       const token = findToken(job.output);
-      if (token) this.succeed(job, token);
+      if (token) {
+        this.succeed(job, token);
+        return;
+      }
+      // Code refused: Claude Code waits for "Enter to retry"; say why at once.
+      const refused = /OAuth error:\s*([\s\S]+?)\s*(?:Press Enter|Sign in again)/i.exec(plainText(job.output));
+      if (refused) {
+        const reason = refused[1].replace(/\s+/g, ' ').trim().slice(0, 200);
+        this.fail(job, `Code refusé par Claude (${reason}). Recommencez la génération : nouveau lien, nouvelle connexion, puis collez le nouveau code (bouton « Copier le code »).`);
+      }
     }
   }
 
@@ -300,7 +310,13 @@ export class ClaudeTokenGenerator {
     }
     job.state = 'checking';
     job.output = '';
-    job.child?.stdin.write(`${clean}\r`);
+    // The code, then Enter on its own: sent together, Claude Code takes the
+    // whole chunk as pasted text and never sees Enter (it waits forever).
+    job.child?.stdin.write(clean);
+    job.enterTimer = setTimeout(() => {
+      if (this.active() === job) job.child?.stdin.write('\r');
+    }, this.enterDelayMs);
+    job.enterTimer.unref?.();
     clearTimeout(job.codeTimer);
     job.codeTimer = setTimeout(
       () => this.fail(job, `Pas de jeton reçu après le code. ${tail(job.output)}`.trim()),
@@ -344,6 +360,7 @@ export class ClaudeTokenGenerator {
     job.output = '';
     clearTimeout(job.timer);
     clearTimeout(job.codeTimer);
+    clearTimeout(job.enterTimer);
     if (job.child?.pid) {
       try {
         process.kill(-job.child.pid, 'SIGKILL');

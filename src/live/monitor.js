@@ -11,10 +11,11 @@ export const DEV_POLL_MS = 20_000;
 export const devChannel = (id) => `dev:${id}`;
 
 export class DevMonitor {
-  constructor({ hub, findInteg, gh, intervalMs = DEV_POLL_MS }) {
+  /** ghFor(integ): GitHub client with the token of whoever launched it (or `gh` for all). */
+  constructor({ hub, findInteg, gh, ghFor, intervalMs = DEV_POLL_MS }) {
     this.hub = hub;
     this.findInteg = findInteg;
-    this.gh = gh;
+    this.ghFor = ghFor ?? (() => gh);
     this.intervalMs = intervalMs;
     this.timers = new Map(); // id -> interval
     this.last = new Map(); // id -> { snap, key }
@@ -64,8 +65,9 @@ export class DevMonitor {
       } else {
         if (!this.memo.has(id)) this.memo.set(id, {});
         const memo = this.memo.get(id);
-        snap = await devSnapshot(this.gh, integ, memo);
-        if (await ensureBranchCi(this.gh, integ, snap, memo)) {
+        const gh = this.ghFor(integ);
+        snap = await devSnapshot(gh, integ, memo);
+        if (await ensureBranchCi(gh, integ, snap, memo)) {
           snap.ci = { ...snap.ci, status: 'requested' };
           snap.activity.unshift({
             t: new Date().toISOString(),

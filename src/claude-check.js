@@ -87,7 +87,7 @@ export class ClaudeTokenTester {
   }
 
   /** Starts a test of `token`. `target`: 'personal' or 'shared' (shown back only). */
-  start({ ownerId, username, target, token }) {
+  start({ ownerId, username, target, token, model = '' }) {
     const running = this.active();
     if (running && running.ownerId !== ownerId) {
       throw Object.assign(new Error('Un autre test est en cours : réessayez dans quelques minutes.'), { status: 409 });
@@ -99,6 +99,7 @@ export class ClaudeTokenTester {
       username,
       target,
       token,
+      model,
       state: 'installing',
       message: null,
       error: null,
@@ -128,7 +129,7 @@ export class ClaudeTokenTester {
     }
 
     job.state = 'running';
-    const check = this.steps.check(job.dir);
+    const check = this.steps.check(job.dir, { model: job.model });
     const env = {
       ...childEnv(job.dir),
       CLAUDE_CODE_OAUTH_TOKEN: job.token,
@@ -139,7 +140,7 @@ export class ClaudeTokenTester {
     const data = parseResult(result.stdout);
     if (data && !data.is_error) {
       const answer = String(data.result ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-      this.stop(job, 'done', null, `Le jeton fonctionne : Claude a répondu${answer ? ` « ${answer} »` : ''}.`);
+      this.stop(job, 'done', null, `Le jeton fonctionne${job.model ? ` avec le modèle ${job.model}` : ''} : Claude a répondu${answer ? ` « ${answer} »` : ''}.`);
       log.info(`Jeton Claude testé avec succès (${job.username}, ${job.target})`);
       return;
     }

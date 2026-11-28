@@ -90,19 +90,34 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const auth = new AuthService({ config, db });
   const router = new Router();
   // The GitHub token is set on the web page only (Réglages), never in .env.
+  // GitHub token: the person's own (Mon compte), else the shared one (Réglages).
+  // Work on a launched integration uses the token of whoever launched it.
   const githubToken = () => db.state.secrets?.githubToken || '';
+  const githubTokenFor = (userId) => (userId && auth.findUser(userId)?.githubToken) || githubToken();
+  const githubSource = (userId) =>
+    userId && auth.findUser(userId)?.githubToken ? 'personal' : githubToken() ? 'shared' : null;
+  const ownerSettingFor = (userId) => (userId && auth.findUser(userId)?.githubOwner) || db.state.settings?.owner || '';
+  const ghClients = new Map();
+  /** GitHub client with the token of a person (null = the shared token). */
+  function ghFor(userId, { etags = false } = {}) {
+    const key = `${userId ?? ''}|${etags}`;
+    if (!ghClients.has(key)) {
+      ghClients.set(
+        key,
+        new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, etags }),
+      );
+    }
+    return ghClients.get(key);
+  }
+  const forgetGithub = () => {
+    shortCache.clearPrefix('github:user');
+    for (const client of ghClients.values()) client.etags?.clear?.();
+  };
   // Claude: the personal token of the person (Mon compte), else the shared one (Réglages).
   const claudeSource = (userId) =>
     auth.findUser(userId)?.claudeToken ? 'personal' : db.state.secrets?.claudeToken ? 'shared' : null;
   const claudeTokenFor = (userId) => auth.findUser(userId)?.claudeToken || db.state.secrets?.claudeToken || '';
-  const github = new GitHub({ apiUrl: config.githubApiUrl, token: githubToken, timeoutMs: config.httpTimeoutMs });
-  // Live follow-up: conditional GETs (304 answers are free in the rate limit).
-  const devGithub = new GitHub({
-    apiUrl: config.githubApiUrl,
-    token: githubToken,
-    timeoutMs: config.httpTimeoutMs,
-    etags: true,
-  });
+  const github = ghFor(null); // shared token
 
   const sources = {
     tracker: (opts) => cache.get('tracker', () => fetchTracker(config), opts),
@@ -157,13 +172,14 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     };
   }
 
-  /** Target account: the setting, else the owner of the GitHub token. */
-  async function resolveOwner() {
-    const configured = db.read().settings.owner;
+  /** Target account of a person: their setting, the shared one, else the owner of their token. */
+  async function resolveOwner(userId) {
+    const configured = ownerSettingFor(userId);
     if (configured) return configured;
-    if (!githubToken()) return null;
+    if (!githubTokenFor(userId)) return null;
     try {
-      const { value } = await shortCache.get('github:user', () => github.get('/user'));
+      const source = githubSource(userId);
+      const { value } = await shortCache.get(`github:user:${source === 'personal' ? userId : 'shared'}`, () => ghFor(userId).get('/user'));
       return value.login;
     } catch {
       return null;
@@ -178,6 +194,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     forumClaims: async () => (await sources.claims()).value,
     github,
   };
+  const depsFor = (userId) => ({ ...checkDeps, github: ghFor(userId) });
 
   const buildContext = async (integ, addLine) => {
       const state = db.read();
@@ -186,7 +203,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
         dryRun: Boolean(integ.simulate),
         gh: new GitHub({
           apiUrl: config.githubApiUrl,
-          token: githubToken,
+          token: () => githubTokenFor(integ.launchedBy?.id),
           timeoutMs: config.httpTimeoutMs,
           dryRun: Boolean(integ.simulate),
           onSimulated: ({ method, path }) => addLine(`Simulation : ${method} ${path}`),
@@ -196,7 +213,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
         // The Claude token of whoever launched it (older launches: the shared one).
         secrets: { ...state.secrets, claudeToken: claudeTokenFor(integ.launchedBy?.id) },
         repoSettings: loadRepoSettings(),
-        deps: checkDeps,
+        deps: depsFor(integ.launchedBy?.id),
         forumUser: forumUserOf(integ.launchedBy?.id),
         template: config.template,
         log: addLine,
@@ -206,7 +223,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
 
   const runner = new Runner({ db, hub, context: buildContext });
   // Watch mode « Issues et pull requests »: started by index.js (not in the tests).
-  const threads = new ThreadWatcher({ db, gh: github });
+  const threads = new ThreadWatcher({ db, ghFor: (integ) => ghFor(integ.launchedBy?.id) });
   const publisher = new Runner({
     db,
     hub,
@@ -221,7 +238,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
 
   const monitor = new DevMonitor({
     hub,
-    gh: devGithub,
+    ghFor: (integ) => ghFor(integ.launchedBy?.id, { etags: true }),
     intervalMs: config.devPollMs,
     findInteg: (id) => db.read().integrations.find((i) => i.id === id) ?? null,
   });
@@ -239,7 +256,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (clean.length < 2 || clean.length > 5000) throw new ApiError(400, 'Message vide ou trop long (5000 caractères au plus).');
     const body = /^@claude\b/i.test(clean) ? clean : `@claude ${clean}`;
     if (config.dryRun) return { simulated: true, body };
-    const { data } = await github.post(`/repos/${integ.owner}/${integ.repoName}/issues/${integ.issueNumber}/comments`, { body });
+    const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/issues/${integ.issueNumber}/comments`, { body });
     monitor.soon(integ.id);
     return { url: data.html_url, body };
   }
@@ -252,8 +269,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       version: APP_VERSION,
       dryRun: config.dryRun,
       realLaunch: REAL_LAUNCH_READY,
-      githubTokenSet: Boolean(githubToken()),
-      owner: await resolveOwner(),
+      githubTokenSet: Boolean(githubTokenFor(who.user.id)),
+      githubTokenSource: githubSource(who.user.id),
+      owner: await resolveOwner(who.user.id),
       claudeTokenSet: Boolean(claudeTokenFor(who.user.id)),
       claudeTokenSource: claudeSource(who.user.id),
       referenceRepo: state.settings.referenceRepo || '',
@@ -274,14 +292,16 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.get('/api/settings', () => publicSettings(db.read()));
 
   // Probes the token rights without changing anything (see github-check.js).
-  router.post('/api/github/check', async () => {
-    shortCache.clear('github:user');
-    return checkToken(github, { owner: db.read().settings.owner || null });
+  // target 'shared': the shared token (Réglages); otherwise the token this person launches with.
+  router.post('/api/github/check', async ({ body, auth: who }) => {
+    forgetGithub();
+    if (body?.target === 'shared') return checkToken(github, { owner: db.read().settings.owner || null });
+    return checkToken(ghFor(who.user.id), { owner: ownerSettingFor(who.user.id) || null });
   });
   /** The reference repository must be readable with the GitHub token. */
-  async function checkReference(fullName) {
-    if (!githubToken()) return;
-    const { status } = await github.request('GET', `/repos/${fullName}`, { allow: [404] }).catch((err) => {
+  async function checkReference(fullName, userId) {
+    if (!githubTokenFor(userId)) return;
+    const { status } = await ghFor(userId).request('GET', `/repos/${fullName}`, { allow: [404] }).catch((err) => {
       throw new ApiError(400, `Dépôt de référence ${fullName} : ${err.message}`);
     });
     if (status === 404) {
@@ -293,10 +313,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     '/api/settings',
     async ({ body, auth: a, client }) => {
       const wanted = body?.referenceRepo === undefined ? '' : parseReferenceRepo(body.referenceRepo);
-      if (wanted) await checkReference(wanted);
+      if (wanted) await checkReference(wanted, a.user.id);
       const result = await saveSettings(db, body ?? {});
-      shortCache.clear('github:user');
-      devGithub.etags?.clear();
+      forgetGithub();
       for (const name of ['githubToken', 'claudeToken']) {
         if (body?.[name] !== undefined) {
           auth.audit(`${name === 'githubToken' ? 'Jeton GitHub' : 'Jeton Claude'} ${body[name] ? 'modifié' : 'effacé'}`, {
@@ -461,9 +480,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       .find((i) => i.key === key);
   }
 
-  router.get('/api/prefill', async ({ query }) => {
+  router.get('/api/prefill', async ({ query, auth: who }) => {
     const idea = await findIdea(query.get('idea') ?? '');
-    const owner = await resolveOwner();
+    const owner = await resolveOwner(who.user.id);
     const filled = idea
       ? autofillFromIdea(idea)
       : { displayName: '', repoName: '', categories: [], description: { fr: '', en: '', de: '', es: '' }, keywords: [], spec: '' };
@@ -474,10 +493,10 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const displayName = String(query.get('displayName') ?? '').trim();
     const repoName = String(query.get('repoName') ?? '').trim();
     if (!displayName && !repoName) throw new ApiError(400, 'Nom manquant.');
-    const owner = await resolveOwner();
+    const owner = await resolveOwner(who.user.id);
     const report = await checkName(
       { displayName, repoName, owner, ideaKey: query.get('ideaKey'), forumUser: forumOf(who)?.username ?? '' },
-      checkDeps,
+      depsFor(who.user.id),
     );
     return {
       ...report,
@@ -517,9 +536,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!simulate && !REAL_LAUNCH_READY) {
       throw new ApiError(501, 'Le lancement réel arrive à la phase 3 : cochez « Simulation » pour l’instant.');
     }
-    if (!simulate && !githubToken()) throw new ApiError(400, 'Aucun jeton GitHub réglé : collez-le dans la page Réglages.');
-    const owner = (await resolveOwner()) ?? (simulate ? 'votre-compte' : null);
-    if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (page Réglages).');
+    if (!simulate && !githubTokenFor(who.user.id)) {
+      throw new ApiError(400, 'Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».');
+    }
+    const owner = (await resolveOwner(who.user.id)) ?? (simulate ? 'votre-compte' : null);
+    if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
 
     const state = db.read();
     const clash = state.integrations.find(
@@ -529,7 +550,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
 
     const repoSettings = loadRepoSettings();
     const referenceRepo = request.referenceRepo ?? (state.settings.referenceRepo || '');
-    if (referenceRepo && !simulate) await checkReference(referenceRepo);
+    if (referenceRepo && !simulate) await checkReference(referenceRepo, who.user.id);
     return {
       ...request,
       referenceRepo,
@@ -538,7 +559,10 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       claude: request.actions.claude && Boolean(claudeTokenFor(who.user.id)),
       launchedBy: { id: who.user.id, username: who.user.username },
       claudeTokenSource: request.actions.claude ? claudeSource(who.user.id) : null,
+      githubTokenSource: githubSource(who.user.id),
       maxTurns: state.settings.claudeMaxTurns ?? repoSettings.claude?.max_turns ?? 40,
+      claudeModel: state.settings.claudeModel || repoSettings.claude?.model || '',
+      claudeEffort: state.settings.claudeEffort || repoSettings.claude?.effort || '',
     };
   }
 
@@ -719,7 +743,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!['done', 'warning'].includes(launch)) {
       throw new ApiError(409, 'Le lancement doit être terminé avant de publier (voir les étapes en erreur).');
     }
-    if (!githubToken()) throw new ApiError(400, 'Aucun jeton GitHub réglé : collez-le dans la page Réglages.');
+    if (!githubTokenFor(integ.launchedBy?.id)) throw new ApiError(400, 'Aucun jeton GitHub réglé (Mon compte de la personne qui a lancé, ou Réglages).');
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : la publication est désactivée.');
     await publisher.reset(integ.id, { publishAttempt: { startedAt: new Date().toISOString() } });
     publisher.start(integ.id);
@@ -762,7 +786,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!snap?.branch) throw new ApiError(409, 'Aucune branche de travail trouvée.');
     if (snap.pr && snap.pr.state === 'open') return { url: snap.pr.url, number: snap.pr.number, existing: true };
     if (config.dryRun) return { simulated: true };
-    const { data } = await github.post(`/repos/${integ.owner}/${integ.repoName}/pulls`, {
+    const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/pulls`, {
       title: `${integ.displayName} : première version`,
       head: snap.branch,
       base: integ.defaultBranch || 'main',
@@ -785,7 +809,13 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     return { ok: true };
   });
 
-  registerAuthRoutes(router, { auth, config, hasSharedClaudeToken: () => Boolean(db.state.secrets?.claudeToken) });
+  registerAuthRoutes(router, {
+    auth,
+    config,
+    hasSharedClaudeToken: () => Boolean(db.state.secrets?.claudeToken),
+    hasSharedGithubToken: () => Boolean(githubToken()),
+    onGithubChange: forgetGithub,
+  });
 
   // --- "Générer mon jeton": `claude setup-token` run on the server ---------------
   const claudeSetup = new ClaudeTokenGenerator({
@@ -854,7 +884,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     }
     if (claudeSetup.active()) throw new ApiError(409, 'Une génération de jeton est en cours : réessayez dans quelques minutes.');
     auth.audit(target === 'shared' ? 'Jeton Claude commun testé' : 'Jeton Claude personnel testé', { actor: who.user.username });
-    return setupCall(() => claudeCheck.start({ ownerId: who.user.id, username: who.user.username, target, token }));
+    const model = db.state.settings?.claudeModel || '';
+    return setupCall(() => claudeCheck.start({ ownerId: who.user.id, username: who.user.username, target, token, model }));
   });
   router.post('/api/claude-token/test/cancel', ({ auth: who }) => claudeCheck.cancel(who.user.id));
 

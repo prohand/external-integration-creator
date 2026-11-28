@@ -19,11 +19,11 @@ export class ThreadWatcher {
   /**
    * @param {object} o
    * @param {import('../db.js').Db} o.db
-   * @param {import('../github.js').GitHub} o.gh
+   * @param {(integ) => import('../github.js').GitHub} o.ghFor - client with the launcher's token
    */
-  constructor({ db, gh, intervalMs = THREADS_POLL_MS }) {
+  constructor({ db, ghFor, gh, intervalMs = THREADS_POLL_MS }) {
     this.db = db;
-    this.gh = gh;
+    this.ghFor = ghFor ?? (() => gh);
     this.intervalMs = intervalMs;
     this.timer = null;
     this.running = null;
@@ -55,8 +55,8 @@ export class ThreadWatcher {
   checkAll() {
     if (this.running) return this.running;
     this.running = (async () => {
-      if (!this.gh.token) return;
       for (const integ of this.targets()) {
+        if (!this.ghFor(integ).token) continue;
         try {
           await this.check(integ);
         } catch (err) {
@@ -73,7 +73,8 @@ export class ThreadWatcher {
   /** Subscribes to the issues and pull requests created since the last pass. */
   async check(integ) {
     const done = integ.watchedUpTo ?? 0;
-    const items = await this.gh.get(
+    const gh = this.ghFor(integ);
+    const items = await gh.get(
       `/repos/${integ.owner}/${integ.repoName}/issues?state=all&sort=created&direction=desc&per_page=50`,
     );
     const fresh = (Array.isArray(items) ? items : [])
@@ -82,7 +83,7 @@ export class ThreadWatcher {
     let upTo = done;
     try {
       for (const item of fresh) {
-        await this.gh.graphql(SUBSCRIBE, { id: item.node_id }); // stops here on error: retried next pass
+        await gh.graphql(SUBSCRIBE, { id: item.node_id }); // stops here on error: retried next pass
         upTo = item.number;
         log.info(`Abonné à ${item.pull_request ? 'la pull request' : 'l’issue'} #${item.number} de ${integ.owner}/${integ.repoName}`);
       }

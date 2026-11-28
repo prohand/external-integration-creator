@@ -114,7 +114,12 @@ export function buildFiles(integ, sources, branch) {
   if (ciDispatch) files['.github/workflows/ci.yml'] = ciDispatch;
   files['.github/workflows/store-check.yml'] = storeCheckWorkflow(versions);
   if (integ.claude) {
-    files['.github/workflows/claude.yml'] = claudeWorkflow({ ...versions, maxTurns: integ.maxTurns });
+    files['.github/workflows/claude.yml'] = claudeWorkflow({
+      ...versions,
+      maxTurns: integ.maxTurns,
+      model: integ.claudeModel,
+      effort: integ.claudeEffort,
+    });
   }
 
   return { files, manifest: JSON.parse(files['gladys-assistant-integration.json']) };
