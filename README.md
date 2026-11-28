@@ -296,7 +296,7 @@ Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez 
 
 - Tout est vérifié avant de commencer (idées encore libres, noms de dépôts) : si une idée pose problème, rien n'est créé.
 - Les lancements se font **l'un après l'autre** (pour ménager les limites de GitHub), chacun avec les mêmes étapes qu'un lancement normal.
-- À la fin, **un seul message « Je prends : »** est posté dans le sujet du forum pour toutes les intégrations bien lancées (case cochée par défaut, compte du forum connecté). Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
+- **Avant les lancements**, un seul message « Je prends : » avec la liste est posté dans le sujet du forum (case cochée par défaut en mode automatique, compte du forum connecté). Les noms sont vérifiés d'abord : si l'un est déjà pris, rien n'est lancé ni annoncé. Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
 - La case **Confier à Claude** peut être décochée : avec Claude, les dépôts sont développés en même temps, ce qui consomme vite les limites de l'abonnement.
 - La page du lot montre l'avancement ; les lots récents sont listés dans **Mes intégrations**. Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
 
@@ -334,7 +334,7 @@ Quand le travail de Claude est fusionné sur la branche principale, un clic sur 
 4. **Image téléchargeable sans compte** : l'appli vérifie que `ghcr.io/<compte>/<dépôt>:<version>` se télécharge sans identifiant. Si le paquet est privé, elle affiche le lien vers ses réglages : **Danger Zone → Change visibility → Public**, puis **Relancer**.
 5. **Topic officiel** : vérifie que `gladys-assistant-integration` est bien là (il est mis dès le lancement ; un ancien `gladys-integration-wip` est retiré). L'indexeur du store peut alors trouver l'intégration.
 6. **Indexeur du store** : l'appli lit `rejected.json` et affiche la raison si l'indexeur refuse l'intégration. Si elle n'est pas encore indexée, **Relancer** vérifie à nouveau plus tard.
-7. **Annonce de la sortie** : l'intégration rejoint le prochain message de sortie du forum (« … sont sorties en v1.1.0 »), à poster depuis **Mes intégrations**, comme le message « Je prends : ».
+7. **Annonce de la sortie** : en mode automatique, le message « … sont sorties en v1.1.0 » est posté dès la fin de la publication (pour un lot : quand toutes ses intégrations sont publiées, en un seul message). En mode manuel, il est à poster depuis **Mes intégrations**.
 
 Si une étape échoue, corrigez le problème puis cliquez sur **Relancer** sur cette étape : la publication reprend là où elle s'est arrêtée. Une release en échec est relancée sur la même version (« re-run failed jobs ») : jamais deux montées de version pour une seule publication.
 
@@ -345,7 +345,8 @@ Sur le forum Gladys, on n'ouvre **pas un sujet par intégration**. Les lancement
 L'appli fait pareil :
 
 - au lancement, l'intégration est mise de côté pour le **prochain lot** ;
-- dans **Mes intégrations**, le bloc « Annonces sur le forum » prépare le message « Je prends : » avec toutes les intégrations en attente. Vous choisissez lesquelles annoncer, vous relisez et modifiez le texte, puis vous cliquez sur **Poster sur le forum** (avec une confirmation) ;
+- **mode automatique** (par défaut, **Réglages → Forum Gladys → Annonces sur le forum**) : le message « Je prends : » est posté **avant** chaque lancement ou lot, une fois les noms vérifiés, et le message « sorties » à la fin des publications. Si le compte du forum n'est pas connecté (ou si l'envoi échoue), l'étape « Annonce sur le forum » est en avertissement et le message attend dans **Mes intégrations** ;
+- **mode manuel**, ou en secours : dans **Mes intégrations**, le bloc « Annonces sur le forum » prépare le message « Je prends : » avec toutes les intégrations en attente. Vous choisissez lesquelles annoncer, vous relisez et modifiez le texte, puis vous cliquez sur **Poster sur le forum** (avec une confirmation) ;
 - avant chaque lancement (et pendant la saisie du nom), l'appli lit ce sujet pour savoir si l'intégration est **déjà prise** :
   - un message qui la réserve (« Je prends X », « Je prends X et Y », « Je prends : » suivi d'une liste, « Je me lance sur X », « J'ai pris X », « Je suis sur X »…) compte comme **pris** : le nom est refusé, avec le lien vers le message ;
   - vos propres « Je prends » (compte du forum connecté) ne vous bloquent pas ;

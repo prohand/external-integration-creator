@@ -301,7 +301,12 @@ async function stepForumRelease(ctx) {
     return { message: `Sortie déjà annoncée (message n° ${integ.forum.released.postNumber}).` };
   }
   integ.forum = { ...integ.forum, releaseQueuedAt: new Date().toISOString() };
-  return { message: 'Ajoutée au prochain message « sorties » du forum : à poster depuis « Mes intégrations ».' };
+  const auto = (ctx.settings?.forumAnnounce ?? 'auto') === 'auto';
+  return {
+    message: auto
+      ? `Message « sorties » posté automatiquement à la fin${integ.batchId ? ', quand toutes les intégrations du lot seront publiées' : ''} (sinon : depuis « Mes intégrations »).`
+      : 'Ajoutée au prochain message « sorties » du forum : à poster depuis « Mes intégrations ».',
+  };
 }
 
 export const PUBLISH_STEPS = [

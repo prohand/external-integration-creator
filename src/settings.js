@@ -43,6 +43,7 @@ export const DEFAULT_SETTINGS = {
   referenceRepo: '', // "owner/repo": CI and repository options copied from it ('' = template + config file)
   forumTopic: '', // id of the community topic ('' = config/repo-settings.json, forum.topic_id)
   watch: 'custom', // notifications of the new repositories: custom | all | participating | ignore
+  forumAnnounce: 'auto', // auto: « Je prends » before the launches, « sorties » after the publications; manual: from Mes intégrations
   collaborators: 'guim31, cicoub13, William-De71, LM1LC3N7', // invited on every new repository
   collaboratorPermission: 'push', // pull | triage | push | maintain | admin (organizations only)
 };
@@ -128,6 +129,10 @@ export function validateSettingsUpdate(body) {
     const effort = String(body.claudeEffort ?? '');
     if (effort && !CLAUDE_EFFORTS.includes(effort)) throw new ApiError(400, 'Effort de Claude inconnu.');
     settings.claudeEffort = effort;
+  }
+  if (body.forumAnnounce !== undefined) {
+    if (!['auto', 'manual'].includes(body.forumAnnounce)) throw new ApiError(400, 'Annonce sur le forum : valeur inconnue.');
+    settings.forumAnnounce = body.forumAnnounce;
   }
   if (body.watch !== undefined) {
     if (!WATCH_MODES.includes(body.watch)) throw new ApiError(400, 'Suivi des dépôts : valeur inconnue.');

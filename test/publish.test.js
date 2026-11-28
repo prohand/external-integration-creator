@@ -198,3 +198,33 @@ test('the "sorties" message refers to the reservation post', () => {
   );
   assert.match(releaseBatchMessage([item('Velux', '1.1.0', 554), item('Yale', '1.2.0', 560)]), /^Les 2 sont sorties :\n\n- Velux \(v1\.1\.0\)/);
 });
+
+test('automatic mode: « Je prends » before the launch, « sorties » right after the publication', async () => {
+  const world = await startWorld({ forumAnnounce: 'auto' });
+  world.ghcr.public.add(REPO);
+  try {
+    await world.connectForum();
+    const topic = () => world.forum.posts.filter((p) => p.topic_id === 10385);
+    const { body } = await world.call('POST', 'launches', { ...FORM, simulate: false });
+    // Announced before the launch runs.
+    assert.equal(topic().length, 1);
+    assert.match(topic()[0].raw, /^Je prends :\n\n- Oral-B : /);
+    const launched = await world.settle(body.id);
+    assert.equal(launched.status, 'done');
+    assert.match(launched.stepList.find((s) => s.id === 'forum').message, /Déjà annoncée/);
+    assert.ok(launched.stepList[0].startedAt >= launched.forum.announced.at);
+
+    world.github.commitTo(REPO, 'main', { 'src/oralb.js': 'export {}\n' }, 'Add Oral-B client (#2)');
+    await world.call('POST', `launches/${body.id}/publish`);
+    const done = await world.settlePublish(body.id);
+    assert.match(stepsOf(done)['pub-forum'].message, /posté automatiquement à la fin/);
+    // The « sorties » message comes right after the publication.
+    const end = Date.now() + 3000;
+    while (topic().length < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(topic().length, 2);
+    assert.match(topic()[1].raw, /^Oral-B réservée au n° 1 est sortie en v1\.1\.0 : /);
+    assert.equal((await world.call('GET', 'forum/batch')).body.release.pending.length, 0);
+  } finally {
+    await world.close();
+  }
+});
