@@ -20,7 +20,10 @@ export const PERMISSIONS = {
   issues: { label: 'Issues', use: 'créer l’issue de suivi, les étiquettes et écrire à Claude' },
   actions: { label: 'Actions', use: 'lancer la release et la CI, suivre les exécutions' },
   metadata: { label: 'Metadata', use: 'lire les informations de base des dépôts' },
-  watching: { label: 'Watching (droit du compte)', use: 'suivre (« Watch ») le nouveau dépôt' },
+  watching: {
+    label: 'Watching (dans « Account permissions » du jeton)',
+    use: 'régler le suivi (« Watch ») du nouveau dépôt et s’abonner à ses issues et pull requests',
+  },
   pull_requests: { label: 'Pull requests', use: 'lire les pull requests' },
 };
 
@@ -40,6 +43,21 @@ export function describePermissions(header) {
       return `${label} (${LEVEL[level] ?? level})${info ? ` : sert à ${info.use}` : ''}`;
     });
   return parts.length ? `Droit manquant sur le jeton GitHub : ${parts.join(' ; ')}.` : null;
+}
+
+// GitHub does not always say which permission is missing (e.g. DELETE /subscription):
+// the usual one for the call, from its path.
+const GUESSED = [
+  [/\/subscription$/, 'watching=write'],
+  [/\/collaborators\/[^/]+$/, 'administration=write'],
+  [/\/(vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting|topics)$/, 'administration=write'],
+  [/\/actions\/permissions\//, 'administration=write'],
+  [/\/actions\/secrets\//, 'secrets=write'],
+  [/\/labels(\/|$)/, 'issues=write'],
+];
+export function guessPermission(path) {
+  const clean = String(path ?? '').split('?')[0];
+  return GUESSED.find(([re]) => re.test(clean))?.[1] ?? null;
 }
 
 export class GitHubError extends Error {
@@ -134,7 +152,10 @@ export class GitHub {
   error(method, path, response, data) {
     const status = response.status;
     const apiMessage = typeof data === 'object' && data?.message ? data.message : '';
-    const permission = describePermissions(response.headers.get('x-accepted-github-permissions'));
+    const permission = describePermissions(
+      response.headers.get('x-accepted-github-permissions') ||
+        (status === 403 && /not accessible by (personal access|integration)/i.test(apiMessage) ? guessPermission(path) : null),
+    );
     let message;
     if (status === 401) {
       message = 'Jeton GitHub refusé (absent, expiré ou révoqué).';

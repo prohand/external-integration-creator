@@ -103,7 +103,7 @@ test('a missing permission on a non-essential step gives a warning, named', asyn
     const done = await world.settle(body.id);
     const steps = stepsOf(done);
     assert.equal(steps.watch.status, 'warning');
-    assert.match(steps.watch.message, /Droit manquant sur le jeton GitHub : Watching.*suivre/);
+    assert.match(steps.watch.message, /Droit manquant sur le jeton GitHub : Watching.*suivi/);
     assert.equal(steps.issue.status, 'done', 'the launch goes on');
     assert.equal(steps.reservation.status, 'done');
     assert.equal(done.status, 'warning');

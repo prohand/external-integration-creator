@@ -182,7 +182,7 @@ L'appli utilise un jeton **fine-grained** (plus sûr qu'un jeton classique : les
 
    | Droit | Niveau | À quoi il sert |
    | --- | --- | --- |
-   | Watching | Read and write | suivre (« Watch ») le nouveau dépôt |
+   | Watching | Read and write | régler le suivi (« Watch ») du nouveau dépôt et l'abonnement à ses issues et pull requests (sans ce droit, l'étape « Suivi du dépôt » est en avertissement) |
 
 9. Cliquez sur **Generate token** et copiez le jeton (`github_pat_…`).
 10. Dans l'appli, collez-le et cliquez sur **Enregistrer** : il est gardé dans `/data` et n'est **jamais réaffiché**. Pas besoin de redémarrer. Deux possibilités :
