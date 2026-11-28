@@ -52,7 +52,11 @@ export function validateLaunch(body) {
   if (spec.length > 20_000) errors.spec = '20 000 caractères au plus.';
 
   const actions = {};
-  for (const { key } of OPTIONS) actions[key] = body.actions?.[key] !== false;
+  // Not given: the option's default (on, unless the option says default: false).
+  for (const { key, default: on = true } of OPTIONS) {
+    const value = body.actions?.[key];
+    actions[key] = value === undefined ? on : value !== false;
+  }
 
   const ideaKey = body.ideaKey ? String(body.ideaKey).slice(0, 120) : null;
 
