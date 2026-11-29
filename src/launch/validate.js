@@ -4,6 +4,7 @@
 
 import { STORE_CATEGORY_KEYS } from '../categories.js';
 import { isValidRepoName } from '../names.js';
+import { isGladysRepoName } from '../github.js';
 import { ApiError } from '../web.js';
 import { OPTIONS } from './steps.js';
 import { parseReferenceRepo } from './reference.js';
@@ -27,6 +28,9 @@ export function validateLaunch(body) {
   const repoName = String(body.repoName ?? '').trim();
   if (!isValidRepoName(repoName)) {
     errors.repoName = 'Lettres, chiffres, points, tirets et soulignés seulement (100 caractères au plus).';
+  } else if (!isGladysRepoName(repoName)) {
+    // Security rule of the app: it only works on gladys-… repositories.
+    errors.repoName = 'Le nom du dépôt doit commencer par gladys- (l’appli ne travaille que sur les dépôts gladys-…).';
   }
 
   const description = {};
@@ -64,7 +68,7 @@ export function validateLaunch(body) {
   let referenceRepo;
   if (body.referenceRepo !== undefined && body.referenceRepo !== null) {
     referenceRepo = parseReferenceRepo(body.referenceRepo);
-    if (referenceRepo === null) errors.referenceRepo = 'Écrivez propriétaire/dépôt (ex. mon-compte/gladys-mon-integration).';
+    if (referenceRepo === null) errors.referenceRepo = 'Écrivez propriétaire/dépôt d’un dépôt gladys-… (ex. mon-compte/gladys-mon-integration).';
   }
 
   if (Object.keys(errors).length) {

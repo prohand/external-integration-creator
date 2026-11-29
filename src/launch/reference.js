@@ -27,7 +27,8 @@ export function parseReferenceRepo(value) {
     .replace(/\.git$/i, '')
     .replace(/\/+$/, '');
   if (!text) return '';
-  return REFERENCE_REPO.test(text) && !/\/\.{1,2}$/.test(text) ? text : null;
+  // Security rule: only a gladys-… repository (the app reaches no other one).
+  return REFERENCE_REPO.test(text) && !/\/\.{1,2}$/.test(text) && /\/gladys-/i.test(text) ? text : null;
 }
 
 // Repository options copied as they are (when GitHub shows them).

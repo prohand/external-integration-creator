@@ -915,7 +915,7 @@ async function showLaunch(key) {
         h('legend', {}, 'Nom'),
         field('Nom affiché dans Gladys', nameInput, { error: errorEl('displayName') }),
         field('Nom du dépôt GitHub', repoInput, {
-          hint: 'Préfixe gladys- + nom, modifiable.',
+          hint: 'Commence obligatoirement par gladys- (l’appli ne travaille que sur ces dépôts).',
           error: errorEl('repoName'),
         }),
         preview,
@@ -2264,13 +2264,13 @@ function importChooser(found) {
   // gladys-… repositories not offered (no manifest, read error): listed, never silently dropped.
   const skipped = found.skipped?.length
     ? h('details', { class: 'small import-skipped' },
-        h('summary', {}, `${found.skipped.length} dépôt${found.skipped.length > 1 ? 's' : ''} gladys-… non proposé${found.skipped.length > 1 ? 's' : ''}`),
+        h('summary', {}, `${found.skipped.length} dépôt${found.skipped.length > 1 ? 's' : ''} non proposé${found.skipped.length > 1 ? 's' : ''} : voir pourquoi`),
         h('ul', {}, found.skipped.map((s) => h('li', {}, h('strong', {}, s.repo), ` : ${s.reason}`))))
     : null;
   const shared = found.scope === 'shared';
   const intro = h('p', { class: 'muted small' },
     shared
-      ? `Dépôts d’autres comptes que ${found.owner} sur lesquels votre jeton GitHub peut pousser (collaborateur, membre d’une organisation). Ils seront marqués « Collaborateur » dans la liste.`
+      ? `Dépôts d’autres comptes que ${found.owner} sur lesquels votre jeton GitHub peut pousser (collaborateur, membre d’une organisation). Ils seront marqués « Collaborateur » dans la liste. Votre jeton voit ${found.seen ?? 0} dépôt${found.seen > 1 ? 's' : ''} où vous êtes collaborateur ou membre.`
       : `Dépôts de ${found.owner} pas encore suivis ici. Une intégration déjà publiée sera annoncée comme mise à jour.`);
   const fineGrained = shared && found.fineGrained
     ? h('div', { class: 'alert alert-warn small' },

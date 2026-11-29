@@ -191,12 +191,13 @@ test('a real launch needs a GitHub token', async () => {
 
 test('the token check names the missing permissions without changing anything', async () => {
   const world = await startWorld();
-  world.github.addRepo('alice/existing', { 'README.md': 'x' });
+  world.github.addRepo('alice/gladys-existing', { 'README.md': 'x' });
+  world.github.addRepo('alice/private-notes', { 'README.md': 'x' }); // never touched: not gladys-…
   try {
     const ok = (await world.call('POST', 'github/check')).body;
     assert.equal(ok.ok, true, JSON.stringify(ok));
     assert.equal(ok.login, 'alice');
-    assert.equal(ok.repo, 'alice/existing');
+    assert.equal(ok.repo, 'alice/gladys-existing');
     assert.equal(ok.expiresAt, '2027-02-25T10:00:00.000Z');
     const status = Object.fromEntries(ok.permissions.map((p) => [p.key, p.status]));
     assert.deepEqual(status, {
@@ -210,13 +211,13 @@ test('the token check names the missing permissions without changing anything', 
       'workflows-write': 'unknown',
       'secrets-write': 'unknown',
     });
-    const repo = world.github.repos.get('alice/existing');
+    const repo = world.github.repos.get('alice/gladys-existing');
     assert.deepEqual(repo.topics, [], 'nothing changed');
     assert.equal(repo.issues.length, 0);
     assert.deepEqual(Object.keys(repo.refs), ['main']);
 
-    world.github.deny['PUT /repos/alice/existing/topics'] = 'administration=write';
-    world.github.deny['POST /repos/alice/existing/issues'] = 'issues=write';
+    world.github.deny['PUT /repos/alice/gladys-existing/topics'] = 'administration=write';
+    world.github.deny['POST /repos/alice/gladys-existing/issues'] = 'issues=write';
     const missing = (await world.call('POST', 'github/check')).body;
     assert.equal(missing.ok, false);
     assert.equal(missing.message, 'Droits manquants : Administration, Issues.');

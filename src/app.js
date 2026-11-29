@@ -109,6 +109,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const githubSource = (userId) =>
     userId && auth.findUser(userId)?.githubToken ? 'personal' : githubToken() ? 'shared' : null;
   const ownerSettingFor = (userId) => (userId && auth.findUser(userId)?.githubOwner) || db.state.settings?.owner || '';
+  // Security: the app only ever reaches repositories named gladys-… (and the official template).
+  const gladysOnly = { onlyGladys: true, allowRepos: [`${config.template.owner}/${config.template.repo}`] };
   const ghClients = new Map();
   /** GitHub client with the token of a person (null = the shared token). */
   function ghFor(userId, { etags = false } = {}) {
@@ -116,7 +118,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!ghClients.has(key)) {
       ghClients.set(
         key,
-        new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, etags }),
+        new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, etags, ...gladysOnly }),
       );
     }
     return ghClients.get(key);
@@ -219,6 +221,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
           timeoutMs: config.httpTimeoutMs,
           dryRun: Boolean(integ.simulate),
           onSimulated: ({ method, path }) => addLine(`Simulation : ${method} ${path}`),
+          ...gladysOnly,
         }),
         config,
         settings: { ...state.settings },
@@ -1232,6 +1235,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     needGithubToken(who);
     if (!/^\d+$/.test(params.id)) throw new ApiError(400, 'Invitation invalide.');
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est accepté.');
+    // Security: only an invitation to a gladys-… repository (the list only has those).
+    const invitation = (await listInvitations(ghFor(who.user.id))).find((i) => String(i.id) === params.id);
+    if (!invitation) throw new ApiError(404, 'Invitation introuvable : seules les invitations à un dépôt gladys-… sont prises en compte.');
     try {
       await acceptInvitation(ghFor(who.user.id), params.id);
     } catch (err) {

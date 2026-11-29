@@ -7,7 +7,7 @@
 // GitHub checks the permission before validating the payload.
 // -----------------------------------------------------------------------------
 
-import { PERMISSIONS } from './github.js';
+import { PERMISSIONS, isGladysRepoName } from './github.js';
 
 const STATUS = { ok: 'ok', missing: 'missing', unknown: 'unknown' };
 
@@ -32,10 +32,12 @@ async function probe(fn) {
 async function probeRepo(gh, owner, ownerType) {
   const path =
     ownerType === 'Organization'
-      ? `/orgs/${owner}/repos?per_page=20&sort=updated`
-      : `/users/${owner}/repos?per_page=20&sort=updated`;
-  const repos = await gh.get(path);
-  return Array.isArray(repos) ? repos.find((r) => !r.archived && !r.fork) ?? repos[0] ?? null : null;
+      ? `/orgs/${owner}/repos?per_page=100&sort=updated`
+      : `/users/${owner}/repos?per_page=100&sort=updated`;
+  // Security: the probes only ever touch a gladys-… repository.
+  const list = await gh.get(path);
+  const repos = Array.isArray(list) ? list.filter((r) => isGladysRepoName(r.name)) : [];
+  return repos.find((r) => !r.archived && !r.fork) ?? repos[0] ?? null;
 }
 
 /**

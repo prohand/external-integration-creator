@@ -203,6 +203,18 @@ Ensuite, dans l'appli, page **Réglages → Tester le jeton GitHub** :
 
 Pendant un lancement, si un droit manque, l'étape concernée dit lequel et à quoi il sert. Ajoutez le droit au jeton sur GitHub, puis cliquez sur **Relancer** sur cette étape.
 
+### Sécurité : seulement les dépôts `gladys-…`
+
+L'appli ne travaille **que** sur les dépôts dont le nom commence par `gladys-` (majuscules ou minuscules), plus le modèle officiel `GladysAssistant/integration-template-js` :
+
+- tout appel GitHub vers un autre dépôt est **bloqué dans l'appli**, avant même d'être envoyé à GitHub ;
+- les listes de GitHub (vos dépôts, dépôts en collaboration, invitations) sont filtrées dès réception : les autres dépôts ne sont ni affichés, ni lus, ni gardés ;
+- le nom du dépôt d'un lancement et le **dépôt de référence** doivent commencer par `gladys-` ;
+- seules les invitations à un dépôt `gladys-…` sont listées et peuvent être acceptées ;
+- le test du jeton n'essaie ses droits que sur un dépôt `gladys-…`.
+
+Le jeton GitHub, lui, garde ses droits : un jeton classique `repo` peut techniquement tout lire. Protégez-le (date d'expiration, `/data` sauvegardé en lieu sûr).
+
 ### Accepter les invitations (jeton classique)
 
 L'onglet **Mes intégrations → Importer → Invitations** liste les invitations à collaborer reçues sur GitHub, et permet de les accepter.
@@ -219,7 +231,7 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
 
   Un jeton classique `repo` donne accès à **tous** vos dépôts (pas seulement les dépôts Gladys) : gardez une date d'expiration et ne le partagez pas. Il permet aussi le **Suivi (Watch)** des nouveaux dépôts. Si l'étape « Suivi du dépôt » échoue quand même, ajoutez le scope **`notifications`** au jeton, puis **Relancer**.
 
-- **Dépôt en collaboration absent de « Avec mes droits »** : il faut le droit d'**écriture** sur le dépôt (une invitation en lecture seule ne suffit pas, le dépôt est alors listé dans « dépôts gladys-… non proposés » avec la raison), un nom en `gladys-…` (ou un topic Gladys) et un fichier `gladys-assistant-integration.json`.
+- **Dépôt en collaboration absent de « Avec mes droits »** : il faut un nom en `gladys-…`, le droit d'**écriture** sur le dépôt (une invitation en lecture seule ne suffit pas) et un fichier `gladys-assistant-integration.json`. Sous la liste, **« N dépôts non proposés : voir pourquoi »** donne la raison pour chaque dépôt `gladys-…` écarté (déjà dans Mes intégrations, lecture seule, du compte cible, pas de manifeste…).
 - **Dans Mes intégrations**, le filtre **Dépôts** montre **Les miens** par défaut ; choisissez **En collaboration** ou **Tous** pour voir les autres.
 - **Erreurs pendant l'acceptation** : GitHub limite les actions trop rapprochées (« limite secondaire ») et répond parfois 502. L'appli réessaie seule deux fois (après 3 puis 10 secondes), et **Accepter les N invitations** fait une pause d'une seconde et demie entre deux invitations. Si GitHub demande d'attendre plus longtemps, le message dit combien de secondes : réessayez ensuite.
 

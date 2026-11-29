@@ -440,12 +440,14 @@ test('Gladys repositories of other accounts where I can push, and invitations to
     assert.deepEqual(shared.candidates.map((c) => `${c.owner}/${c.repoName}`), ['bob/gladys-pool'], 'only where I can push');
     assert.deepEqual(shared.skipped.map((s) => s.repo), ['bob/gladys-readonly'], 'read-only: said, not dropped');
     assert.match(shared.skipped[0].reason, /lecture seule/);
+    assert.equal(shared.seen, 2);
     assert.equal(shared.fineGrained, false);
 
     const { invitations } = (await world.call('GET', 'import/invitations')).body;
-    assert.deepEqual(invitations.map((i) => [i.repo, i.gladys]), [['carol/gladys-garden', true], ['carol/website', false]]);
+    assert.deepEqual(invitations.map((i) => [i.repo, i.gladys]), [['carol/gladys-garden', true]], 'gladys-… only (security)');
+    assert.equal((await world.call('POST', 'import/invitations/8/accept')).status, 404, 'not gladys-…: refused');
     assert.equal((await world.call('POST', 'import/invitations/7/accept')).status, 200);
-    assert.equal((await world.call('GET', 'import/invitations')).body.invitations.length, 1);
+    assert.equal((await world.call('GET', 'import/invitations')).body.invitations.length, 0);
     const after = (await world.call('GET', 'import/candidates?scope=shared')).body;
     assert.deepEqual(after.candidates.map((c) => c.repoName).sort(), ['gladys-garden', 'gladys-pool']);
     assert.equal((await world.call('POST', 'import/invitations/abc/accept')).status, 400);
