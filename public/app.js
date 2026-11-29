@@ -2930,7 +2930,8 @@ async function showSettings() {
     }
   };
   const sections = [
-    ['reglages-github', 'GitHub'],
+    ['reglages-jetons', 'Jetons communs'],
+    ['reglages-depots', 'Nouveaux dépôts'],
     ['reglages-claude', 'Claude'],
     ['reglages-auto', 'Automatisation'],
     ['reglages-forum', 'Forum'],
@@ -2969,23 +2970,45 @@ async function showSettings() {
     h(
       'form',
       { class: 'launch-form settings-form', onsubmit: onSubmit, oninput: changed, onchange: changed, onclick: () => setTimeout(changed), inert: !admin },
+      // Shared tokens apart: the settings below them count for every launch, whatever the token.
       h(
         'fieldset',
-        { id: 'reglages-github' },
-        h('legend', {}, 'GitHub'),
-        authDisabled()
-          ? null
-          : h('p', { class: 'muted small' }, 'Chacun peut mettre son propre jeton GitHub et son compte cible dans « Mon compte » : ses lancements les utilisent. Les réglages ci-dessous servent aux personnes qui n’en ont pas.'),
+        { id: 'reglages-jetons' },
+        h('legend', {}, 'Jetons communs'),
+        h('p', { class: 'muted small' },
+          authDisabled()
+            ? 'Les jetons utilisés par l’appli.'
+            : 'Seulement pour les personnes qui n’ont pas mis leurs jetons dans « Mon compte ». De préférence, chacun met les siens : ses lancements utilisent alors son compte GitHub et son abonnement Claude.'),
+        h('h3', { class: 'settings-sub' }, 'GitHub'),
         secretField(
-          'Jeton GitHub commun (fine-grained)',
+          'Jeton GitHub commun',
           'githubToken',
           settings.githubTokenSet,
-          `github_pat_… Les droits nécessaires sont listés dans le README. Jamais réaffiché.${settings.githubTokenHint ? ` Enregistré : ${settings.githubTokenHint}.` : ''}`,
+          `github_pat_… (fine-grained) ou ghp_… (classique : nécessaire pour accepter les invitations et voir les dépôts en collaboration). Les droits sont listés dans le README. Jamais réaffiché.${settings.githubTokenHint ? ` Enregistré : ${settings.githubTokenHint}.` : ''}`,
           values,
         ),
         field('Compte ou organisation cible (commun)', text('owner', { placeholder: 'ex. mon-compte' }), {
           hint: 'Vide = le compte du jeton GitHub utilisé.',
         }),
+        h('h3', { class: 'settings-sub' }, 'Claude (abonnement Pro, Max, Team ou Enterprise)'),
+        secretField(
+          'Jeton Claude commun',
+          'claudeToken',
+          settings.claudeTokenSet,
+          `Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token », la ligne qui commence par sk-ant-oat01-). Jamais réaffiché.${settings.claudeTokenHint ? ` Enregistré : ${settings.claudeTokenHint}.` : ''}`,
+          values,
+        ),
+        settings.claudeTokenBadFormat
+          ? h('div', { class: 'alert alert-error' }, `Le jeton commun enregistré (${settings.claudeTokenHint}) n’a pas le format d’un jeton Claude (sk-ant-oat01-…) : remplacez-le.`)
+          : null,
+        admin && settings.claudeTokenSet ? claudeTester({ target: 'shared' }) : null,
+        admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
+      ),
+      h(
+        'fieldset',
+        { id: 'reglages-depots' },
+        h('legend', {}, 'Nouveaux dépôts'),
+        h('p', { class: 'muted small' }, 'Pour tous les lancements, quel que soit le jeton GitHub utilisé.'),
         field('Dépôt de référence (CI et options du dépôt)', text('referenceRepo', { placeholder: 'ex. mon-compte/gladys-mon-integration', spellcheck: 'false' }), {
           hint: 'Facultatif. Vide = CI du modèle et config/repo-settings.json. Sinon, chaque nouveau dépôt reprend de ce dépôt : workflows (.github/workflows), Dependabot, options de fusion, sécurité, permissions des Actions et étiquettes. Le jeton GitHub doit pouvoir le lire. Modifiable à chaque lancement.',
         }),
@@ -3016,22 +3039,8 @@ async function showSettings() {
       h(
         'fieldset',
         { id: 'reglages-claude' },
-        h('legend', {}, 'Claude : jeton commun (abonnement Pro, Max, Team ou Enterprise)'),
-        authDisabled()
-          ? null
-          : h('p', { class: 'muted small' }, 'De préférence, chacun met son propre jeton dans « Mon compte » : ses lancements utilisent alors son abonnement. Le jeton commun ne sert qu’aux personnes qui n’en ont pas.'),
-        secretField(
-          'Jeton Claude commun',
-          'claudeToken',
-          settings.claudeTokenSet,
-          `Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token », la ligne qui commence par sk-ant-oat01-). Jamais réaffiché.${settings.claudeTokenHint ? ` Enregistré : ${settings.claudeTokenHint}.` : ''}`,
-          values,
-        ),
-        settings.claudeTokenBadFormat
-          ? h('div', { class: 'alert alert-error' }, `Le jeton commun enregistré (${settings.claudeTokenHint}) n’a pas le format d’un jeton Claude (sk-ant-oat01-…) : remplacez-le.`)
-          : null,
-        admin && settings.claudeTokenSet ? claudeTester({ target: 'shared' }) : null,
-        admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
+        h('legend', {}, 'Claude'),
+        h('p', { class: 'muted small' }, 'Pour toutes les intégrations, quel que soit le jeton Claude utilisé (le vôtre ou le commun).'),
         field(
           'Nombre de tours maximum par exécution',
           h('input', {
