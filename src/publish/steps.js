@@ -92,7 +92,24 @@ async function stepReady(ctx) {
   const repo = repoPath(integ);
   const branch = integ.defaultBranch || 'main';
   const pulls = await gh.get(`${repo}/pulls?state=open&per_page=20`);
-  const open = pulls.find((p) => p.head?.ref?.startsWith('claude/')) ?? pulls.find((p) => !/dependabot/i.test(p.user?.login ?? ''));
+  let open = pulls.find((p) => p.head?.ref?.startsWith('claude/')) ?? pulls.find((p) => !/dependabot/i.test(p.user?.login ?? ''));
+  // « Tout automatique »: Claude's pull request is merged here when all its checks are green.
+  if (open && open.head?.ref?.startsWith('claude/') && (ctx.settings?.autoPublish ?? 'merge') === 'merge') {
+    const { check_runs: runs = [] } = await gh.get(`${repo}/commits/${open.head.sha}/check-runs?per_page=100`);
+    const pending = runs.filter((r) => r.status !== 'completed');
+    const failed = runs.filter((r) => r.status === 'completed' && !['success', 'skipped', 'neutral'].includes(r.conclusion));
+    if (!runs.length || pending.length || failed.length) {
+      const why = !runs.length
+        ? 'aucune vérification (CI) n’a encore tourné'
+        : pending.length
+          ? `CI en cours (${pending.map((r) => r.name).join(', ')})`
+          : `CI en échec (${failed.map((r) => r.name).join(', ')})`;
+      throw new Error(`La pull request #${open.number} n’est pas encore fusionnable : ${why}. Elle sera fusionnée automatiquement quand la CI sera verte (${open.html_url}).`);
+    }
+    await gh.put(`${repo}/pulls/${open.number}/merge`, { merge_method: 'squash', commit_title: `${open.title} (#${open.number})` });
+    ctx.log(`Pull request #${open.number} fusionnée (CI verte)`);
+    open = pulls.find((p) => p !== open && !p.head?.ref?.startsWith('claude/') && !/dependabot/i.test(p.user?.login ?? ''));
+  }
   if (open) {
     throw new Error(`La pull request #${open.number} n’est pas fusionnée : fusionnez-la d’abord (${open.html_url}).`);
   }
@@ -161,15 +178,32 @@ async function stepRelease(ctx) {
   const releaseType = ctx.repoSettings.publish?.release_type ?? 'minor';
   let since = null;
 
+  const versionAt = async (ref) => {
+    try {
+      return JSON.parse((await gh.readFile(integ.owner, integ.repoName, 'gladys-assistant-integration.json', ref)) ?? '{}').version ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   if (attempt.releaseRunId) {
     const previous = await gh.get(`${repo}/actions/runs/${attempt.releaseRunId}`);
     if (previous.status === 'completed' && previous.conclusion !== 'success') {
-      // Same version: re-run the failed jobs instead of bumping again.
-      await gh.post(`${repo}/actions/runs/${previous.id}/rerun-failed-jobs`, {});
-      ctx.log('Relance des jobs en échec de la release (même version)');
-      await sleep(ctx.config.publishPollMs);
+      // The failed run pushed no new version (failure before the bump): a new
+      // run, on the default branch as it is now (with the fixes made since).
+      // Else re-run the failed jobs: same version, never bumped twice.
+      const pushed = !previous.head_sha || (await versionAt(previous.head_sha)) !== (await versionAt(branch));
+      if (pushed) {
+        await gh.post(`${repo}/actions/runs/${previous.id}/rerun-failed-jobs`, {});
+        ctx.log('Relance des jobs en échec de la release (même version)');
+        await sleep(ctx.config.publishPollMs);
+      } else {
+        attempt.releaseRunId = null;
+        await ctx.saveInteg();
+      }
     }
-  } else {
+  }
+  if (!attempt.releaseRunId) {
     since = new Date().toISOString();
     try {
       await gh.post(`${repo}/actions/workflows/release.yml/dispatches`, {
@@ -196,7 +230,7 @@ async function stepRelease(ctx) {
   });
   if (run.conclusion !== 'success') {
     const jobs = (await gh.get(`${repo}/actions/runs/${run.id}/jobs`)).jobs ?? [];
-    throw new Error(`La release a échoué (${failedSteps(jobs) || run.conclusion}) : ${run.html_url}. « Relancer » relance les jobs en échec.`);
+    throw new Error(`La release a échoué (${failedSteps(jobs) || run.conclusion}) : ${run.html_url}. Corrigez sur la branche principale si besoin, puis « Relancer ».`);
   }
 
   const manifest = JSON.parse((await gh.readFile(integ.owner, integ.repoName, 'gladys-assistant-integration.json', branch)) ?? '{}');

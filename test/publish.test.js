@@ -85,7 +85,12 @@ test('nothing developed yet, or an open PR: nothing is published', async () => {
     world.github.commitTo(REPO, 'main', { a: 'b' });
     await world.call('POST', `launches/${body.id}/publish/pub-ready/retry`);
     done = await world.settlePublish(body.id);
-    assert.match(stepsOf(done)['pub-ready'].message, /pull request #2 n’est pas fusionnée/);
+    // « Tout automatique » (default): not merged without a green CI, and it says so.
+    assert.match(stepsOf(done)['pub-ready'].message, /pull request #2 n’est pas encore fusionnable : aucune vérification \(CI\) n’a encore tourné/);
+    await world.call('PUT', 'settings', { autoPublish: 'off' });
+    await world.call('POST', `launches/${body.id}/publish/pub-ready/retry`);
+    done = await world.settlePublish(body.id);
+    assert.match(stepsOf(done)['pub-ready'].message, /pull request #2 n’est pas fusionnée : fusionnez-la d’abord/);
   } finally {
     await world.close();
   }
@@ -155,6 +160,49 @@ test('a failed release is re-run (same version), never bumped twice', async () =
     assert.equal(stepsOf(done)['pub-release'].status, 'done', summary(done));
     assert.equal(world.github.reruns, 1);
     assert.equal(world.github.repos.get(REPO).dispatches.filter((d) => d.workflow === 'release.yml').length, 1);
+    assert.equal(done.release.version, '1.1.0');
+  } finally {
+    await world.close();
+  }
+});
+
+test('a release failing before the bump is run again on main, with the fix', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  world.github.release = { conclusion: 'failure', bump: 'minor', failBeforeBump: true };
+  try {
+    const id = await launchedAndDeveloped(world);
+    await world.call('POST', `launches/${id}/publish`);
+    let done = await world.settlePublish(id);
+    assert.equal(stepsOf(done)['pub-release'].status, 'error');
+
+    // The missing script is added on main, then « Relancer ».
+    world.github.commitTo(REPO, 'main', { '.github/scripts/changelog-release.mjs': 'export {};\n' }, 'Add script');
+    world.github.release = { conclusion: 'success', bump: 'minor' };
+    await world.call('POST', `launches/${id}/publish/pub-release/retry`);
+    done = await world.settlePublish(id);
+    assert.equal(stepsOf(done)['pub-release'].status, 'done', summary(done));
+    assert.equal(world.github.reruns ?? 0, 0);
+    assert.equal(world.github.repos.get(REPO).dispatches.filter((d) => d.workflow === 'release.yml').length, 2);
+    assert.equal(done.release.version, '1.1.0');
+  } finally {
+    await world.close();
+  }
+});
+
+test('Publier starts the publication again after an error', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  world.github.release = { conclusion: 'failure', bump: 'minor', failBeforeBump: true };
+  try {
+    const id = await launchedAndDeveloped(world);
+    await world.call('POST', `launches/${id}/publish`);
+    assert.equal((await world.settlePublish(id)).publish.status, 'error');
+    world.github.release = { conclusion: 'success', bump: 'minor' };
+    const res = await world.call('POST', `launches/${id}/publish`);
+    assert.ok(res.status < 300, JSON.stringify(res.body));
+    const done = await world.settlePublish(id);
+    assert.equal(stepsOf(done)['pub-release'].status, 'done', summary(done));
     assert.equal(done.release.version, '1.1.0');
   } finally {
     await world.close();
@@ -237,6 +285,30 @@ test('automatic mode: « Je prends » before the launch, « sorties » right aft
     assert.equal(topic().length, 2);
     assert.match(topic()[1].raw, /^\*\*Oral-B\*\* est sortie en v1\.1\.0 \(réservée au \[n° 1\]\(.+\)\) 🎉/);
     assert.equal((await world.call('GET', 'forum/batch')).body.release.pending.length, 0);
+  } finally {
+    await world.close();
+  }
+});
+
+test('« tout automatique »: Publier merges Claude’s pull request when its checks are green, explains otherwise', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  try {
+    const id = await launchedAndDeveloped(world);
+    const red = world.github.addPull(REPO, { title: 'Oral-B : première version', author: 'alice', branch: 'claude/issue-1-a', checks: ['success', 'failure'] });
+    await world.call('POST', `launches/${id}/publish`);
+    let done = await world.settlePublish(id);
+    assert.equal(stepsOf(done)['pub-ready'].status, 'error');
+    assert.match(stepsOf(done)['pub-ready'].message, /#\d+ n’est pas encore fusionnable : CI en échec \(check-1\)\. Elle sera fusionnée automatiquement/);
+    assert.equal(red.state, 'open');
+
+    world.github.repos.get(REPO).checkRuns[red.head.sha] = [{ id: 1, name: 'test', status: 'completed', conclusion: 'success' }];
+    await world.call('POST', `launches/${id}/publish/pub-ready/retry`);
+    done = await world.settlePublish(id);
+    assert.equal(stepsOf(done)['pub-ready'].status, 'done', summary(done));
+    assert.equal(red.state, 'closed', 'merged by Publier');
+    assert.ok(stepsOf(done)['pub-ready'].log.some((l) => /Pull request #\d+ fusionnée \(CI verte\)/.test(l.message)));
+    assert.equal(done.release.version, '1.1.0');
   } finally {
     await world.close();
   }

@@ -169,3 +169,21 @@ test('secrets are masked in log output', () => {
   assert.equal(redact('ghp_abcdefghijklmnop1234'), 'ghp_***');
   assert.deepEqual(redact({ githubToken: 'x', ok: 'super-secret-value!' }), { githubToken: '***', ok: '***!' });
 });
+
+test('after an update the browser never keeps the old screen: HTML, JS and CSS are checked again (ETag, 304)', async () => {
+  const app = await startApp();
+  try {
+    const js = await fetch(`${app.base}/app.js`);
+    assert.equal(js.status, 200);
+    assert.equal(js.headers.get('cache-control'), 'no-cache');
+    const etag = js.headers.get('etag');
+    assert.match(etag, /^".+"$/);
+    const again = await fetch(`${app.base}/app.js`, { headers: { 'if-none-match': etag } });
+    assert.equal(again.status, 304, 'unchanged: nothing sent again');
+    assert.equal((await fetch(`${app.base}/auth.js`)).headers.get('cache-control'), 'no-cache', 'modules too');
+    assert.equal((await fetch(`${app.base}/style.css`)).headers.get('cache-control'), 'no-cache');
+    assert.equal((await fetch(`${app.base}/favicon.svg`)).headers.get('cache-control'), 'public, max-age=86400');
+  } finally {
+    await app.close();
+  }
+});

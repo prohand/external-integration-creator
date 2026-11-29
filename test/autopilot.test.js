@@ -69,6 +69,7 @@ test('tout automatique: Claude’s PR opened, CI failure sent back once, merged 
     while (!topic().some((p) => /est sortie en v1\.1\.0/.test(p.raw)) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
     assert.ok(topic().some((p) => /^\*\*Oral-B\*\* est sortie en v1\.1\.0 \(réservée au \[n° \d+\]/.test(p.raw)));
     assert.equal(await pilot.check(world.app.db.read().integrations.find((i) => i.id === integ.id)), 'already-published');
+
   } finally {
     await world.close();
   }
@@ -129,6 +130,9 @@ test('Claude stopped by the turn limit: resumed automatically (3 times at most),
     stopped();
     assert.equal(await check(), 'claude-stopped', `${3} resumes at most`);
     assert.equal(repo.pulls.length, 0);
+    // The Développement tab shows why nothing is merged.
+    await pilot.checkAll();
+    assert.equal(world.app.db.read().integrations.find((i) => i.id === integ.id).autopilot.last.outcome, 'claude-stopped');
 
     // The development page says why.
     const snap = await world.app.monitor.poll(integ.id);

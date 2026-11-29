@@ -62,9 +62,10 @@ export class AutoPilot {
         if (integ.simulate || !integ.repoCreated || !this.ghFor(integ).token) continue;
         try {
           if (this.mode() === 'merge') await this.mergeDependabot(integ);
-          if (this.eligible(integ)) await this.check(integ);
+          if (this.eligible(integ)) await this.note(integ.id, { outcome: await this.check(integ) });
         } catch (err) {
           log.warn(`Fin du développement automatique (${integ.owner}/${integ.repoName}) : ${err.message}`);
+          await this.note(integ.id, { outcome: 'error', message: err.message }).catch(() => {});
         }
       }
     })().finally(() => {
@@ -174,6 +175,14 @@ export class AutoPilot {
       }
     }
     return merged;
+  }
+
+  /** Last pass, shown in the Développement tab: { at, outcome, message? }. */
+  note(id, last) {
+    return this.db.update((state) => {
+      const integ = state.integrations.find((i) => i.id === id);
+      if (integ) integ.autopilot = { ...integ.autopilot, last: { at: new Date().toISOString(), ...last } };
+    });
   }
 
   save(id, autopilot) {
