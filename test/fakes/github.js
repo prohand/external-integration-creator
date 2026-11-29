@@ -563,6 +563,9 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       ];
       return { body: all.sort((a, b) => b.number - a.number) };
     }
+    if (rest === '/releases/latest' && method === 'GET') {
+      return repo.latestRelease ? { body: repo.latestRelease } : { status: 404, body: { message: 'Not Found' } };
+    }
     if ((m = /^\/issues\/(\d+)$/.exec(rest)) && method === 'GET') {
       const issue = repo.issues.find((i) => i.number === Number(m[1]));
       return issue ? { body: issue } : { status: 404, body: { message: 'Not Found' } };

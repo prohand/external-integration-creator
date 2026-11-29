@@ -1618,6 +1618,15 @@ async function finishOne(integ) {
   return `${done.text}${done.follow ? ' Suivi automatique jusqu’à la publication (toutes les 2 minutes).' : ''}`;
 }
 
+/** « Terminer » for a whole batch (one forum message once they are all out): one line per integration. */
+async function finishMany(item) {
+  if (!item.batch) return finishOne(item);
+  const done = await api('features/finish', { method: 'POST', body: { ids: item.batch.map((i) => i.id) } });
+  if (done.simulated) return 'mode simulation, rien n’a été fait';
+  for (const r of done.results) mine.features[r.id] = { ...mine.features[r.id], finish: r, follow: r.follow };
+  return `\n${done.results.map((r) => `   ${r.outcome === 'error' ? '✗' : '•'} ${r.displayName} : ${r.text}`).join('\n')}\nSuivi automatique jusqu’à la publication ; un seul message sur le forum pour le lot.`;
+}
+
 /** Runs `fn` on each integration, one by one; the button shows the progress. */
 async function runBatch(button, list, fn) {
   button.disabled = true;
@@ -1785,6 +1794,7 @@ function mineRow(integ) {
     ),
     phaseBadge(integ),
     integ.simulate ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
+    integ.imported ? h('span', { class: 'badge', title: `Dépôt existant importé le ${formatDate(integ.imported.at)}` }, 'Importée') : null,
     h(
       'span',
       { class: 'row mine-actions' },
@@ -1926,10 +1936,10 @@ function renderMineList() {
             ),
             batchButton(
               `Terminer ${plural(finishable.length, 'intégration')}`,
-              finishable,
+              finishable.length > 1 ? [{ id: '', displayName: 'Lot', batch: finishable }] : finishable,
               !askable.length,
-              `Pour ${finishable.length} intégration${finishable.length > 1 ? 's' : ''} : ouvrir la pull request de Claude, la fusionner quand la CI est verte, publier la nouvelle version ? (suivi automatique ensuite, toutes les 2 minutes)`,
-              finishOne,
+              `Pour ${finishable.length} intégration${finishable.length > 1 ? 's' : ''} : ouvrir la pull request de Claude, la fusionner quand la CI est verte, publier la nouvelle version ? (suivi automatique ensuite, toutes les 2 minutes${finishable.length > 1 ? ' ; un seul message sur le forum pour tout le lot, quand elles sont toutes publiées' : ''})`,
+              finishMany,
             ),
             queueButton(
               `Redemander à Claude pour ${plural(reaskable.length, 'intégration')}`,
@@ -1955,6 +1965,65 @@ function renderMineList() {
   }
 }
 
+/** « Importer des dépôts existants »: Gladys integrations of the GitHub account not launched here. */
+async function showImport() {
+  const host = document.getElementById('mine-import');
+  if (!host) return;
+  host.replaceChildren(h('section', { class: 'panel' }, loading('Recherche des intégrations Gladys sur GitHub…')));
+  let found;
+  try {
+    found = await api('import/candidates');
+  } catch (err) {
+    host.replaceChildren(h('section', { class: 'panel' }, errorBox(err.message)));
+    return;
+  }
+  const close = h('button', { class: 'button small', type: 'button', onclick: () => host.replaceChildren() }, 'Fermer');
+  if (!found.candidates.length) {
+    host.replaceChildren(
+      h('section', { class: 'panel' }, h('h2', {}, 'Importer des dépôts existants'),
+        h('p', { class: 'muted' }, `Aucune autre intégration Gladys sur ${found.owner} : toutes sont déjà dans la liste (ou n’ont pas de gladys-assistant-integration.json).`), close),
+    );
+    return;
+  }
+  const boxes = found.candidates.map((c) => ({ c, input: h('input', { type: 'checkbox', checked: true }) }));
+  const secret = h('input', { type: 'checkbox' });
+  const go = h('button', { class: 'button button-primary', type: 'button' }, `Importer ${found.candidates.length > 1 ? `les ${found.candidates.length} dépôts` : 'le dépôt'}`);
+  const refreshLabel = () => {
+    const n = boxes.filter((b) => b.input.checked).length;
+    go.textContent = n ? `Importer ${n > 1 ? `les ${n} dépôts` : 'le dépôt'}` : 'Rien de coché';
+    go.disabled = !n;
+  };
+  for (const b of boxes) b.input.addEventListener('change', refreshLabel);
+  go.addEventListener('click', async () => {
+    const repos = boxes.filter((b) => b.input.checked).map((b) => `${b.c.owner}/${b.c.repoName}`);
+    go.disabled = true;
+    go.textContent = 'Import en cours…';
+    try {
+      const done = await api('import', { method: 'POST', body: { repos, claudeSecret: secret.checked } });
+      alert(done.results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${r.repo} : ${r.message}`).join('\n'));
+      showMine();
+    } catch (err) {
+      alert(err.message);
+      refreshLabel();
+    }
+  });
+  host.replaceChildren(
+    h(
+      'section',
+      { class: 'panel' },
+      h('h2', {}, `Importer des dépôts existants (${found.owner})`),
+      h('p', { class: 'muted small' },
+        'Intégrations Gladys du compte GitHub pas lancées depuis l’appli. Une fois importées : « Demander à Claude » (si le dépôt a claude.yml ; une issue de suivi est créée, sans solliciter Claude), « Terminer », publication et messages du forum. ',
+        'Une intégration déjà publiée sera annoncée comme mise à jour.'),
+      h('ul', { class: 'import-list' }, boxes.map(({ c, input }) =>
+        h('li', {}, h('label', {}, input, ' ', h('strong', {}, c.displayName), ' ',
+          h('span', { class: 'muted small' }, `${c.owner}/${c.repoName}${c.version ? ` · v${c.version}` : ''}${c.private ? ' · privé' : ''}`))))),
+      h('label', { class: 'small' }, secret, ' Enregistrer mon jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN des dépôts qui ont claude.yml (remplace le secret actuel)'),
+      h('div', { class: 'row' }, go, close),
+    ),
+  );
+}
+
 async function loadMineFeatures({ force = false } = {}) {
   if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
   try {
@@ -1970,7 +2039,7 @@ async function showMine() {
   closeStream();
   const head = pageHead({
     title: 'Mes intégrations',
-    intro: 'Les intégrations lancées depuis cette appli : suivez leur lancement, leur développement et leur publication.',
+    intro: 'Les intégrations lancées depuis cette appli (ou importées depuis GitHub) : suivez leur lancement, leur développement et leur publication.',
   });
   setView(head, loading());
   try {
@@ -2039,7 +2108,9 @@ async function showMine() {
     head,
     h('div', { id: 'watch-reminders' }),
     h('div', { id: 'forum-batch' }),
-    mine.list.length ? h('div', { class: 'toolbar mine-toolbar' }, search, phase, refresh) : null,
+    h('div', { class: 'toolbar mine-toolbar' }, mine.list.length ? [search, phase, refresh] : null,
+      h('button', { class: 'button', type: 'button', title: 'Ajouter les intégrations Gladys du compte GitHub qui n’ont pas été lancées depuis l’appli', onclick: showImport }, 'Importer des dépôts existants')),
+    h('div', { id: 'mine-import' }),
     h('div', { id: 'mine-list' }),
     batchList,
   );

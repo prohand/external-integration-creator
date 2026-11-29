@@ -40,6 +40,8 @@ import {
   updateClaudeArgs,
 } from './launch/texts.js';
 import { FINISH_TEXT, featuresPending, finishFeatures, readFeatures } from './live/features.js';
+import { findCandidates, importFields } from './live/import.js';
+import { sealSecret } from './crypto.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
 import { buildBoard, fetchTracker } from './sources/tracker.js';
@@ -600,6 +602,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!integ?.release) return null;
     const ready = BATCHES.release.pending(state).filter((i) => {
       if (i.launchedBy?.id !== integ.launchedBy?.id) return false;
+      // Updates asked together (« Demander à Claude » / « Terminer » in batch): one message for the whole batch.
+      const updates = i.updateBatchId ? (state.updateBatches ?? []).find((b) => b.id === i.updateBatchId) : null;
+      if (updates && !updates.done && !updateBatchSettled(state, updates)) return false;
       if (!i.batchId) return true;
       const batch = (state.batches ?? []).find((b) => b.id === i.batchId);
       return state.integrations
@@ -619,6 +624,60 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       return null;
     }
   }
+  // --- updates asked in batch: announced together once every one of them is out (or given up) ---
+  const UPDATE_BATCH_MAX_WAIT_MS = 3 * 24 * 3600_000;
+  const GIVEN_UP = ['claude-stopped', 'publish-error', 'not-asked'];
+
+  function updateMemberSettled(m, batch) {
+    if (m.release?.at && m.release.at > batch.at) return true; // new version out
+    if (!m.featuresQueued && !m.featuresRequest) return true; // nothing asked
+    if (m.featuresQueueError) return true; // request not sent
+    const last = m.featuresFinish?.last;
+    if (last && GIVEN_UP.includes(last.outcome)) return true;
+    // Claude finished without pushing anything, an hour after the request.
+    if (last?.outcome === 'nothing' && m.featuresRequest && Date.now() - new Date(m.featuresRequest.at).getTime() > 3600_000) return true;
+    if (publisher.summary(m).status === 'error' && !publisher.active.has(m.id) && String(m.publishAttempt?.startedAt ?? '') > batch.at) return true;
+    return false;
+  }
+
+  function updateBatchSettled(state, batch) {
+    if (Date.now() - new Date(batch.at).getTime() > UPDATE_BATCH_MAX_WAIT_MS) return true;
+    return state.integrations.filter((m) => batch.ids.includes(m.id)).every((m) => updateMemberSettled(m, batch));
+  }
+
+  /** Several integrations updated together: one forum message for all of them. */
+  async function groupUpdates(ids) {
+    if (ids.length < 2) return null;
+    const state = db.read();
+    const current = state.integrations.filter((i) => ids.includes(i.id)).map((i) => i.updateBatchId);
+    const same = current[0] && current.every((b) => b === current[0]) && (state.updateBatches ?? []).find((b) => b.id === current[0] && !b.done);
+    if (same && same.ids.length === ids.length) return same.id;
+    const batch = { id: randomUUID(), ids: [...ids], at: new Date().toISOString() };
+    await db.update((st) => {
+      st.updateBatches = [...(st.updateBatches ?? []), batch].slice(-50);
+      for (const integ of st.integrations.filter((i) => ids.includes(i.id))) integ.updateBatchId = batch.id;
+    });
+    return batch.id;
+  }
+
+  /** Settled update batches: their message posted (automatic mode), then closed. */
+  async function announceUpdateBatches() {
+    for (const batch of (db.read().updateBatches ?? []).filter((b) => !b.done)) {
+      const state = db.read();
+      if (!updateBatchSettled(state, batch)) continue;
+      const pending = BATCHES.release.pending(state).filter((i) => batch.ids.includes(i.id));
+      if (pending.length && forumAuto() && !config.dryRun) await announceReleases(pending[0].id);
+      const left = BATCHES.release.pending(db.read()).filter((i) => batch.ids.includes(i.id));
+      // Closed once announced; in manual mode the message is posted from « Mes intégrations ».
+      if (!left.length || !forumAuto()) {
+        await db.update((st) => {
+          const target = (st.updateBatches ?? []).find((b) => b.id === batch.id);
+          if (target) target.done = new Date().toISOString();
+        });
+      }
+    }
+  }
+
   const publishThenAnnounce = (promise, id) =>
     promise.then(() => announceReleases(id)).catch((err) => log.warn(`Annonce « sorties » : ${err.message}`));
 
@@ -786,7 +845,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.get('/api/batches/:id', ({ params }) => batchView(findBatch(params.id)));
 
   // --- reminder: « Security alerts » to turn on by hand (Watch → Custom), no API for it ---
-  const needsWatchReminder = (i) => !i.simulate && i.repoCreated && !i.watchManual;
+  // Imported repositories existed before: their Watch is already set by their owner.
+  const needsWatchReminder = (i) => !i.simulate && i.repoCreated && !i.watchManual && !i.imported;
   router.get('/api/watch-reminders', () =>
     db
       .read()
@@ -1082,6 +1142,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (off) throw new ApiError(409, `Claude n’est pas activé sur « ${off.displayName} » (pas de claude.yml).`);
     if (config.dryRun) return { simulated: true, queued: list.length };
     const at = new Date().toISOString();
+    await groupUpdates(list.map((i) => i.id));
     await db.update((s) => {
       for (const integ of s.integrations.filter((i) => ids.includes(i.id))) {
         integ.featuresQueued = { at };
@@ -1129,6 +1190,67 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       }
     }
   }
+
+  // --- « Importer des dépôts existants »: Gladys integrations not launched from this app ---
+  const knownRepos = () => new Set(db.read().integrations.filter((i) => !i.simulate).map((i) => `${i.owner}/${i.repoName}`.toLowerCase()));
+
+  router.get('/api/import/candidates', async ({ auth: who }) => {
+    if (!githubTokenFor(who.user.id)) throw new ApiError(400, 'Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».');
+    const owner = await resolveOwner(who.user.id);
+    if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
+    return { owner, candidates: await findCandidates(ghFor(who.user.id), owner, knownRepos()) };
+  });
+
+  router.post('/api/import', async ({ body, auth: who }) => {
+    const repos = Array.isArray(body?.repos) ? body.repos.map(String).slice(0, 50) : [];
+    if (!repos.length) throw new ApiError(400, 'Aucun dépôt choisi.');
+    if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est importé.');
+    const gh = ghFor(who.user.id);
+    const token = claudeTokenFor(who.user.id);
+    const results = [];
+    for (const full of repos) {
+      const [owner, repoName] = full.split('/');
+      if (!owner || !repoName) {
+        results.push({ repo: full, status: 'error', message: 'nom de dépôt invalide' });
+        continue;
+      }
+      if (knownRepos().has(full.toLowerCase())) {
+        results.push({ repo: full, status: 'skipped', message: 'déjà dans « Mes intégrations »' });
+        continue;
+      }
+      try {
+        const fields = await importFields(gh, owner, repoName);
+        const notes = [];
+        // Claude's secret: only when asked (the repository may use someone else's subscription).
+        if (fields.claude && body?.claudeSecret && token) {
+          const path = `/repos/${owner}/${repoName}/actions/secrets`;
+          const key = await gh.get(`${path}/public-key`);
+          await gh.put(`${path}/CLAUDE_CODE_OAUTH_TOKEN`, { encrypted_value: await sealSecret(key.key, token), key_id: key.key_id });
+          notes.push('secret Claude enregistré');
+        }
+        const message = 'Dépôt importé : pas lancé depuis l’appli.';
+        const created = await runner.create({
+          ...fields,
+          simulate: false,
+          imported: { at: new Date().toISOString(), by: who.user.username },
+          repoCreated: true,
+          actions: {},
+          launchedBy: { id: who.user.id, username: who.user.username, virtual: Boolean(who.virtual) },
+          claudeTokenSource: fields.claude ? claudeSource(who.user.id) : null,
+          githubTokenSource: githubSource(who.user.id),
+        });
+        await patchInteg(created.id, (target) => {
+          for (const step of STEPS) target.steps[step.id] = { status: 'done', message };
+        });
+        if (!fields.claude) notes.push('pas de claude.yml : « Demander à Claude » indisponible');
+        if (fields.release) notes.push(`publiée en v${fields.release.version}`);
+        results.push({ repo: full, status: 'imported', id: created.id, message: notes.join(', ') || 'importée' });
+      } catch (err) {
+        results.push({ repo: full, status: 'error', message: err.message });
+      }
+    }
+    return { results };
+  });
 
   // « Terminer » (button, or automatic): Claude's work on a request for an integration
   // already published goes on to a pull request, a merge when its CI is green, then a new version.
@@ -1207,7 +1329,12 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     },
     tick() {
       if (config.dryRun) return Promise.resolve();
-      this.running ??= Promise.all([this.queue(), this.follow().catch((err) => log.warn(`Suivi « Terminer » : ${err.message}`))]).finally(() => {
+      this.running ??= Promise.all([
+        this.queue(),
+        this.follow()
+          .then(() => announceUpdateBatches())
+          .catch((err) => log.warn(`Suivi « Terminer » : ${err.message}`)),
+      ]).finally(() => {
         this.running = null;
       });
       return this.running;
@@ -1222,6 +1349,26 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       this.timer = null;
     },
   };
+
+  // « Terminer » in batch: the updates are grouped (one forum message once they are all out).
+  router.post('/api/features/finish', async ({ body }) => {
+    const ids = Array.isArray(body?.ids) ? body.ids.map(String).slice(0, 100) : [];
+    if (!ids.length) throw new ApiError(400, 'Aucune intégration choisie.');
+    const list = ids.map((id) => realInteg(id, { needIssue: false }));
+    if (config.dryRun) return { simulated: true };
+    await groupUpdates(list.map((i) => i.id));
+    const results = [];
+    for (const id of ids) {
+      const integ = db.read().integrations.find((i) => i.id === id);
+      if (runner.active.has(id)) {
+        results.push({ id, displayName: integ.displayName, outcome: 'error', text: 'Lancement en cours : attendez la fin.' });
+        continue;
+      }
+      const done = await finishFeaturesOf(integ, { merge: true, follow: true });
+      results.push({ id, displayName: integ.displayName, ...done });
+    }
+    return { results };
+  });
 
   router.post('/api/launches/:id/features/finish', async ({ params }) => {
     const integ = realInteg(params.id, { needIssue: false });
