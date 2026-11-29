@@ -3,6 +3,7 @@
 // reverse-proxy aware client info, static files.
 // -----------------------------------------------------------------------------
 
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -178,9 +179,20 @@ export async function serveStatic(req, res, root, path, basePath) {
       .toString('utf8')
       .replace(/<base href="[^"]*"\s*\/?>/, `<base href="${basePath}/" />`);
   }
+  // The page and its code (HTML, JS modules, CSS) are checked again on every load
+  // (ETag, 304 when unchanged): after an update, no old screen against a new server.
+  // Fonts and images, which do not change with the code, are kept a day.
+  const revalidate = /\.(html|js|css)$/.test(file);
+  const etag = `"${createHash('sha1').update(content).digest('base64url')}"`;
+  if (revalidate && req.headers['if-none-match'] === etag) {
+    res.writeHead(304, { etag, 'cache-control': 'no-cache' });
+    res.end();
+    return true;
+  }
   send(req, res, 200, content, {
     'content-type': MIME[extname(file)],
-    'cache-control': rel === 'index.html' ? 'no-cache' : 'public, max-age=300',
+    'cache-control': revalidate ? 'no-cache' : 'public, max-age=86400',
+    etag,
   });
   return true;
 }
