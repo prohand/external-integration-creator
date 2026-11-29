@@ -4,7 +4,7 @@
 // textContent (see `h()`), never with innerHTML.
 // -----------------------------------------------------------------------------
 
-import { api, emptyState, errorBox, extLink, field, formatDate, h, loading, pageHead, setView, statTiles } from './ui.js';
+import { api, ask, emptyState, errorBox, extLink, field, formatDate, h, loading, notify, notifyError, pageHead, setView, statTiles } from './ui.js';
 import { authDisabled, authStart, claudeGenerator, claudeTester, showAccount, showUsers, currentUser, isAdmin } from './auth.js';
 import { forumAccount } from './forum-account.js';
 
@@ -15,7 +15,25 @@ const state = {
   category: '',
   limits: { free: 60, progress: 60, exists: 60 },
   selection: new Map(), // ideas chosen for a batch: key -> name
+  showExists: readPref('showExists') === '1', // « Existe » column folded by default
 };
+
+/** Small per-browser preferences (folded panels…); never required. */
+function readPref(key) {
+  try {
+    return localStorage.getItem(`eic:${key}`);
+  } catch {
+    return null;
+  }
+}
+
+function writePref(key, value) {
+  try {
+    localStorage.setItem(`eic:${key}`, value);
+  } catch {
+    /* private window: not kept */
+  }
+}
 
 const BATCH_MAX = 10;
 
@@ -34,10 +52,11 @@ function categoryLabel(key) {
 
 // --- dashboard -----------------------------------------------------------------
 
+// The ideas you can launch first, the existing ones last (folded: nothing to do there).
 const COLUMNS = [
-  { key: 'exists', title: 'Existe', hint: 'Publiée, native ou déjà dans le store' },
-  { key: 'progress', title: 'En cours', hint: 'Quelqu’un travaille dessus' },
   { key: 'free', title: 'Libre', hint: 'Personne ne travaille dessus' },
+  { key: 'progress', title: 'En cours', hint: 'Quelqu’un travaille dessus' },
+  { key: 'exists', title: 'Existe', hint: 'Publiée, native ou déjà dans le store' },
 ];
 
 const PRIO_RANK = { P1: 1, P2: 2, P3: 3, P4: 4 };
@@ -86,7 +105,7 @@ function renderCard(item, column) {
               onchange: (e) => {
                 if (e.target.checked && state.selection.size >= BATCH_MAX) {
                   e.target.checked = false;
-                  alert(`${BATCH_MAX} idées au plus par lot.`);
+                  notify(`${BATCH_MAX} idées au plus par lot.`, { tone: 'warn' });
                   return;
                 }
                 if (e.target.checked) state.selection.set(item.key, item.name);
@@ -117,7 +136,7 @@ function renderCard(item, column) {
       : item.author
         ? h('p', { class: 'muted small' }, `Par ${item.author}`)
         : null,
-    (item.notes ?? []).map((note) => h('p', { class: 'note small' }, note)),
+    (item.notes ?? []).map((note) => h('p', { class: 'note small' }, h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '⚠'), note)),
     h(
       'div',
       { class: 'card-foot' },
@@ -139,7 +158,7 @@ async function quickLaunch(item, button) {
   const s = state.status;
   const simulated = s.dryRun || !s.realLaunch;
   if (!simulated && !s.owner) {
-    alert('Réglez d’abord un jeton GitHub (le vôtre dans « Mon compte », ou le jeton commun dans « Réglages ») et le compte cible.');
+    notify('Réglez d’abord un jeton GitHub (le vôtre dans « Mon compte », ou le jeton commun dans « Réglages ») et le compte cible.');
     return;
   }
   const repo = `${s.owner ?? 'votre-compte'}/${defaultRepoName(item.name)}`;
@@ -147,14 +166,14 @@ async function quickLaunch(item, button) {
     ? `Simuler le lancement de « ${item.name} » ? Rien ne sera créé.`
     : `Lancer « ${item.name} » ?\n\nLe dépôt public ${repo} va être créé sur GitHub, avec son issue de suivi` +
       `${s.claudeTokenSet ? `, et Claude se met au travail (${s.claudeTokenSource === 'personal' ? 'votre abonnement Claude' : 'jeton Claude commun'})` : ''}.\n\nTout est rempli depuis le tracker ; Claude rédige ensuite les descriptions.`;
-  if (!confirm(message)) return;
+  if (!(await ask(message, { ok: simulated ? 'Simuler' : 'Lancer' }))) return;
   button.disabled = true;
   try {
     const launch = await api('launches/quick', { method: 'POST', body: { ideaKey: item.key } });
     state.dashboard = null;
     location.hash = `#/suivi/${launch.id}`;
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
     button.disabled = false;
   }
 }
@@ -169,10 +188,37 @@ function renderColumns() {
       const filtered = sortItems(key, all.filter(matches));
       const shown = filtered.slice(0, state.limits[key]);
       const count = filtered.length === all.length ? `${all.length}` : `${filtered.length} / ${all.length}`;
+      // « Existe »: folded unless opened (or a search is typed).
+      const folded = key === 'exists' && !state.showExists && !state.search.trim();
+      const toggle =
+        key === 'exists'
+          ? h(
+              'button',
+              {
+                class: 'button small button-ghost',
+                type: 'button',
+                'aria-expanded': String(!folded),
+                onclick: () => {
+                  state.showExists = !state.showExists;
+                  writePref('showExists', state.showExists ? '1' : '0');
+                  renderColumns();
+                },
+              },
+              folded ? 'Afficher' : 'Replier',
+            )
+          : null;
+      if (folded) {
+        return h(
+          'section',
+          { class: `column column-${key} is-folded`, 'aria-label': title },
+          h('header', { class: 'column-head' }, h('h2', {}, title), h('span', { class: 'counter' }, count), toggle),
+          h('p', { class: 'muted small' }, `${hint} : rien à lancer ici.`),
+        );
+      }
       return h(
         'section',
         { class: `column column-${key}`, 'aria-label': title },
-        h('header', { class: 'column-head' }, h('h2', {}, title), h('span', { class: 'counter' }, count)),
+        h('header', { class: 'column-head' }, h('h2', {}, title), h('span', { class: 'counter' }, count), toggle),
         h('p', { class: 'muted small' }, hint),
         shown.length ? shown.map((item) => renderCard(item, key)) : h('p', { class: 'muted' }, 'Aucun résultat.'),
         filtered.length > shown.length
@@ -295,8 +341,9 @@ function renderBatchBar() {
         : `Lancer ${n} intégrations ?\n\n- ${names.join('\n- ')}\n\n${n} dépôts publics seront créés sur ${s.owner ?? '?'}, l’un après l’autre.` +
           `${announce.checked ? '\nAvant les lancements, un seul message « Je prends : » est posté sur le forum avec la liste (noms vérifiés d’abord).' : ''}` +
           `${claude.checked ? `\n\nClaude travaillera sur les ${n} dépôts en même temps : cela consomme vite les limites de l’abonnement.` : ''}`;
-      if (!confirm(message)) return;
-      e.currentTarget.disabled = true;
+      const launchButton = e.currentTarget;
+      if (!(await ask(message, { ok: `Lancer les ${n}` }))) return;
+      launchButton.disabled = true;
       try {
         const batch = await api('batches', {
           method: 'POST',
@@ -306,8 +353,8 @@ function renderBatchBar() {
         state.dashboard = null;
         location.hash = `#/lot/${batch.id}`;
       } catch (err) {
-        alert(err.message);
-        e.target.disabled = false;
+        notifyError(err.message);
+        launchButton.disabled = false;
       }
     },
   }, n < 2 ? 'Choisissez au moins 2 idées' : `Lancer le lot (${n})`);
@@ -513,17 +560,24 @@ async function showLaunch(key) {
   const owner = prefill.owner;
   const preview = h('div', { class: 'preview' });
   const checkBox = h('div', { class: 'check-box' }, loading('Vérification du nom…'));
+  // State of the name next to the preview: ✓ free, ✗ taken, … being checked.
+  let nameState = { tone: 'wait', text: 'Vérification…' };
   const renderPreview = () => {
     const repo = form.repoName || '…';
     preview.replaceChildren(
       owner
         ? h(
-            'dl',
-            { class: 'facts' },
-            h('dt', {}, 'Dépôt'),
-            h('dd', {}, h('code', {}, `https://github.com/${owner}/${repo}`)),
-            h('dt', {}, 'Image'),
-            h('dd', {}, h('code', {}, `ghcr.io/${owner}/${repo}:1.0.0`.toLowerCase())),
+            'div',
+            { class: 'preview-card' },
+            h('span', { class: `name-state name-${nameState.tone}` }, nameState.text),
+            h(
+              'dl',
+              { class: 'facts' },
+              h('dt', {}, 'Dépôt'),
+              h('dd', {}, h('code', {}, `github.com/${owner}/${repo}`)),
+              h('dt', {}, 'Image'),
+              h('dd', {}, h('code', {}, `ghcr.io/${owner}/${repo}:1.0.0`.toLowerCase())),
+            ),
           )
         : h(
             'p',
@@ -537,15 +591,24 @@ async function showLaunch(key) {
   let checkSeq = 0;
   const runCheck = debounce(async () => {
     const seq = ++checkSeq;
+    const setState = (tone, text) => {
+      nameState = { tone, text };
+      renderPreview();
+    };
     if (!form.displayName.trim() || !form.repoName.trim()) {
+      setState('wait', 'Saisissez un nom');
       checkBox.replaceChildren(h('p', { class: 'muted' }, 'Saisissez un nom.'));
       return;
     }
+    setState('wait', 'Vérification…');
     checkBox.replaceChildren(loading('Vérification du nom…'));
     try {
       const params = new URLSearchParams({ displayName: form.displayName, repoName: form.repoName, ideaKey: key });
       const report = await api(`check-name?${params}`);
       if (seq !== checkSeq) return;
+      if (report.conflicts) setState('bad', '✗ Nom déjà pris');
+      else if (report.unknown || report.mentions) setState('warn', '⚠ Nom libre, à vérifier');
+      else setState('ok', '✓ Nom libre');
       checkBox.replaceChildren(
         h(
           'p',
@@ -567,7 +630,10 @@ async function showLaunch(key) {
         renderChecks(report.checks),
       );
     } catch (err) {
-      if (seq === checkSeq) checkBox.replaceChildren(errorBox(err.message));
+      if (seq === checkSeq) {
+        setState('warn', '⚠ Vérification impossible');
+        checkBox.replaceChildren(errorBox(err.message));
+      }
     }
   }, 600);
 
@@ -724,10 +790,11 @@ async function showLaunch(key) {
     e.preventDefault();
     if (
       !form.simulate &&
-      !confirm(
+      !(await ask(
         `Lancer pour de vrai ?\n\nLe dépôt public ${owner ?? '?'}/${form.repoName} va être créé sur GitHub, avec ses réglages, son issue de suivi` +
           `${form.actions.claude ? ' et Claude' : ''}.`,
-      )
+        { ok: 'Lancer' },
+      ))
     ) {
       return;
     }
@@ -853,7 +920,7 @@ async function showLaunch(key) {
         checkBox,
       ),
       formError,
-      h('div', { class: 'form-actions' }, submit),
+      h('div', { class: 'form-actions launch-actions' }, submit),
       h(
         'p',
         { class: 'muted small' },
@@ -868,7 +935,7 @@ async function showLaunch(key) {
 
 // --- follow screen ---------------------------------------------------------------------
 
-const follow = { integ: null, tab: 'lancement', open: new Set(), live: {} };
+const follow = { integ: null, tab: 'lancement', open: new Set(), openLists: new Set(), live: {} };
 
 function linkOrText(href, label, simulated) {
   return simulated ? h('span', { class: 'link-off', title: 'Simulation : n’existe pas' }, label) : extLink(href, label);
@@ -939,28 +1006,60 @@ function renderStep(step, integ, { retryPath = `launches/${integ.id}/steps/${ste
       h('strong', {}, step.title),
       step.essential ? h('span', { class: 'badge', title: 'Une erreur ici arrête le lancement' }, 'essentielle') : null,
       h('span', { class: 'spacer' }),
-      h(
-        'button',
-        {
-          class: 'button small',
-          type: 'button',
-          disabled: busy || step.status === 'todo',
-          onclick: async (e) => {
-            e.target.disabled = true;
-            try {
-              await api(retryPath, { method: 'POST' });
-            } catch (err) {
-              alert(err.message);
-              e.target.disabled = false;
-            }
-          },
-        },
-        'Relancer',
-      ),
+      // « Relancer » only where something went wrong (an error, or a step to check again).
+      ['error', 'warning'].includes(step.status)
+        ? h(
+            'button',
+            {
+              class: `button small${step.status === 'error' ? ' button-primary' : ''}`,
+              type: 'button',
+              disabled: busy,
+              onclick: async (e) => {
+                const button = e.currentTarget;
+                button.disabled = true;
+                try {
+                  await api(retryPath, { method: 'POST' });
+                } catch (err) {
+                  notifyError(err.message);
+                  button.disabled = false;
+                }
+              },
+            },
+            'Relancer',
+          )
+        : null,
     ),
     step.message ? h('p', { class: 'step-msg' }, linkify(step.message)) : null,
     step.status !== 'todo' && (lines.length || preview || checks) ? details : null,
   );
+}
+
+/**
+ * Steps of a launch or a publication: the finished ones folded in one line
+ * (« ✓ 15 étapes faites »), the others (error, warning, running, to do) shown.
+ */
+function stepList(steps, integ, { publish = false, busy } = {}, key = 'launch') {
+  const options = (step) =>
+    publish ? { retryPath: `launches/${integ.id}/publish/${step.id}/retry`, busy } : {};
+  const running = steps.some((st) => st.status === 'running');
+  const finished = steps.filter((st) => ['done', 'skipped'].includes(st.status));
+  const fold = !running && finished.length >= 3;
+  const shown = fold ? steps.filter((st) => !finished.includes(st)) : steps;
+  const folded = fold
+    ? h(
+        'details',
+        {
+          class: 'steps-folded',
+          open: follow.openLists.has(key),
+          ontoggle: (e) => (e.currentTarget.open ? follow.openLists.add(key) : follow.openLists.delete(key)),
+        },
+        h('summary', {}, h('span', { class: 'steps-folded-mark', 'aria-hidden': 'true' }, '✓'),
+          `${finished.length} étape${finished.length > 1 ? 's' : ''} faite${finished.length > 1 ? 's' : ''}`,
+          h('span', { class: 'muted small' }, ' · voir le détail')),
+        h('ol', { class: 'steps' }, finished.map((step) => renderStep(step, integ, options(step)))),
+      )
+    : null;
+  return [folded, shown.length ? h('ol', { class: 'steps' }, shown.map((step) => renderStep(step, integ, options(step)))) : null];
 }
 
 /** "Publier": one click, then every publication step follows. */
@@ -987,21 +1086,22 @@ function renderPublish(integ) {
         const again = integ.release ? ` (nouvelle version après la v${integ.release.version})` : '';
         const restart = failed ? 'La publication repart du début (étapes déjà faites refaites, sans danger).\n\n' : '';
         if (
-          !confirm(
+          !(await ask(
             restart +
               `Publier « ${integ.displayName} » dans le store Gladys${again} ?\n\n` +
               'L’appli lance le contrôle du store, la release, vérifie l’image, ajoute le topic officiel, puis suit l’indexeur.',
-          )
+            { ok: 'Publier' },
+          ))
         ) {
           return;
         }
-        e.currentTarget.disabled = true;
+        button.disabled = true;
         try {
           follow.integ = await api(`launches/${integ.id}/publish`, { method: 'POST' });
           renderFollow();
         } catch (err) {
-          alert(err.message);
-          e.currentTarget.disabled = false;
+          notifyError(err.message);
+          button.disabled = false;
         }
       },
     },
@@ -1022,19 +1122,24 @@ function renderPublish(integ) {
       ? h('p', { class: 'muted small' }, 'Corrigez le problème indiqué (sur la branche principale si c’est un fichier du dépôt), puis cliquez sur « Relancer » sur l’étape en erreur : la publication reprend là où elle s’est arrêtée, sans refaire de version. Ou « Recommencer la publication » pour tout refaire.')
       : null,
     publish.stepList.length
-      ? h(
-          'ol',
-          { class: 'steps' },
-          publish.stepList.map((step) =>
-            renderStep(step, integ, { retryPath: `launches/${integ.id}/publish/${step.id}/retry`, busy: running }),
-          ),
-        )
+      ? stepList(publish.stepList, integ, { busy: running, publish: true }, 'publish')
       : h(
           'p',
           { class: 'muted small' },
           'Quand le développement est fusionné sur la branche principale : un clic lance le contrôle du store, la release, la vérification de l’image, le topic officiel et le suivi de l’indexeur.',
         ),
   );
+}
+
+/** « Lancement » tab: once the launch is over, the publication comes first (that is what is left to do). */
+function launchTab(integ) {
+  const launch = [stepProgress(integ.stepList), stepList(integ.stepList, integ)];
+  const over = ['done', 'warning'].includes(integ.status) && !integ.simulate;
+  if (!over) return [...launch, renderPublish(integ)];
+  return [
+    renderPublish(integ),
+    h('section', { class: 'launch-section' }, h('div', { class: 'follow-head' }, h('h2', {}, 'Lancement'), statusBadge(integ.status, OVERALL_LABELS)), launch),
+  ];
 }
 
 function renderFollow() {
@@ -1066,11 +1171,7 @@ function renderFollow() {
   const body =
     follow.tab === 'dev'
       ? renderDev()
-      : [
-          stepProgress(integ.stepList),
-          h('ol', { class: 'steps' }, integ.stepList.map((step) => renderStep(step, integ))),
-          renderPublish(integ),
-        ];
+      : launchTab(integ);
 
   setView(
     pageHead({
@@ -1142,10 +1243,10 @@ async function devAction(path, body, button) {
   if (button) button.disabled = true;
   try {
     const res = await api(`launches/${follow.integ.id}/dev/${path}`, { method: 'POST', body });
-    if (res.simulated) alert('Mode simulation (DRY_RUN) : rien n’a été envoyé.');
+    if (res.simulated) notify('Mode simulation (DRY_RUN) : rien n’a été envoyé.', { tone: 'warn' });
     return res;
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
     return null;
   } finally {
     if (button) button.disabled = false;
@@ -1570,7 +1671,7 @@ async function showBatch(id) {
 }
 
 // « Mes intégrations »: filters kept while moving between pages.
-const mine = { search: '', phase: '', list: [], features: {}, featuresError: null };
+const mine = { search: '', phase: '', list: [], features: {}, featuresError: null, todo: {} };
 
 const PHASES = {
   running: 'Lancement ou publication en cours',
@@ -1640,7 +1741,7 @@ async function runBatch(button, list, fn) {
     }
   }
   await loadMineFeatures({ force: true });
-  alert(lines.join('\n'));
+  notify(lines.join('\n'), { tone: lines.some((l) => l.startsWith('✗')) ? 'warn' : 'ok' });
 }
 
 function mineMatches(integ) {
@@ -1725,13 +1826,13 @@ async function askFeatures(integ, button, { quiet = false } = {}) {
   try {
     const done = await api(`launches/${integ.id}/features/request`, { method: 'POST' });
     if (done.simulated) {
-      if (!quiet) alert('Mode simulation : rien n’a été envoyé.');
+      if (!quiet) notify('Mode simulation : rien n’a été envoyé.', { tone: 'warn' });
       return false;
     }
     mine.features[integ.id] = { ...mine.features[integ.id], request: done.request };
     return true;
   } catch (err) {
-    if (!quiet) alert(err.message);
+    if (!quiet) notifyError(err.message);
     if (button) button.disabled = false;
     return false;
   }
@@ -1739,37 +1840,40 @@ async function askFeatures(integ, button, { quiet = false } = {}) {
 
 function mineRow(integ) {
   const repoUrl = integ.links?.repo || (integ.repoCreated ? `https://github.com/${integ.owner}/${integ.repoName}` : null);
-  const ask = canAskFeatures(integ)
+  // One strong button per row: « Terminer » when Claude's work waits, else the first request.
+  const finishable = canFinish(integ);
+  const askButton = canAskFeatures(integ)
     ? h(
         'button',
         {
-          class: `button small${mine.features[integ.id].request ? '' : ' button-primary'}`,
+          class: `button small${mine.features[integ.id].request || finishable ? '' : ' button-primary'}`,
           type: 'button',
           title: 'Met à jour CLAUDE.md et demande à Claude, dans l’issue de suivi, d’ajouter ce qui manque (et de vérifier transports et countries)',
           onclick: async (e) => {
             const missing = mine.features[integ.id].missing.map((k) => FEATURE_LABELS[k][1]).join(', ');
-            if (!confirm(`Demander à Claude d’ajouter à « ${integ.displayName} » : ${missing} ?`)) return;
-            if (await askFeatures(integ, e.currentTarget)) renderMineList();
+            const button = e.currentTarget;
+            if (!(await ask(`Demander à Claude d’ajouter à « ${integ.displayName} » : ${missing} ?`, { ok: 'Demander à Claude' }))) return;
+            if (await askFeatures(integ, button)) renderMineList();
           },
         },
         mine.features[integ.id].request ? 'Redemander à Claude' : 'Demander à Claude',
       )
     : null;
-  const finish = canFinish(integ)
+  const finish = finishable
     ? h(
         'button',
         {
-          class: 'button small',
+          class: 'button small button-primary',
           type: 'button',
           title: 'Ouvre la pull request de Claude, lance sa CI, la fusionne quand elle est verte, puis publie la nouvelle version (suivi automatique toutes les 2 minutes)',
           onclick: async (e) => {
             const button = e.currentTarget;
             button.disabled = true;
             try {
-              alert(`${integ.displayName} : ${await finishOne(integ)}`);
+              notify(await finishOne(integ), { title: integ.displayName, tone: 'ok' });
               await loadMineFeatures({ force: true });
             } catch (err) {
-              alert(err.message);
+              notifyError(err.message);
               button.disabled = false;
             }
           },
@@ -1780,11 +1884,18 @@ function mineRow(integ) {
   return h(
     'li',
     { class: 'mine-item' },
-    h('span', { class: 'mine-avatar', 'aria-hidden': 'true' }, (integ.displayName || '?').trim().charAt(0).toUpperCase()),
+    h('span', { class: `mine-avatar phase-${phaseOf(integ)}`, 'aria-hidden': 'true', title: PHASES[phaseOf(integ)] }, (integ.displayName || '?').trim().charAt(0).toUpperCase()),
     h(
       'div',
       { class: 'mine-main' },
-      h('a', { href: `#/suivi/${integ.id}`, class: 'mine-name' }, integ.displayName),
+      h(
+        'div',
+        { class: 'mine-title' },
+        h('a', { href: `#/suivi/${integ.id}`, class: 'mine-name' }, integ.displayName),
+        phaseBadge(integ),
+        integ.simulate ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
+        integ.imported ? h('span', { class: 'badge', title: `Dépôt existant importé le ${formatDate(integ.imported.at)}` }, 'Importée') : null,
+      ),
       h(
         'span',
         { class: 'muted small' },
@@ -1792,29 +1903,26 @@ function mineRow(integ) {
       ),
       featuresLine(integ),
     ),
-    phaseBadge(integ),
-    integ.simulate ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
-    integ.imported ? h('span', { class: 'badge', title: `Dépôt existant importé le ${formatDate(integ.imported.at)}` }, 'Importée') : null,
     h(
       'span',
       { class: 'row mine-actions' },
-      ask,
       finish,
-      h('a', { class: 'button small', href: `#/suivi/${integ.id}` }, 'Suivi'),
-      repoUrl && !integ.simulate ? h('a', { class: 'button small', href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
+      askButton,
+      h('a', { class: 'button small button-ghost', href: `#/suivi/${integ.id}` }, 'Suivi'),
+      repoUrl && !integ.simulate ? h('a', { class: 'button small button-ghost', href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
       integ.simulate
         ? h(
             'button',
             {
-              class: 'button small',
+              class: 'button small button-ghost',
               type: 'button',
               onclick: async () => {
-                if (!confirm(`Oublier la simulation « ${integ.displayName} » ?`)) return;
+                if (!(await ask(`Oublier la simulation « ${integ.displayName} » ?`, { ok: 'Oublier', danger: true }))) return;
                 try {
                   await api(`launches/${integ.id}`, { method: 'DELETE' });
                   showMine();
                 } catch (err) {
-                  alert(err.message);
+                  notifyError(err.message);
                 }
               },
             },
@@ -1870,8 +1978,9 @@ function renderMineList() {
             class: `button${primary ? ' button-primary' : ''}`,
             type: 'button',
             onclick: async (e) => {
-              if (!confirm(question)) return;
-              await runBatch(e.currentTarget, items, fn);
+              const button = e.currentTarget;
+              if (!(await ask(question))) return;
+              await runBatch(button, items, fn);
             },
           },
           label,
@@ -1886,18 +1995,19 @@ function renderMineList() {
             class: `button${primary ? ' button-primary' : ''}`,
             type: 'button',
             onclick: async (e) => {
-              if (!confirm(question)) return;
               const button = e.currentTarget;
+              if (!(await ask(question))) return;
               button.disabled = true;
               try {
                 const done = await api('features/queue', { method: 'POST', body: { ids: items.map((i) => i.id) } });
-                alert(
+                notify(
                   done.simulated
                     ? 'Mode simulation : rien n’a été envoyé.'
                     : `${done.sent} demande${done.sent > 1 ? 's' : ''} envoyée${done.sent > 1 ? 's' : ''} tout de suite, ${done.queued} en file d’attente : une à la fois par abonnement Claude, la suivante quand Claude a fini la précédente.`,
+                  { tone: done.simulated ? 'warn' : 'ok' },
                 );
               } catch (err) {
-                alert(err.message);
+                notifyError(err.message);
               }
               await loadMineFeatures({ force: true });
             },
@@ -2000,10 +2110,10 @@ async function showImport() {
     go.textContent = 'Import en cours…';
     try {
       const done = await api('import', { method: 'POST', body: { repos, claudeSecret: secret.checked } });
-      alert(done.results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${r.repo} : ${r.message}`).join('\n'));
+      notify(done.results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${r.repo} : ${r.message}`).join('\n'), { title: 'Import', tone: 'ok' });
       showMine();
     } catch (err) {
-      alert(err.message);
+      notifyError(err.message);
       refreshLabel();
     }
   });
@@ -2037,10 +2147,11 @@ async function loadMineFeatures({ force = false } = {}) {
 
 async function showMine() {
   closeStream();
-  const head = pageHead({
+  const headOptions = {
     title: 'Mes intégrations',
     intro: 'Les intégrations lancées depuis cette appli (ou importées depuis GitHub) : suivez leur lancement, leur développement et leur publication.',
-  });
+  };
+  const head = pageHead(headOptions);
   setView(head, loading());
   try {
     mine.list = await api('launches');
@@ -2104,13 +2215,30 @@ async function showMine() {
     },
     'Actualiser',
   );
-  setView(
-    head,
+  mine.todo = {};
+  const todo = h(
+    'details',
+    {
+      id: 'mine-todo',
+      class: 'todo',
+      hidden: true,
+      open: readPref('todoOpen') === '1',
+      ontoggle: (e) => writePref('todoOpen', e.currentTarget.open ? '1' : '0'),
+    },
+    h('summary', { class: 'todo-summary' }, h('strong', {}, 'À faire'), h('span', { class: 'todo-summary-text muted' })),
     h('div', { id: 'watch-reminders' }),
     h('div', { id: 'forum-batch' }),
-    h('div', { class: 'toolbar mine-toolbar' }, mine.list.length ? [search, phase, refresh] : null,
-      h('button', { class: 'button', type: 'button', title: 'Ajouter les intégrations Gladys du compte GitHub qui n’ont pas été lancées depuis l’appli', onclick: showImport }, 'Importer des dépôts existants')),
+  );
+  const importButton = h(
+    'button',
+    { class: 'button', type: 'button', title: 'Ajouter les intégrations Gladys du compte GitHub qui n’ont pas été lancées depuis l’appli', onclick: showImport },
+    'Importer des dépôts existants',
+  );
+  setView(
+    pageHead({ ...headOptions, actions: importButton }),
+    mine.list.length ? h('div', { class: 'toolbar mine-toolbar' }, search, phase, refresh) : null,
     h('div', { id: 'mine-import' }),
+    todo,
     h('div', { id: 'mine-list' }),
     batchList,
   );
@@ -2134,6 +2262,8 @@ async function renderWatchReminders() {
     host.replaceChildren(errorBox(err.message));
     return;
   }
+  mine.todo.watch = list.length;
+  updateTodo();
   if (!list.length) {
     host.replaceChildren();
     return;
@@ -2144,7 +2274,7 @@ async function renderWatchReminders() {
       await api('watch-reminders/done', { method: 'POST', body });
       renderWatchReminders();
     } catch (err) {
-      alert(err.message);
+      notifyError(err.message);
       button.disabled = false;
     }
   };
@@ -2168,7 +2298,10 @@ async function renderWatchReminders() {
         ? h('button', {
             class: 'button small',
             type: 'button',
-            onclick: (e) => confirm(`Marquer les ${n} dépôts comme faits ?`) && done({ all: true }, e.currentTarget),
+            onclick: async (e) => {
+              const button = e.currentTarget;
+              if (await ask(`Marquer les ${n} dépôts comme faits ?`)) done({ all: true }, button);
+            },
           }, 'Tout marquer comme fait')
         : null,
     ),
@@ -2201,7 +2334,7 @@ function batchSection(kind, batch, info) {
       onclick: async (e) => {
         const count = chosen.size;
         if (!count) return;
-        if (!confirm(`Poster ce message public dans le sujet des intégrations du forum Gladys (${count} intégration${count > 1 ? 's' : ''}) ?`)) return;
+        if (!(await ask(`Poster ce message public dans le sujet des intégrations du forum Gladys (${count} intégration${count > 1 ? 's' : ''}) ?`, { ok: 'Poster' }))) return;
         e.target.disabled = true;
         try {
           const done = await api('forum/batch', { method: 'POST', body: { kind, ids: [...chosen], raw: text.value } });
@@ -2279,6 +2412,24 @@ async function renderForumBatch() {
   host.replaceChildren(
     ...['reserve', 'release'].filter((kind) => info[kind].pending.length).map((kind) => batchSection(kind, info[kind], info)),
   );
+  mine.todo.reserve = info.reserve.pending.length;
+  mine.todo.release = info.release.pending.length;
+  updateTodo();
+}
+
+/** « À faire » block of « Mes intégrations »: one folded line with the counts, opened on demand. */
+function updateTodo() {
+  const box = document.getElementById('mine-todo');
+  if (!box) return;
+  const { watch = 0, reserve = 0, release = 0 } = mine.todo;
+  const parts = [
+    watch ? `${watch} alerte${watch > 1 ? 's' : ''} de sécurité à activer` : null,
+    reserve ? `${reserve} « Je prends » à annoncer` : null,
+    release ? `${release} sortie${release > 1 ? 's' : ''} à annoncer` : null,
+  ].filter(Boolean);
+  box.hidden = !parts.length;
+  const summary = box.querySelector('.todo-summary-text');
+  if (summary) summary.textContent = parts.join(' · ');
 }
 
 // --- settings ------------------------------------------------------------------------------
@@ -2319,8 +2470,8 @@ function applyClaudeBox() {
       class: 'button small',
       type: 'button',
       onclick: async (e) => {
-        if (!confirm('Mettre à jour le nombre de tours, le modèle et l’effort de Claude dans tous les dépôts déjà lancés, et autoriser les Actions à ouvrir ses pull requests ?')) return;
         const button = e.currentTarget;
+        if (!(await ask('Mettre à jour le nombre de tours, le modèle et l’effort de Claude dans tous les dépôts déjà lancés, et autoriser les Actions à ouvrir ses pull requests ?'))) return;
         button.disabled = true;
         result.replaceChildren(loading('Mise à jour des dépôts…'));
         try {
@@ -2418,18 +2569,44 @@ async function showSettings() {
     }, options.map(([value, label]) => h('option', { value, selected: settings[name] === value }, label)));
   const message = h('div');
 
+  // Save bar along the bottom of the screen: says whether something changed.
+  const saveText = h('span', { class: 'save-bar-text muted small' }, 'Aucune modification');
+  const saveButton = h('button', { class: 'button button-primary', type: 'submit', disabled: true }, 'Enregistrer');
+  const saveBar = h('div', { class: 'save-bar' }, saveText, saveButton);
+  const changed = () => {
+    const n = Object.keys(values).length;
+    saveText.textContent = n ? `${n} réglage${n > 1 ? 's' : ''} modifié${n > 1 ? 's' : ''} : pensez à enregistrer` : 'Aucune modification';
+    saveBar.classList.toggle('is-dirty', n > 0);
+    saveButton.disabled = !n;
+  };
+
   const onSubmit = async (e) => {
     e.preventDefault();
     message.replaceChildren();
+    saveButton.disabled = true;
     try {
       await api('settings', { method: 'PUT', body: values });
       state.status = await api('status');
       state.dashboard = null;
+      notify('Réglages enregistrés.', { tone: 'ok' });
       showSettings();
     } catch (err) {
       message.replaceChildren(errorBox(err.message));
+      saveButton.disabled = false;
     }
   };
+  const sections = [
+    ['reglages-github', 'GitHub'],
+    ['reglages-claude', 'Claude'],
+    ['reglages-auto', 'Automatisation'],
+    ['reglages-forum', 'Forum'],
+  ];
+  const summary = h(
+    'nav',
+    { class: 'section-nav', 'aria-label': 'Sections des réglages' },
+    sections.map(([id, label]) =>
+      h('a', { href: `#/reglages`, onclick: (e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, label)),
+  );
 
   setView(
     pageHead({
@@ -2452,14 +2629,15 @@ async function showSettings() {
       { label: 'Cache des sources', value: `${s.cacheMinutes} min` },
       { label: 'Version', value: s.version },
     ]),
+    summary,
     tokenCheckBox(),
     admin ? null : h('div', { class: 'alert alert-info' }, 'Lecture seule : seuls les administrateurs modifient les réglages et les jetons.'),
     h(
       'form',
-      { class: 'launch-form', onsubmit: onSubmit, inert: !admin },
+      { class: 'launch-form settings-form', onsubmit: onSubmit, oninput: changed, onchange: changed, onclick: () => setTimeout(changed), inert: !admin },
       h(
         'fieldset',
-        {},
+        { id: 'reglages-github' },
         h('legend', {}, 'GitHub'),
         authDisabled()
           ? null
@@ -2503,7 +2681,7 @@ async function showSettings() {
       ),
       h(
         'fieldset',
-        {},
+        { id: 'reglages-claude' },
         h('legend', {}, 'Claude : jeton commun (abonnement Pro, Max, Team ou Enterprise)'),
         authDisabled()
           ? null
@@ -2555,14 +2733,16 @@ async function showSettings() {
         }),
         admin ? applyClaudeBox() : null,
       ),
-      h('fieldset', {}, h('legend', {}, 'Forum Gladys'),
+      h('fieldset', { id: 'reglages-auto' }, h('legend', {}, 'Automatisation'),
         field('Fin du développement', choice('autoPublish', [
           ['merge', 'Tout automatique : fusion des pull requests à CI verte, puis publication'],
           ['publish', 'Publication automatique dès que vous fusionnez la pull request'],
           ['off', 'Manuelle (bouton « Publier »)'],
         ]), {
-          hint: 'Tout automatique : quand Claude a fini, l’appli ouvre sa pull request et lance la CI ; si la CI échoue, elle demande à Claude de corriger (3 fois au plus) ; si elle est verte, elle fusionne, puis publie (contrôle du store, release, topic, store) et annonce la sortie. Les pull requests de Dependabot à CI verte sont aussi fusionnées. Vérifié toutes les 5 minutes.',
+          hint: 'Vérifié toutes les 5 minutes. Tout automatique : quand Claude a fini, l’appli ouvre sa pull request et lance la CI ; si la CI échoue, elle demande à Claude de corriger (3 fois au plus) ; si elle est verte, elle fusionne, puis publie (contrôle du store, release, topic, store) et annonce la sortie. Les pull requests de Dependabot à CI verte sont aussi fusionnées.',
         }),
+      ),
+      h('fieldset', { id: 'reglages-forum' }, h('legend', {}, 'Forum Gladys'),
         field('Annonces sur le forum', choice('forumAnnounce', [
           ['auto', 'Automatiques'],
           ['manual', 'Manuelles (depuis « Mes intégrations »)'],
@@ -2578,7 +2758,7 @@ async function showSettings() {
         authDisabled() ? forumAccount({ showTopic: false, onChange: async () => { state.status = await api('status'); } }) : null,
       ),
       message,
-      h('div', { class: 'form-actions form-actions-sticky' }, h('button', { class: 'button button-primary', type: 'submit' }, 'Enregistrer')),
+      saveBar,
     ),
   );
 }
