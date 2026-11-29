@@ -1,9 +1,9 @@
 /* -----------------------------------------------------------------------------
    External Integration Studio — styles. No build step.
-   Look of iOS, colours of Gladys Assistant. Font: the Apple system font on
-   Apple devices; elsewhere Inter, served by the app itself (public/fonts, SIL
-   Open Font License): no request leaves the server. Light and dark themes
-   follow the system. The iOS touches are at the end of this file.
+   Look of Gladys Assistant 5. Font: the Apple system font on Apple devices;
+   elsewhere Inter, served by the app itself (public/fonts, SIL Open Font
+   License): no request leaves the server. Light and dark themes follow the
+   system. The Gladys 5 touches (glass, pills, left menu) end this file.
    -------------------------------------------------------------------------- */
 
 @font-face {
@@ -26,47 +26,58 @@
     U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-/* iOS look with the colours of Gladys Assistant: grouped grey background,
-   white rounded blocks without borders, Gladys blue (#467fcf) as the accent,
-   iOS status colours. Dark theme: the iOS dark greys on black. */
+/* Look of Gladys Assistant 5: a soft blue / peach / lavender scene, frosted
+   glass blocks (translucent white, white edge, large radius), pills, night blue
+   for the main actions. Dark theme: the same glass on a night blue scene. */
 :root {
-  --bg: #f2f2f7;
+  --bg: #f5f7fb;
   --bg-accent: none;
-  --surface: #ffffff;
-  --surface-2: #f7f7fa;
-  /* iOS « fill »: fields, secondary buttons, segmented controls. */
-  --fill: rgba(118, 118, 128, 0.12);
-  --fill-strong: rgba(118, 118, 128, 0.2);
-  --text: #1c1c1e;
-  --muted: #6e6e73;
-  --border: #e5e5ea;
-  --border-strong: #d1d1d6;
-  --ink: #467fcf;
+  --scene: radial-gradient(76% 78% at 12% -10%, rgba(126, 166, 233, 0.55), transparent 60%),
+    radial-gradient(62% 72% at 95% 8%, rgba(244, 190, 148, 0.5), transparent 55%),
+    radial-gradient(69% 89% at 85% 100%, rgba(187, 160, 228, 0.42), transparent 60%),
+    radial-gradient(62% 78% at 10% 105%, rgba(150, 200, 230, 0.4), transparent 60%);
+  --surface: rgba(255, 255, 255, 0.52);
+  --surface-2: rgba(255, 255, 255, 0.4);
+  --surface-solid: #ffffff;
+  /* Glass fill: fields, secondary buttons, chips, segmented controls. */
+  --fill: rgba(255, 255, 255, 0.52);
+  --fill-strong: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 18px 50px rgba(44, 62, 118, 0.13), 0 2px 8px rgba(44, 62, 118, 0.05);
+  --switch-off: rgba(28, 35, 52, 0.16);
+  --text: #1c2334;
+  --muted: #7c8396;
+  --border: rgba(28, 35, 52, 0.08);
+  --border-strong: rgba(28, 35, 52, 0.14);
+  --ink: #1c2334;
   --ink-text: #ffffff;
-  --ink-hover: #3a6cb5;
-  --primary: #467fcf;
-  --primary-hover: #3a6cb5;
-  --primary-soft: rgba(70, 127, 207, 0.1);
+  --ink-hover: #2c3650;
+  --primary: #3d6df0;
+  --primary-hover: #2f5bd7;
+  --primary-soft: rgba(61, 109, 240, 0.12);
   --primary-text: #ffffff;
-  --switch-on: #34c759;
+  --switch-on: #3d6df0;
   --exists: #8e8e93;
-  --progress: #ff9500;
-  --free: #34c759;
-  --warn-bg: #fff4e5;
-  --warn-text: #b25000;
-  --error-bg: #ffeceb;
-  --error-text: #d70015;
-  --info-bg: #ebf2fb;
-  --info-text: #2f64b0;
-  --ok-bg: #e9f8ee;
-  --ok-text: #248a3d;
-  --topbar-bg: rgba(249, 249, 251, 0.8);
+  --progress: #f59e0b;
+  --free: #22c55e;
+  --warn-bg: rgba(245, 158, 11, 0.14);
+  --warn-text: #a15c07;
+  --error-bg: rgba(239, 68, 68, 0.12);
+  --error-text: #c62828;
+  --info-bg: rgba(61, 109, 240, 0.12);
+  --info-text: #2f5bd7;
+  --ok-bg: rgba(34, 197, 94, 0.14);
+  --ok-text: #18794e;
+  --topbar-bg: rgba(255, 255, 255, 0.72);
   --shadow-sm: none;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-lg: 0 10px 30px -10px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.04);
-  --radius: 10px;
-  --radius-lg: 14px;
-  --ring: 0 0 0 3px rgba(70, 127, 207, 0.22);
+  --shadow: var(--glass-shadow);
+  --shadow-lg: 0 24px 60px rgba(44, 62, 118, 0.2), 0 2px 8px rgba(44, 62, 118, 0.06);
+  --radius: 14px;
+  --radius-lg: 26px;
+  --ring: 0 0 0 3px rgba(61, 109, 240, 0.22);
+  /* Left menu (computer): open, or folded to its icons. */
+  --side: 236px;
+  --side-folded: 76px;
   /* One width for the content of every page (the dashboard board alone is wider). */
   --content: 1100px;
   --mono: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Consolas, monospace;
@@ -75,40 +86,44 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #000000;
-    --bg-accent: none;
-    --surface: #1c1c1e;
-    --surface-2: #2c2c2e;
-    --fill: rgba(118, 118, 128, 0.24);
-    --fill-strong: rgba(118, 118, 128, 0.36);
-    --text: #f5f5f7;
-    --muted: #98989f;
-    --border: #2c2c2e;
-    --border-strong: #3a3a3c;
-    --ink: #5b93e6;
-    --ink-text: #ffffff;
-    --ink-hover: #75a6ee;
-    --primary: #6a9eea;
-    --primary-hover: #86b1f0;
-    --primary-soft: rgba(106, 158, 234, 0.16);
-    --primary-text: #ffffff;
-    --switch-on: #30d158;
+    --bg: #0d1120;
+    --scene: radial-gradient(76% 78% at 12% -10%, rgba(70, 100, 200, 0.45), transparent 60%),
+      radial-gradient(62% 72% at 95% 8%, rgba(160, 90, 120, 0.3), transparent 55%),
+      radial-gradient(69% 89% at 85% 100%, rgba(110, 80, 180, 0.35), transparent 60%);
+    --surface: rgba(32, 38, 58, 0.55);
+    --surface-2: rgba(32, 38, 58, 0.4);
+    --surface-solid: #1b2134;
+    --fill: rgba(255, 255, 255, 0.08);
+    --fill-strong: rgba(255, 255, 255, 0.14);
+    --glass-border: rgba(255, 255, 255, 0.09);
+    --glass-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+    --switch-off: rgba(255, 255, 255, 0.2);
+    --text: #eef1f8;
+    --muted: #98a0b5;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --ink: #eef1f8;
+    --ink-text: #141a2c;
+    --ink-hover: #ffffff;
+    --primary: #7d9cff;
+    --primary-hover: #9cb4ff;
+    --primary-soft: rgba(125, 156, 255, 0.16);
+    --primary-text: #141a2c;
+    --switch-on: #5b82f5;
     --exists: #8e8e93;
-    --progress: #ff9f0a;
-    --free: #30d158;
-    --warn-bg: rgba(255, 159, 10, 0.14);
-    --warn-text: #ffb340;
-    --error-bg: rgba(255, 69, 58, 0.14);
-    --error-text: #ff6961;
-    --info-bg: rgba(106, 158, 234, 0.16);
-    --info-text: #9cc0f4;
-    --ok-bg: rgba(48, 209, 88, 0.14);
-    --ok-text: #4cd471;
-    --topbar-bg: rgba(22, 22, 24, 0.78);
-    --shadow-sm: none;
-    --shadow: none;
-    --shadow-lg: 0 16px 40px -12px rgba(0, 0, 0, 0.7);
-    --ring: 0 0 0 3px rgba(106, 158, 234, 0.3);
+    --progress: #fbbf24;
+    --free: #4ade80;
+    --warn-bg: rgba(251, 191, 36, 0.14);
+    --warn-text: #fcd34d;
+    --error-bg: rgba(248, 113, 113, 0.14);
+    --error-text: #fca5a5;
+    --info-bg: rgba(125, 156, 255, 0.16);
+    --info-text: #b4c6ff;
+    --ok-bg: rgba(74, 222, 128, 0.14);
+    --ok-text: #86efac;
+    --topbar-bg: rgba(20, 25, 42, 0.72);
+    --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.6);
+    --ring: 0 0 0 3px rgba(125, 156, 255, 0.3);
     color-scheme: dark;
   }
 }
@@ -3744,40 +3759,22 @@ fieldset > p {
   padding-top: 0;
 }
 
+
 /* =============================================================================
-   iOS touches (colours: the tokens at the top of this file)
+   Gladys Assistant 5 touches (colours: the tokens at the top of this file)
    ========================================================================== */
 
-/* Large bold titles. */
+body {
+  background: var(--scene), var(--bg);
+  background-attachment: fixed;
+}
+
 h1 {
-  font-weight: 700;
+  font-weight: 650;
   letter-spacing: -0.022em;
 }
 
-/* Bars: frosted glass and a hairline. Not on phones: a blurred top bar would
-   hold the fixed tab bar inside it (containing block), see above. */
-.topbar {
-  border-bottom-color: color-mix(in srgb, var(--text) 12%, transparent);
-}
-
-@media (min-width: 641px) {
-  .topbar {
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    backdrop-filter: saturate(180%) blur(20px);
-  }
-}
-
-.nav a {
-  border-radius: 8px;
-}
-
-.nav a[aria-current] {
-  color: var(--primary);
-  background: var(--primary-soft);
-  font-weight: 600;
-}
-
-/* Blocks: white (dark grey at night) on the grouped background, rounded, no border. */
+/* Frosted glass blocks. */
 .card,
 .panel,
 .stat-tile,
@@ -3790,75 +3787,100 @@ h1 {
 .step,
 .mine-item,
 .empty-state,
+.column,
+.drawer,
+.dialog,
+dialog.modal,
 fieldset {
-  border-color: transparent;
+  background: var(--surface);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  backdrop-filter: blur(28px) saturate(1.6);
 }
 
 .card:hover {
-  border-color: transparent;
+  border-color: var(--glass-border);
+  box-shadow: var(--shadow-lg);
 }
 
-/* Fields: grey fill, no border, the accent ring on focus. */
+/* Cards inside a column: a lighter shadow (the column already has one). */
+.column .card {
+  box-shadow: 0 2px 8px rgba(44, 62, 118, 0.06);
+}
+
+/* Pills: fields, buttons, chips. */
 input:not([type='checkbox']):not([type='radio']),
-select,
-textarea {
+select {
+  border-radius: 999px;
   background-color: var(--fill);
-  border-color: transparent;
+  border: 1px solid var(--glass-border);
+  box-shadow: none;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+textarea {
+  border-radius: 18px;
+  background-color: var(--fill);
+  border: 1px solid var(--glass-border);
   box-shadow: none;
 }
 
 input:not([type='checkbox']):not([type='radio']):hover,
 select:hover,
 textarea:hover {
-  border-color: transparent;
+  border-color: var(--glass-border);
+  background-color: var(--fill-strong);
 }
 
 input:not([type='checkbox']):not([type='radio']):focus,
 select:focus,
 textarea:focus {
-  background-color: var(--surface);
+  background-color: var(--surface-solid);
   border-color: var(--primary);
   box-shadow: var(--ring);
 }
 
-/* Buttons: filled in Gladys blue, or grey fill with blue text. */
 .button {
-  border-color: transparent;
+  border-radius: 999px;
   background: var(--fill);
-  color: var(--primary);
+  border: 1px solid var(--glass-border);
+  color: var(--text);
   font-weight: 600;
   box-shadow: none;
 }
 
 .button:hover {
-  border-color: transparent;
   background: var(--fill-strong);
+  border-color: var(--glass-border);
 }
 
 .button:active {
   transform: scale(0.97);
-  opacity: 0.85;
 }
 
 .button-primary {
   background: var(--ink);
+  border-color: var(--ink);
   color: var(--ink-text);
-  box-shadow: none;
 }
 
 .button-primary:hover {
   background: var(--ink-hover);
+  border-color: var(--ink-hover);
 }
 
 .button-danger {
   background: var(--error-text);
+  border-color: var(--error-text);
   color: #fff;
 }
 
 .button-ghost {
   background: transparent;
+  border-color: transparent;
   color: var(--primary);
 }
 
@@ -3872,25 +3894,49 @@ textarea:focus {
   border-radius: 999px;
 }
 
-/* Segmented control, as on iOS. */
+.badge,
+.badge-cat {
+  border-radius: 999px;
+}
+
+/* Settings sections: chips floating on the scene (no solid strip behind them). */
+.section-nav {
+  background: none;
+}
+
+.section-nav a,
+.totals > * {
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border-radius: 999px;
+  background: var(--fill);
+  border: 1px solid var(--glass-border);
+}
+
+/* Segmented control: a glass bar, the current choice in a night blue pill. */
 .seg {
   background: var(--fill);
-  border-radius: 9px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  padding: 4px;
+}
+
+.seg-item {
+  border-radius: 999px;
 }
 
 .seg-item[aria-pressed='true'] {
-  background: var(--surface);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  background: var(--ink);
+  color: var(--ink-text);
+  box-shadow: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  .seg-item[aria-pressed='true'] {
-    background: #636366;
-    box-shadow: none;
-  }
+.seg-item[aria-pressed='true'] .seg-count {
+  color: inherit;
+  opacity: 0.7;
 }
 
-/* Check boxes: iOS switches. */
+/* Check boxes: switches. */
 input[type='checkbox'] {
   -webkit-appearance: none;
   appearance: none;
@@ -3902,7 +3948,7 @@ input[type='checkbox'] {
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: var(--fill-strong);
+  background: var(--switch-off);
   vertical-align: middle;
   cursor: pointer;
   transition: background 0.2s;
@@ -3917,7 +3963,7 @@ input[type='checkbox']::before {
   height: calc(1.45rem - 4px);
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   transition: transform 0.2s;
 }
 
@@ -3934,26 +3980,280 @@ input[type='checkbox']:disabled {
   cursor: default;
 }
 
-/* Phones: a large title, and the iOS tab bar (tint, no pill). */
+/* Account: initial in a round badge, name, logout as an icon. */
+.user-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.user-link {
+  min-width: 0;
+  gap: 0.6rem;
+}
+
+.user-logout {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+
+.user-logout-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.nav-fold {
+  display: none;
+}
+
+/* Computer: the menu in a glass column on the left, foldable to its icons. */
+@media (min-width: 641px) {
+  body:not(.logged-out) {
+    padding-left: var(--side);
+    transition: padding-left 0.2s;
+  }
+
+  body:not(.logged-out) .topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: var(--side);
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1.25rem;
+    padding: 1.25rem 0.75rem 1rem;
+    overflow: hidden auto;
+    background: var(--topbar-bg);
+    border-bottom: 0;
+    border-right: 1px solid var(--glass-border);
+    -webkit-backdrop-filter: blur(26px) saturate(1.5);
+    backdrop-filter: blur(26px) saturate(1.5);
+    transition: width 0.2s;
+  }
+
+  body:not(.logged-out) .brand {
+    padding: 0 0.5rem;
+  }
+
+  body:not(.logged-out) .brand-text {
+    display: flex;
+  }
+
+  body:not(.logged-out) .nav {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0.2rem;
+  }
+
+  body:not(.logged-out) .nav a {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.55rem 0.8rem;
+    border-radius: 12px;
+    font-size: 0.95rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  body:not(.logged-out) .nav-icon {
+    display: block;
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+
+  body:not(.logged-out) .nav a:hover {
+    background: var(--fill);
+    color: var(--text);
+  }
+
+  body:not(.logged-out) .nav a[aria-current] {
+    background: var(--surface-solid);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 2px 8px rgba(44, 62, 118, 0.08);
+  }
+
+  body:not(.logged-out) #mode {
+    margin-left: 0;
+    white-space: normal;
+    text-align: center;
+  }
+
+  body:not(.logged-out) .user-box {
+    margin: auto 0 0;
+    padding: 0.85rem 0.25rem 0;
+    border-top: 1px solid var(--border);
+  }
+
+  body:not(.logged-out) .user-link {
+    flex: 1;
+  }
+
+  body:not(.logged-out) .user-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Without an account box (accounts off), the fold button goes to the bottom itself. */
+  body:not(.logged-out) .user-box:empty + .nav-fold {
+    margin-top: auto;
+  }
+
+  body:not(.logged-out) .nav-fold {
+    display: inline-grid;
+    place-items: center;
+    align-self: flex-end;
+    width: 34px;
+    height: 34px;
+    margin-top: -0.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  body:not(.logged-out) .nav-fold:hover {
+    background: var(--fill);
+    color: var(--text);
+  }
+
+  body:not(.logged-out) .nav-fold svg {
+    transition: transform 0.2s;
+  }
+
+  /* Folded: the icons only (their names in tooltips). */
+  body.nav-folded:not(.logged-out) {
+    padding-left: var(--side-folded);
+  }
+
+  body.nav-folded:not(.logged-out) .topbar {
+    width: var(--side-folded);
+    padding-left: 0.6rem;
+    padding-right: 0.6rem;
+  }
+
+  body.nav-folded:not(.logged-out) .brand {
+    justify-content: center;
+    padding: 0;
+  }
+
+  body.nav-folded .brand-text,
+  body.nav-folded .nav-label,
+  body.nav-folded .user-name {
+    display: none !important;
+  }
+
+  body.nav-folded:not(.logged-out) .nav a {
+    justify-content: center;
+    padding: 0.6rem 0;
+  }
+
+  body.nav-folded:not(.logged-out) #mode {
+    font-size: 0.65rem;
+    padding: 0.25rem;
+  }
+
+  body.nav-folded:not(.logged-out) .user-box {
+    flex-direction: column;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  body.nav-folded:not(.logged-out) .user-link {
+    flex: none;
+  }
+
+  body.nav-folded:not(.logged-out) .nav-fold {
+    align-self: center;
+  }
+
+  body.nav-folded .nav-fold svg {
+    transform: rotate(180deg);
+  }
+
+  /* No top bar any more: settings sections stick to the top of the window. */
+  body:not(.logged-out) .section-nav {
+    top: 0.75rem;
+  }
+}
+
+@media (min-width: 641px) and (prefers-color-scheme: dark) {
+  body:not(.logged-out) .nav a[aria-current] {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+/* Phone: a floating glass bar, the current tab in a night blue pill. */
 @media (max-width: 640px) {
-  h1 {
-    font-size: 1.9rem;
+  .topbar {
+    background: var(--topbar-bg);
+    border-bottom-color: var(--glass-border);
   }
 
   .nav {
-    border-top-color: color-mix(in srgb, var(--text) 12%, transparent);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    backdrop-filter: saturate(180%) blur(20px);
+    left: 12px;
+    right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    padding: 6px;
+    border-radius: 999px;
+    justify-content: space-between;
+    background: var(--topbar-bg);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: blur(26px) saturate(1.5);
+    backdrop-filter: blur(26px) saturate(1.5);
   }
 
   .nav a,
   .nav a:hover {
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 0.45rem;
+    padding: 0.65rem 1rem;
+    border-radius: 999px;
+    font-size: 0.9rem;
     color: var(--muted);
     background: none;
   }
 
+  .nav a:not([aria-current]) .nav-label {
+    display: none;
+  }
+
   .nav a[aria-current] {
-    color: var(--primary);
-    background: none;
+    background: var(--ink);
+    color: var(--ink-text);
+  }
+
+  body {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+
+  .toasts {
+    bottom: calc(5.8rem + env(safe-area-inset-bottom));
+  }
+
+  .user-name {
+    display: none;
   }
 }
