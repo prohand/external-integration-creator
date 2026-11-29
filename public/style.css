@@ -1,7 +1,9 @@
 /* -----------------------------------------------------------------------------
-   External Integration Creator — styles. No build step.
-   Inter is served by the app itself (public/fonts, SIL Open Font License):
-   no request leaves the server. Light and dark themes follow the system.
+   External Integration Studio — styles. No build step.
+   Look of iOS, colours of Gladys Assistant. Font: the Apple system font on
+   Apple devices; elsewhere Inter, served by the app itself (public/fonts, SIL
+   Open Font License): no request leaves the server. Light and dark themes
+   follow the system. The iOS touches are at the end of this file.
    -------------------------------------------------------------------------- */
 
 @font-face {
@@ -24,41 +26,47 @@
     U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-/* A calm, ink-on-paper palette: neutral greys, one accent, muted status colours. */
+/* iOS look with the colours of Gladys Assistant: grouped grey background,
+   white rounded blocks without borders, Gladys blue (#467fcf) as the accent,
+   iOS status colours. Dark theme: the iOS dark greys on black. */
 :root {
-  --bg: #f7f7f5;
+  --bg: #f2f2f7;
   --bg-accent: none;
   --surface: #ffffff;
-  --surface-2: #fafaf9;
-  --text: #16171a;
-  --muted: #6b6e76;
-  --border: #e7e7e3;
-  --border-strong: #d4d4cf;
-  --ink: #16171a;
+  --surface-2: #f7f7fa;
+  /* iOS « fill »: fields, secondary buttons, segmented controls. */
+  --fill: rgba(118, 118, 128, 0.12);
+  --fill-strong: rgba(118, 118, 128, 0.2);
+  --text: #1c1c1e;
+  --muted: #6e6e73;
+  --border: #e5e5ea;
+  --border-strong: #d1d1d6;
+  --ink: #467fcf;
   --ink-text: #ffffff;
-  --ink-hover: #2c2e33;
-  --primary: #4453d6;
-  --primary-hover: #3542b8;
-  --primary-soft: rgba(68, 83, 214, 0.08);
+  --ink-hover: #3a6cb5;
+  --primary: #467fcf;
+  --primary-hover: #3a6cb5;
+  --primary-soft: rgba(70, 127, 207, 0.1);
   --primary-text: #ffffff;
-  --exists: #8b8e96;
-  --progress: #c07a17;
-  --free: #1f8a5c;
-  --warn-bg: #fbf5ea;
-  --warn-text: #8a5a12;
-  --error-bg: #fbf0ef;
-  --error-text: #a8322b;
-  --info-bg: #f1f2fc;
-  --info-text: #3a47b5;
-  --ok-bg: #eef7f2;
-  --ok-text: #1b6b48;
-  --topbar-bg: rgba(247, 247, 245, 0.82);
-  --shadow-sm: 0 1px 1px rgba(16, 17, 20, 0.03);
-  --shadow: 0 1px 2px rgba(16, 17, 20, 0.04), 0 0 0 1px rgba(16, 17, 20, 0.01);
-  --shadow-lg: 0 12px 32px -12px rgba(16, 17, 20, 0.14), 0 2px 6px rgba(16, 17, 20, 0.04);
-  --radius: 8px;
-  --radius-lg: 12px;
-  --ring: 0 0 0 3px rgba(68, 83, 214, 0.16);
+  --switch-on: #34c759;
+  --exists: #8e8e93;
+  --progress: #ff9500;
+  --free: #34c759;
+  --warn-bg: #fff4e5;
+  --warn-text: #b25000;
+  --error-bg: #ffeceb;
+  --error-text: #d70015;
+  --info-bg: #ebf2fb;
+  --info-text: #2f64b0;
+  --ok-bg: #e9f8ee;
+  --ok-text: #248a3d;
+  --topbar-bg: rgba(249, 249, 251, 0.8);
+  --shadow-sm: none;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 10px 30px -10px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --radius: 10px;
+  --radius-lg: 14px;
+  --ring: 0 0 0 3px rgba(70, 127, 207, 0.22);
   /* One width for the content of every page (the dashboard board alone is wider). */
   --content: 1100px;
   --mono: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Consolas, monospace;
@@ -67,37 +75,40 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0c0c0d;
+    --bg: #000000;
     --bg-accent: none;
-    --surface: #141416;
-    --surface-2: #101012;
-    --text: #ececee;
-    --muted: #8d9098;
-    --border: #232327;
-    --border-strong: #303036;
-    --ink: #ececee;
-    --ink-text: #0c0c0d;
-    --ink-hover: #ffffff;
-    --primary: #8e9bff;
-    --primary-hover: #aab4ff;
-    --primary-soft: rgba(142, 155, 255, 0.1);
-    --primary-text: #0c0c0d;
-    --exists: #80838b;
-    --progress: #e0a347;
-    --free: #4cc08a;
-    --warn-bg: rgba(224, 163, 71, 0.1);
-    --warn-text: #ebbd77;
-    --error-bg: rgba(232, 100, 90, 0.1);
-    --error-text: #f19a93;
-    --info-bg: rgba(142, 155, 255, 0.1);
-    --info-text: #b3bcff;
-    --ok-bg: rgba(76, 192, 138, 0.1);
-    --ok-text: #86d6ae;
-    --topbar-bg: rgba(12, 12, 13, 0.8);
+    --surface: #1c1c1e;
+    --surface-2: #2c2c2e;
+    --fill: rgba(118, 118, 128, 0.24);
+    --fill-strong: rgba(118, 118, 128, 0.36);
+    --text: #f5f5f7;
+    --muted: #98989f;
+    --border: #2c2c2e;
+    --border-strong: #3a3a3c;
+    --ink: #5b93e6;
+    --ink-text: #ffffff;
+    --ink-hover: #75a6ee;
+    --primary: #6a9eea;
+    --primary-hover: #86b1f0;
+    --primary-soft: rgba(106, 158, 234, 0.16);
+    --primary-text: #ffffff;
+    --switch-on: #30d158;
+    --exists: #8e8e93;
+    --progress: #ff9f0a;
+    --free: #30d158;
+    --warn-bg: rgba(255, 159, 10, 0.14);
+    --warn-text: #ffb340;
+    --error-bg: rgba(255, 69, 58, 0.14);
+    --error-text: #ff6961;
+    --info-bg: rgba(106, 158, 234, 0.16);
+    --info-text: #9cc0f4;
+    --ok-bg: rgba(48, 209, 88, 0.14);
+    --ok-text: #4cd471;
+    --topbar-bg: rgba(22, 22, 24, 0.78);
     --shadow-sm: none;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    --shadow-lg: 0 16px 40px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.3);
-    --ring: 0 0 0 3px rgba(142, 155, 255, 0.22);
+    --shadow: none;
+    --shadow-lg: 0 16px 40px -12px rgba(0, 0, 0, 0.7);
+    --ring: 0 0 0 3px rgba(106, 158, 234, 0.3);
     color-scheme: dark;
   }
 }
@@ -121,7 +132,8 @@ body {
   min-height: 100vh;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.55 Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* The Apple system font (San Francisco) on Apple devices, Inter (served by the app) elsewhere. */
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, 'Segoe UI', Roboto, sans-serif;
   font-feature-settings: 'cv11', 'ss01', 'ss03';
   letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
@@ -3730,4 +3742,218 @@ fieldset > p {
 .settings-sub:first-of-type {
   border-top: 0;
   padding-top: 0;
+}
+
+/* =============================================================================
+   iOS touches (colours: the tokens at the top of this file)
+   ========================================================================== */
+
+/* Large bold titles. */
+h1 {
+  font-weight: 700;
+  letter-spacing: -0.022em;
+}
+
+/* Bars: frosted glass and a hairline. Not on phones: a blurred top bar would
+   hold the fixed tab bar inside it (containing block), see above. */
+.topbar {
+  border-bottom-color: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+@media (min-width: 641px) {
+  .topbar {
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+}
+
+.nav a {
+  border-radius: 8px;
+}
+
+.nav a[aria-current] {
+  color: var(--primary);
+  background: var(--primary-soft);
+  font-weight: 600;
+}
+
+/* Blocks: white (dark grey at night) on the grouped background, rounded, no border. */
+.card,
+.panel,
+.stat-tile,
+.mine-table-box,
+.todo-box,
+.todo,
+.batch,
+.dev-card,
+.auth-card,
+.step,
+.mine-item,
+.empty-state,
+fieldset {
+  border-color: transparent;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+.card:hover {
+  border-color: transparent;
+}
+
+/* Fields: grey fill, no border, the accent ring on focus. */
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  background-color: var(--fill);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+input:not([type='checkbox']):not([type='radio']):hover,
+select:hover,
+textarea:hover {
+  border-color: transparent;
+}
+
+input:not([type='checkbox']):not([type='radio']):focus,
+select:focus,
+textarea:focus {
+  background-color: var(--surface);
+  border-color: var(--primary);
+  box-shadow: var(--ring);
+}
+
+/* Buttons: filled in Gladys blue, or grey fill with blue text. */
+.button {
+  border-color: transparent;
+  background: var(--fill);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.button:hover {
+  border-color: transparent;
+  background: var(--fill-strong);
+}
+
+.button:active {
+  transform: scale(0.97);
+  opacity: 0.85;
+}
+
+.button-primary {
+  background: var(--ink);
+  color: var(--ink-text);
+  box-shadow: none;
+}
+
+.button-primary:hover {
+  background: var(--ink-hover);
+}
+
+.button-danger {
+  background: var(--error-text);
+  color: #fff;
+}
+
+.button-ghost {
+  background: transparent;
+  color: var(--primary);
+}
+
+.button-ghost:hover {
+  background: var(--fill);
+  border-color: transparent;
+}
+
+.button.small,
+.small.button {
+  border-radius: 999px;
+}
+
+/* Segmented control, as on iOS. */
+.seg {
+  background: var(--fill);
+  border-radius: 9px;
+}
+
+.seg-item[aria-pressed='true'] {
+  background: var(--surface);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+
+@media (prefers-color-scheme: dark) {
+  .seg-item[aria-pressed='true'] {
+    background: #636366;
+    box-shadow: none;
+  }
+}
+
+/* Check boxes: iOS switches. */
+input[type='checkbox'] {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.4rem;
+  height: 1.45rem;
+  margin: 0 0.5rem 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill-strong);
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1.45rem - 4px);
+  height: calc(1.45rem - 4px);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 0.2s;
+}
+
+input[type='checkbox']:checked {
+  background: var(--switch-on);
+}
+
+input[type='checkbox']:checked::before {
+  transform: translateX(calc(2.4rem - 1.45rem));
+}
+
+input[type='checkbox']:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Phones: a large title, and the iOS tab bar (tint, no pill). */
+@media (max-width: 640px) {
+  h1 {
+    font-size: 1.9rem;
+  }
+
+  .nav {
+    border-top-color: color-mix(in srgb, var(--text) 12%, transparent);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+
+  .nav a,
+  .nav a:hover {
+    color: var(--muted);
+    background: none;
+  }
+
+  .nav a[aria-current] {
+    color: var(--primary);
+    background: none;
+  }
 }
