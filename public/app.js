@@ -1499,14 +1499,14 @@ async function showBatch(id) {
       }),
       h('div', { class: 'step-progress' },
         h('progress', { max: batch.launches.length, value: finished, 'aria-label': 'Avancement du lot' }),
-        h('span', { class: 'muted small' }, `${finished} / ${batch.launches.length} terminés`)),
+        h('span', { class: 'muted small' }, `${finished} / ${batch.launches.length} lancements terminés`)),
       h('ul', { class: 'mine' }, batch.launches.map((l) =>
         h('li', { class: 'mine-item' },
           h('span', { class: 'mine-avatar', 'aria-hidden': 'true' }, (l.displayName || '?').trim().charAt(0).toUpperCase()),
           h('div', { class: 'mine-main' },
             l.status === 'gone' ? h('span', { class: 'mine-name' }, l.displayName) : h('a', { href: `#/suivi/${l.id}`, class: 'mine-name' }, l.displayName),
             h('span', { class: 'muted small' }, l.message ?? l.repo ?? '')),
-          statusBadge(l.status, labels)))),
+          ['waiting', 'gone'].includes(l.status) ? statusBadge(l.status, labels) : phaseBadge(l)))),
       forum?.status === 'posted'
         ? h('div', { class: 'alert alert-ok' }, `Message « Je prends : » posté sur le forum avant les lancements, pour ${forum.count} intégration${forum.count > 1 ? 's' : ''} : `, extLink(forum.url, `message n° ${forum.postNumber}`))
         : forum
@@ -1514,7 +1514,9 @@ async function showBatch(id) {
           : null,
       batch.status !== 'done'
         ? h('div', { class: 'alert alert-info' }, 'Lancements en cours…')
-        : h('div', { class: 'alert alert-ok' }, batch.simulate ? 'Simulation terminée : rien n’a été créé ni posté.' : 'Lot terminé.'),
+        : h('div', { class: 'alert alert-ok' }, batch.simulate
+            ? 'Simulation terminée : rien n’a été créé ni posté.'
+            : 'Lancements terminés : Claude développe maintenant chaque intégration (voir le badge de chacune), puis vient la publication.'),
       batch.status === 'done' && !batch.simulate
         ? h('div', { class: 'alert alert-info' },
             'Pensez à activer les alertes de sécurité (Watch → Custom → Security alerts) sur les nouveaux dépôts : la liste est dans ',

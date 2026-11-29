@@ -37,6 +37,8 @@ test('a real batch: ONE « Je prends » posted before the launches, then the lau
 
     const done = await settleBatch(world, body.id);
     assert.deepEqual(done.launches.map((l) => l.status), ['done', 'done', 'done'], JSON.stringify(done.launches));
+    // What comes next (badge « En développement »): not published yet.
+    assert.deepEqual(done.launches.map((l) => [l.publish.status, l.release, l.simulate]), Array(3).fill([null, null, false]));
     assert.equal(topicPosts(world).length, before + 1, 'still one message');
     const launches = await Promise.all(done.launches.map(async (l) => (await world.call('GET', `launches/${l.id}`)).body));
     for (const integ of launches) {
