@@ -62,7 +62,20 @@ app.server.listen(config.port, config.host, () => {
     `External Integration Studio à l'écoute sur ${config.host}:${config.port}${config.basePath || ''}/` +
       `${config.dryRun ? ' (mode simulation)' : ''}${config.noPassword ? ' (comptes désactivés : NO_PASSWORD=true)' : ' (comptes actifs)'}`,
   );
+  // In Docker, « 0.0.0.0:3000 » above is inside the container: say where the
+  // port is published on the host (docker-compose.yml: 127.0.0.1 unless BIND_ADDRESS).
+  if (process.env.EIS_DOCKER) log.info(publishedHint(process.env));
 });
+
+function publishedHint(env) {
+  const bind = env.BIND_ADDRESS || '127.0.0.1';
+  const port = env.HOST_PORT || '3000';
+  if (bind !== '127.0.0.1' && bind !== 'localhost') return `Port publié par docker compose (d'après .env) : ${bind}:${port}`;
+  return (
+    `Port publié par docker compose (d'après .env) : 127.0.0.1:${port}, donc joignable depuis ce serveur seulement (http://localhost:${port}). ` +
+    'Depuis un autre poste : un reverse proxy, ou BIND_ADDRESS=0.0.0.0 dans .env puis « docker compose up -d ».'
+  );
+}
 
 // Read the tracker headers at startup: a format change shows up right away.
 app.sources.tracker().then(

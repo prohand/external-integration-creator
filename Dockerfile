@@ -7,7 +7,8 @@ FROM node:22-alpine
 ENV NODE_ENV=production \
     PORT=3000 \
     DATA_DIR=/data \
-    TZ=Europe/Paris
+    TZ=Europe/Paris \
+    EIS_DOCKER=1
 
 WORKDIR /app
 

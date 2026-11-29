@@ -16,6 +16,7 @@ const state = {
   limits: { free: 60, progress: 60, exists: 60 },
   selection: new Map(), // ideas chosen for a batch: key -> name
   showExists: readPref('showExists') === '1', // « Existe » column folded by default
+  showHidden: readPref('showHidden') === '1', // ideas put aside with « Masquer »
 };
 
 /** Small per-browser preferences (folded panels…); never required. */
@@ -81,7 +82,13 @@ const COLUMNS = [
 
 const PRIO_RANK = { P1: 1, P2: 2, P3: 3, P4: 4 };
 
+/** Put aside with « Masquer » (per account, see /api/ideas/hidden). */
+function isHidden(item) {
+  return Boolean(state.dashboard?.hidden?.includes(item.key));
+}
+
 function matches(item) {
+  if (!state.showHidden && isHidden(item)) return false;
   if (state.category && !item.categories?.includes(state.category)) return false;
   if (!state.search) return true;
   const haystack = normalize(
@@ -108,9 +115,23 @@ function renderCard(item, column) {
   if (item.docUrl) links.push(extLink(item.docUrl, 'Doc HA'));
   if (item.repo) links.push(extLink(`https://github.com/${item.repo}`, item.repo));
 
+  const hidden = isHidden(item);
+  const hideButton =
+    column === 'free' || hidden
+      ? h(
+          'button',
+          {
+            class: 'button small button-ghost',
+            type: 'button',
+            title: hidden ? 'Remettre cette idée dans la liste' : 'Mettre cette idée de côté (Bluetooth, WebRTC… pas pour maintenant). Bouton « Masquées » pour la revoir.',
+            onclick: (e) => hideIdeas([item.key], !hidden, e.currentTarget, item.name),
+          },
+          hidden ? 'Réafficher' : 'Masquer',
+        )
+      : null;
   return h(
     'article',
-    { class: `card card-${column}${state.selection.has(item.key) ? ' card-picked' : ''}` },
+    { class: `card card-${column}${state.selection.has(item.key) ? ' card-picked' : ''}${hidden ? ' card-hidden' : ''}` },
     h(
       'div',
       { class: 'card-head' },
@@ -145,6 +166,7 @@ function renderCard(item, column) {
         { class: `badge status${item.unknownStatus ? ' badge-warn' : ''}`, title: item.unknownStatus ? 'Statut inconnu de l’appli' : null },
         item.status,
       ),
+      hidden ? h('span', { class: 'badge badge-warn' }, 'Masquée') : null,
       item.reservedLocally ? h('span', { class: 'badge badge-info' }, 'Réservée ici') : null,
       (item.categories ?? []).map((c) => h('span', { class: 'badge badge-cat' }, categoryLabel(c))),
       item.noHardware ? h('span', { class: 'badge' }, 'Sans matériel') : null,
@@ -165,12 +187,83 @@ function renderCard(item, column) {
         ? h(
             'span',
             { class: 'card-actions' },
+            hideButton,
             h('a', { class: 'small', href: `#/lancer/${encodeURIComponent(item.key)}` }, 'Personnaliser…'),
             h('button', { class: 'button button-primary', type: 'button', onclick: (e) => quickLaunch(item, e.currentTarget) }, 'Lancer'),
           )
-        : null,
+        : hideButton
+          ? h('span', { class: 'card-actions' }, hideButton)
+          : null,
     ),
   );
+}
+
+/** « Masquer » / « Réafficher » one idea or several (kept on the server, per account). */
+async function hideIdeas(keys, hide, button, name) {
+  if (button) button.disabled = true;
+  try {
+    const { hidden } = await api('ideas/hidden', { method: 'PUT', body: { keys, hidden: hide } });
+    state.dashboard.hidden = hidden;
+    if (hide) {
+      for (const k of keys) state.selection.delete(k);
+      renderBatchBar();
+    }
+    renderColumns();
+    if (hide) {
+      const many = keys.length > 1;
+      notify(`${many ? `${keys.length} idées masquées.` : `« ${name} » masquée.`}\nBouton « Masquées » en haut pour ${many ? 'les' : 'la'} revoir.`, { tone: 'ok' });
+    }
+  } catch (err) {
+    notifyError(err.message);
+    if (button) button.disabled = false;
+  }
+}
+
+/** Above the columns: show the hidden ideas again, or hide all the free ideas of a search. */
+function renderHiddenTools() {
+  const host = document.getElementById('hidden-tools');
+  const data = state.dashboard;
+  if (!host || !data) return;
+  const count = data.hidden?.length ?? 0;
+  const filtering = Boolean(state.search.trim() || state.category);
+  const free = filtering ? data.columns.free.filter((item) => matches(item) && !isHidden(item)) : [];
+  // replaceChildren() would write « null »: empty parts dropped first.
+  const parts = [
+    count
+      ? h(
+          'button',
+          {
+            class: `button small${state.showHidden ? ' button-primary' : ' button-ghost'}`,
+            type: 'button',
+            'aria-pressed': String(state.showHidden),
+            title: state.showHidden ? 'Ne plus montrer les idées masquées' : 'Montrer aussi les idées masquées',
+            onclick: () => {
+              state.showHidden = !state.showHidden;
+              writePref('showHidden', state.showHidden ? '1' : '0');
+              renderColumns();
+            },
+          },
+          `Masquées (${count})`,
+        )
+      : null,
+    free.length
+      ? h(
+          'button',
+          {
+            class: 'button small button-ghost',
+            type: 'button',
+            title: 'Masque toutes les idées « Libre » de cette recherche (Bluetooth, WebRTC…)',
+            onclick: async (e) => {
+              const n = free.length;
+              if (!(await ask(`Masquer ${n > 1 ? `les ${n} idées « Libre »` : 'l’idée « Libre »'} de cette recherche ?`, { ok: 'Masquer' }))) return;
+              await hideIdeas(free.map((item) => item.key), true, e.currentTarget);
+            },
+          },
+          free.length > 1 ? `Masquer ces ${free.length} idées` : 'Masquer cette idée',
+        )
+      : null,
+  ];
+  host.replaceChildren(...parts.filter(Boolean));
 }
 
 /** One click: everything is filled from the tracker, one confirmation. */
@@ -202,6 +295,7 @@ function renderColumns() {
   const data = state.dashboard;
   const host = document.getElementById('columns');
   if (!host || !data) return;
+  renderHiddenTools();
   host.replaceChildren(
     ...COLUMNS.map(({ key, title, hint }) => {
       const all = data.columns[key];
@@ -326,6 +420,7 @@ function renderDashboard() {
       search,
       select,
       refresh,
+      h('span', { id: 'hidden-tools', class: 'hidden-tools' }),
       h('span', { class: 'muted small' }, `Tracker lu le ${formatDate(data.fetchedAt)}`),
     ),
     data.warning ? h('div', { class: 'alert alert-warn' }, data.warning) : null,
@@ -2136,30 +2231,33 @@ function mineRow(integ) {
         'Terminer',
       )
     : null;
-  // A simulation, or a repository deleted on GitHub: removed from the list (nothing on GitHub).
+  // Removed from the list only: nothing is done on GitHub (simulation, repository
+  // deleted on GitHub, or a duplicate / a repository not to follow here).
   const gone = !integ.simulate && Boolean(mine.features[integ.id]?.gone);
-  const forget = integ.simulate || gone
-    ? h(
-        'button',
-        {
-          class: 'button small button-ghost',
-          type: 'button',
-          onclick: async () => {
-            const question = gone
-              ? `Le dépôt ${integ.owner}/${integ.repoName} n’existe plus sur GitHub. Retirer « ${integ.displayName} » de la liste ?`
-              : `Oublier la simulation « ${integ.displayName} » ?`;
-            if (!(await ask(question, { ok: 'Oublier', danger: true }))) return;
-            try {
-              await api(`launches/${integ.id}`, { method: 'DELETE' });
-              showMine();
-            } catch (err) {
-              notifyError(err.message);
-            }
-          },
-        },
-        'Oublier',
-      )
-    : null;
+  const forget = h(
+    'button',
+    {
+      class: 'button small button-ghost',
+      type: 'button',
+      title: integ.simulate || gone ? null : 'Retire l’intégration de cette liste. Le dépôt reste sur GitHub, rien n’y est changé.',
+      onclick: async () => {
+        const question = integ.simulate
+          ? `Oublier la simulation « ${integ.displayName} » ?`
+          : gone
+            ? `Le dépôt ${integ.owner}/${integ.repoName} n’existe plus sur GitHub. Retirer « ${integ.displayName} » de la liste ?`
+            : `Retirer « ${integ.displayName} » de la liste ?\n\nLe dépôt ${integ.owner}/${integ.repoName} reste sur GitHub : rien n’y est changé. ` +
+              'L’appli ne le suit plus (Claude, publication, issues et PR). Vous pourrez le reprendre avec « Importer » : il y sera décoché.';
+        if (!(await ask(question, { ok: integ.simulate ? 'Oublier' : 'Retirer', danger: true }))) return;
+        try {
+          await api(`launches/${integ.id}`, { method: 'DELETE' });
+          showMine();
+        } catch (err) {
+          notifyError(err.message);
+        }
+      },
+    },
+    integ.simulate ? 'Oublier' : 'Retirer',
+  );
   const own = isOwnRepo(integ);
   const type = typeOf(integ);
   return h(
@@ -2535,7 +2633,8 @@ function importChooser(found, refresh) {
       emptyState('inbox', 'Rien à importer', shared ? 'Aucune autre intégration Gladys avec vos droits : voyez aussi l’onglet « Invitations ».' : `Toutes les intégrations Gladys de ${found.owner} sont déjà dans la liste.`),
       skipped);
   }
-  const boxes = found.candidates.map((c) => ({ c, input: h('input', { type: 'checkbox', checked: true }) }));
+  // Removed from « Mes intégrations » on purpose (« Retirer »): offered, but not checked.
+  const boxes = found.candidates.map((c) => ({ c, input: h('input', { type: 'checkbox', checked: !c.removed }) }));
   // Filter of the list: hides rows, never unchecks them.
   const filter = h('input', {
     type: 'search',
@@ -2611,6 +2710,7 @@ function importChooser(found, refresh) {
       h('button', { class: 'button button-ghost small', type: 'button', onclick: checkAll(false) }, 'Tout décocher')),
     h('ul', { class: 'import-list' }, boxes.map(({ c, input }) =>
       h('li', {}, h('label', {}, input, h('strong', {}, c.displayName),
+        c.removed ? h('span', { class: 'badge badge-warn', title: 'Retiré de « Mes intégrations » : cochez-le pour le reprendre' }, 'Retiré') : null,
         h('span', { class: 'muted small' }, `${c.owner}/${c.repoName}${c.version ? ` · v${c.version}` : ''}${c.private ? ' · privé' : ''}`))))),
     skipped,
     h('label', { class: 'small import-secret' }, secret, ' Enregistrer mon jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN des dépôts qui ont claude.yml (remplace le secret actuel)'),

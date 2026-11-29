@@ -656,20 +656,68 @@ test('an integration whose repository was deleted on GitHub is shown as such and
     const { results } = (await world.call('POST', 'import', { repos: ['alice/gladys-ultenic', 'alice/gladys-kept'] })).body;
     const [deleted, kept] = results.map((r) => r.id);
 
-    // The repository still exists: it cannot be forgotten.
-    assert.equal((await world.call('DELETE', `launches/${deleted}`)).status, 409);
-
     gh.repos.delete('alice/gladys-ultenic');
     const features = (await world.call('GET', 'features?force=1')).body;
     assert.equal(features[deleted].gone, true);
     assert.match(features[deleted].error, /introuvable/);
     assert.ok(!features[kept].gone);
 
-    assert.equal((await world.call('DELETE', `launches/${kept}`)).status, 409, 'existing repository: kept');
-    assert.equal((await world.call('DELETE', `launches/${deleted}`)).status, 200);
+    const forgotten = await world.call('DELETE', `launches/${deleted}`);
+    assert.equal(forgotten.status, 200);
+    assert.equal(forgotten.body.kept, false, 'repository gone: not remembered');
     const ids = (await world.call('GET', 'launches')).body.map((i) => i.id);
     assert.ok(!ids.includes(deleted));
     assert.ok(ids.includes(kept));
+    assert.deepEqual(world.app.db.read().removedRepos ?? [], []);
+  } finally {
+    await world.close();
+  }
+});
+
+test('« Retirer de la liste »: a repository still on GitHub leaves « Mes intégrations », and the import no longer checks it', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const manifest = withFeatures(TEMPLATE_MANIFEST, {});
+    gh.addRepo('alice/gladys-twin', { 'gladys-assistant-integration.json': manifest });
+    const { results } = (await world.call('POST', 'import', { repos: ['alice/gladys-twin'] })).body;
+    const id = results[0].id;
+
+    const removed = await world.call('DELETE', `launches/${id}`);
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+    assert.equal(removed.body.kept, true);
+    assert.ok(gh.repos.has('alice/gladys-twin'), 'nothing done on GitHub');
+    assert.ok(!(await world.call('GET', 'launches')).body.some((i) => i.id === id));
+
+    // Still offered by the import, but flagged (not checked by default).
+    const offered = (await world.call('GET', 'import/candidates')).body.candidates;
+    const twin = offered.find((c) => c.repoName === 'gladys-twin');
+    assert.ok(twin, JSON.stringify(offered));
+    assert.equal(twin.removed, true);
+
+    // Imported again on purpose: no longer flagged.
+    assert.equal((await world.call('POST', 'import', { repos: ['alice/gladys-twin'] })).body.results[0].status, 'imported');
+    assert.deepEqual(world.app.db.read().removedRepos, []);
+  } finally {
+    await world.close();
+  }
+});
+
+test('dashboard: ideas hidden by a person (« Masquer »), shown again with « Réafficher »', async () => {
+  const world = await startWorld();
+  try {
+    const dash = (await world.call('GET', 'dashboard')).body;
+    assert.deepEqual(dash.hidden, []);
+    const keys = dash.columns.free.slice(0, 2).map((c) => c.key);
+    assert.equal(keys.length, 2);
+
+    assert.equal((await world.call('PUT', 'ideas/hidden', { keys: [] })).status, 400);
+    assert.deepEqual((await world.call('PUT', 'ideas/hidden', { keys, hidden: true })).body.hidden.sort(), [...keys].sort());
+    assert.deepEqual((await world.call('GET', 'dashboard')).body.hidden.sort(), [...keys].sort());
+    assert.deepEqual((await world.call('POST', 'refresh')).body.hidden.sort(), [...keys].sort(), 'kept after « Actualiser »');
+
+    assert.deepEqual((await world.call('PUT', 'ideas/hidden', { keys: [keys[0]], hidden: false })).body.hidden, [keys[1]]);
+    assert.deepEqual((await world.call('PUT', 'ideas/hidden', { keys: [keys[1]], hidden: false })).body.hidden, []);
   } finally {
     await world.close();
   }
@@ -721,13 +769,14 @@ test('« Issues et PR »: open issues and pull requests of the integrations, rea
     const pr = body.items.find((i) => i.kind === 'pr');
     assert.equal(pr.bot, true, 'Dependabot is a robot');
     assert.equal(body.owner, 'alice');
-    assert.deepEqual(gh.searches.map((q) => q.match(/user:(\S+)/)[1]).sort(), ['alice', 'bob'], 'one search per owner');
+    // One search per owner and per kind: GitHub refuses a query without is:issue or is:pr (422).
+    assert.deepEqual(gh.searches.map((q) => `${q.match(/user:(\S+)/)[1]} ${q.match(/is:(issue|pr)\b/)[1]}`).sort(), ['alice issue', 'alice pr', 'bob issue', 'bob pr']);
 
     // Kept 5 minutes; « Actualiser » reads again.
     await world.call('GET', 'threads');
-    assert.equal(gh.searches.length, 2);
-    await world.call('GET', 'threads?refresh=1');
     assert.equal(gh.searches.length, 4);
+    await world.call('GET', 'threads?refresh=1');
+    assert.equal(gh.searches.length, 8);
   } finally {
     await world.close();
   }

@@ -44,6 +44,7 @@ mkdir external-integration-studio && cd external-integration-studio
 curl -fsSLO https://raw.githubusercontent.com/prohand/external-integration-studio/main/docker-compose.yml
 curl -fsSL -o .env https://raw.githubusercontent.com/prohand/external-integration-studio/main/.env.example
 nano .env                       # facultatif au départ : tout se règle aussi dans l'interface
+                                # depuis un autre poste du réseau : BIND_ADDRESS=0.0.0.0 (voir plus bas)
 
 mkdir -p data
 sudo chown 1000:1000 data       # l'appli tourne avec l'utilisateur "node" (uid 1000), pas root
@@ -57,6 +58,8 @@ Ouvrez ensuite `http://localhost:3000` sur le serveur :
 1. **Première installation** : entrez le code affiché dans les journaux, puis créez le compte administrateur (nom + mot de passe de 12 caractères minimum). Le code change à chaque redémarrage tant qu'aucun compte n'existe.
 2. **Double authentification** : elle est obligatoire par défaut. Ajoutez une application d'authentification (QR code) ou une clé d'accès (passkey). Notez les 10 codes de secours affichés.
 3. **Réglages** (jetons communs) ou **Mon compte** (jetons personnels) : collez le jeton GitHub et le jeton Claude (voir plus bas).
+
+> **Le port est ouvert sur `127.0.0.1` par défaut** : l'appli ne répond alors qu'au serveur lui-même, pas aux autres postes du réseau. Le journal le rappelle au démarrage (`Port publié par docker compose…`).
 
 Pour y accéder depuis un autre poste, passez par un reverse proxy (obligatoire pour les passkeys : HTTPS et nom de domaine), ou réglez `BIND_ADDRESS=0.0.0.0` (voir [Derrière un reverse proxy](#derrière-un-reverse-proxy-exemple-pangolin)).
 
@@ -388,7 +391,8 @@ La page **Mes intégrations** montre :
 - une **recherche** (nom, dépôt, personne) et un filtre par état ;
 - pour chaque dépôt, ce que contient son manifeste : **déclencheurs** (`scene_triggers`), **actions de scène** (`scene_actions`), **widgets** (`widgets`), textes traduits en **allemand et espagnol**, `transports` (local / cloud) et `countries`. Les exemples du modèle ne comptent pas. Si Claude a une pull request ouverte, c'est son manifeste qui est lu ;
 - les liens **Suivi** et **Dépôt**.
-- **Dépôt supprimé** quand GitHub ne trouve plus le dépôt (404) : un bouton **Oublier** retire alors l'intégration de la liste. Tant que le dépôt existe, elle ne peut pas être oubliée.
+- un bouton **Retirer** sur chaque ligne (un doublon, un dépôt à ne plus suivre ici) : l'intégration quitte la liste, **rien n'est changé sur GitHub**. L'appli ne la suit plus (Claude, publication, issues et PR). Le dépôt reste proposé par **Importer**, mais **décoché** et marqué « Retiré » : il ne revient pas par erreur avec « Tout importer ». Le cocher et l'importer le reprend ;
+- **Dépôt supprimé** quand GitHub ne trouve plus le dépôt (404) : le même bouton le retire de la liste.
 
 Avant la version 0.13, les règles données à Claude lui faisaient retirer les scènes et widgets d'exemple, sans en écrire d'autres, et ne parlaient ni de `transports`, ni de `countries`, ni des langues `de` / `es` du manifeste. Pour ces dépôts, le bouton **Demander à Claude** (ou **Demander à Claude pour les N**) :
 
@@ -406,7 +410,7 @@ La page **Issues et PR** (menu de gauche) liste les issues et pull requests **ou
 - un clic sur le titre ouvre l'issue ou la PR sur GitHub, un clic sur le nom ouvre la page de suivi de l'intégration ;
 - les issues de suivi de l'appli (demandes à Claude) ne sont pas affichées.
 
-La liste est lue avec la **recherche GitHub** (une requête par compte propriétaire de dépôts), qui a son propre quota (30 appels par minute) : la limite de 5 000 appels par heure n'est pas entamée. Elle est gardée 5 minutes ; **Actualiser** la relit.
+La liste est lue avec la **recherche GitHub** (deux requêtes par compte propriétaire de dépôts : une pour les issues, une pour les pull requests, car GitHub refuse maintenant une recherche qui mélange les deux), qui a son propre quota (30 appels par minute) : la limite de 5 000 appels par heure n'est pas entamée. Elle est gardée 5 minutes ; **Actualiser** la relit.
 
 ### Installer l'appli (PWA)
 
@@ -538,12 +542,14 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
    - la description anglaise reprend celle de Home Assistant, les descriptions fr, de et es sont génériques. Claude est chargé d'en écrire de vraies (c'est dans l'issue et dans `CLAUDE.md`) ;
    - le cahier des charges demande de reproduire l'intégration Home Assistant, avec le lien vers sa documentation ;
    - pas de mots-clés par défaut : l'intégration reste compatible avec Gladys 5.1.0.
+
+   **Masquer** (sur chaque idée « Libre ») met de côté une idée que vous ne ferez pas tout de suite (Bluetooth, WebRTC…). Pour en masquer plusieurs d'un coup, tapez une recherche (par ex. `bluetooth`) ou choisissez une catégorie : le bouton **Masquer ces N idées** apparaît en haut. Le bouton **Masquées (N)** les montre à nouveau, chacune avec **Réafficher**. La liste est gardée par compte, sur le serveur : la même sur le téléphone et l'ordinateur.
 2. **Personnaliser…** (lien sous le bouton Lancer) ouvre le formulaire : nom, dépôt et vérification du nom en direct. Le reste (descriptions, catégories, mots-clés, cahier des charges, actions automatiques, simulation) est dans le bloc **Avancé**, replié.
    L'action « Activer les alertes et correctifs de sécurité (Dependabot) » est **décochée par défaut** (les correctifs automatiques ouvrent des pull requests Dependabot sur chaque nouveau dépôt) : cochez-la dans le formulaire pour l'appliquer. Le lancement en un clic et les lots ne l'appliquent pas.
 3. **Suivi** : les 14 étapes s'affichent en direct, avec leur état (fait, en cours, attention, erreur, à faire). Chaque étape a un bouton **Relancer** et un journal. En simulation, l'étape « Personnaliser » montre le contenu exact des fichiers qui seraient écrits.
 4. **Suivi, onglet Développement** : voir [Suivre le développement en direct](#suivre-le-développement-en-direct).
    Le bouton **Publier**, sous les étapes du lancement : voir [Publier dans le store](#publier-dans-le-store).
-5. **Mes intégrations** : toutes vos intégrations lancées et leur état, et le message « Je prends : » à poster sur le forum pour celles pas encore annoncées. Une simulation peut être oubliée.
+5. **Mes intégrations** : toutes vos intégrations lancées et leur état, et le message « Je prends : » à poster sur le forum pour celles pas encore annoncées. Une simulation peut être oubliée, une intégration **retirée** de la liste (voir plus haut).
 6. **Réglages communs** (pour toute l'appli, modifiables par les administrateurs) : jeton GitHub, compte GitHub cible, dépôt de référence, topics en plus, collaborateurs invités et leur droit, suivi des dépôts (Watch), jeton Claude commun, nombre de tours de Claude, sujet du forum.
 
    - **Topic** : chaque nouveau dépôt reçoit le topic `gladys-assistant-integration` dès le lancement (réglable dans `config/repo-settings.json`, `topics.launch`).

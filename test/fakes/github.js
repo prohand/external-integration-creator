@@ -278,8 +278,13 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     if (method === 'GET' && path === '/search/issues') {
       const q = query.get('q') ?? '';
       fake.searches.push(q);
+      // Like GitHub since 2025: one kind per query.
+      if (!/\bis:(issue|pr|pull-request)\b/.test(q)) {
+        return { status: 422, body: { message: 'Validation Failed', errors: [{ message: "Query must include 'is:issue' or 'is:pull-request'" }] } };
+      }
       const owner = /(?:user|org):(\S+)/.exec(q)?.[1]?.toLowerCase();
-      const onlyPulls = /\bis:pr\b/.test(q);
+      const onlyPulls = /\bis:(pr|pull-request)\b/.test(q);
+      const onlyIssues = /\bis:issue\b/.test(q);
       const author = /\bauthor:(\S+)/.exec(q)?.[1];
       const byAuthor = (user) => !author || user?.login === author.replace(/^app\/(.+)$/, '$1[bot]');
       const items = [];
@@ -291,7 +296,7 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
           items.push({ number: i.number, title: i.title, state: 'open', comments: i.comments ?? 0, labels: i.labels ?? [], user: i.user ?? { login, type: 'User' },
             author_association: i.author_association ?? 'OWNER', created_at: i.created_at ?? now(), updated_at: i.updated_at ?? now(), html_url: i.html_url, repository_url });
         }
-        for (const p of repo.pulls) {
+        for (const p of onlyIssues ? [] : repo.pulls) {
           if (p.state !== 'open' || !byAuthor(p.user)) continue;
           items.push({ number: p.number, title: p.title, state: 'open', draft: p.draft, comments: 0, labels: [], user: p.user, author_association: 'NONE',
             created_at: p.created_at, updated_at: p.created_at, html_url: p.html_url ?? `${repo.html_url}/pull/${p.number}`, pull_request: { html_url: p.html_url }, repository_url });
