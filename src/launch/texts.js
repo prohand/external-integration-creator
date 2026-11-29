@@ -9,7 +9,7 @@ export function mdInline(value) {
   return String(value ?? '')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/([\\`*_[\]<>|])/g, '\\$1')
+    .replace(/([\`*_[\]<>|])/g, '\\$1')
     .replace(/^([#>+-])(?=\s|$)/, '\\$1')
     .replace(/^(\d+)([.)])(?=\s|$)/, '$1\\$2');
 }
@@ -196,6 +196,60 @@ export function changelogText(templateChangelog, { displayName, repoUrl, branch 
 `;
 }
 
+// Manifest sections that make an integration usable in scenes and dashboards.
+export const FEATURE_SECTIONS = {
+  scene_triggers: 'déclencheurs de scène',
+  scene_actions: 'actions de scène',
+  widgets: 'widgets',
+};
+
+/**
+ * Scene triggers, scene actions and widgets: the template only has demo ones,
+ * Claude must write the integration's own (not just delete the demo ones).
+ */
+export function featuresRules() {
+  return `Déclencheurs, actions de scène et widgets (obligatoire) :
+
+- Le modèle n'en a que des exemples (\`motion_detected\`, \`identify_device\`, \`demo_status\`) : les **remplacer** par ceux de cette intégration, jamais les supprimer sans rien mettre à la place.
+- \`scene_triggers\` : au moins un déclencheur pour chaque événement utile du service ou des appareils (alerte, changement d'état, nouvelle donnée, appareil hors ligne…), avec des \`fields\` pour filtrer et des \`variables\` pour la scène.
+- \`scene_actions\` : une action pour chaque commande utile du service (rafraîchir, envoyer, activer…), avec ses \`fields\` et \`outputs\`.
+- \`widgets\` : au moins un widget de tableau de bord qui montre l'essentiel de l'intégration (état, dernières valeurs, raccourcis).
+- Coder chaque entrée avec les fonctions du SDK prévues pour ça (voir son README) : un déclencheur doit vraiment être émis, une action vraiment exécutée, un widget vraiment rempli.
+- Les tester avec le faux Gladys du SDK, et les décrire dans les 4 fichiers \`docs/*.md\` (section « Scènes et tableaux de bord »).
+- Seule exception : le service n'a vraiment aucun événement, aucune commande ou rien à afficher. L'expliquer alors dans la pull request.
+`;
+}
+
+// Rule of the repositories launched before 0.13: Claude removed the demo scenes
+// and widgets and wrote none.
+const OLD_DEMO_RULE = /, scènes et widgets d'exemple\)(, avec ses entrées du manifeste, ses tests et sa documentation\.)\n/;
+
+/**
+ * CLAUDE.md of a repository already launched, with the rules about scene
+ * triggers, scene actions and widgets. Null when it already has them.
+ */
+export function claudeMdWithFeatures(text) {
+  const current = String(text ?? '');
+  if (current.includes('Déclencheurs, actions de scène et widgets (obligatoire)')) return null;
+  const rules = featuresRules().trimEnd();
+  if (OLD_DEMO_RULE.test(current)) return current.replace(OLD_DEMO_RULE, `)$1\n\n${rules}\n`);
+  return `${current.trimEnd()}\n\n${rules}\n`;
+}
+
+/** @claude message: add what the manifest lacks (keys of FEATURE_SECTIONS). */
+export function featuresRequestText(missing) {
+  const names = missing.map((key) => FEATURE_SECTIONS[key]).filter(Boolean);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names[0];
+  return `@claude Il manque à cette intégration : ${list}. Ajoute-les pour qu'elle soit vraiment utilisable dans les scènes et les tableaux de bord de Gladys.
+
+Pars de la branche principale à jour, sur une nouvelle branche. Règles à suivre (aussi dans \`CLAUDE.md\`, elles remplacent l'ancienne règle qui demandait de retirer les scènes et widgets d'exemple) :
+
+${featuresRules().split('\n').slice(2).join('\n').trimEnd()}
+
+Mets à jour en même temps \`gladys-assistant-integration.json\`, le code, les tests, les 4 fichiers \`docs/*.md\` et la section \`## [Unreleased]\` de \`CHANGELOG.md\`. Lance \`npm run format\`, \`npm run lint\` et \`npm test\`, puis ouvre une pull request.
+`;
+}
+
 /** Rules about the Gladys SDK, in the "## Objectif" section of CLAUDE.md. */
 export function sdkRules(sdk) {
   return `SDK des intégrations externes Gladys (obligatoire) :
@@ -206,7 +260,9 @@ export function sdkRules(sdk) {
 - Catégories, types, unités et fréquences des appareils : uniquement les constantes du SDK (\`DEVICE_FEATURE_CATEGORIES\`, \`DEVICE_FEATURE_TYPES\`, \`DEVICE_FEATURE_UNITS\`, \`DEVICE_POLL_FREQUENCIES\`), jamais de chaînes recopiées à la main.
 - Identifiants externes : \`gladys.externalIds(type, platformId)\`.
 - Tests : le faux Gladys du SDK (\`createFakeGladys()\` de \`${SDK_PACKAGE}/testing\`), sans réseau.
-- Retirer le code d'exemple du modèle qui ne sert pas à cette intégration (appareils de démonstration, \`src/weather.js\`, scènes et widgets d'exemple), avec ses entrées du manifeste, ses tests et sa documentation.
+- Retirer le code d'exemple du modèle qui ne sert pas à cette intégration (appareils de démonstration, \`src/weather.js\`), avec ses entrées du manifeste, ses tests et sa documentation.
+
+${featuresRules().trimEnd()}
 
 Image de couverture (obligatoire, ne pas garder celle du modèle) :
 
@@ -440,6 +496,9 @@ export const ISSUE_CHECKLIST = [
   'SDK `@gladysassistant/integration-sdk` à sa dernière version',
   'Code de l’intégration (appareils, configuration) basé sur le SDK',
   'Code d’exemple du modèle retiré',
+  'Déclencheurs de scène (`scene_triggers`) propres à l’intégration, émis et testés',
+  'Actions de scène (`scene_actions`) propres à l’intégration, testées',
+  'Widget(s) de tableau de bord (`widgets`) propres à l’intégration, testés',
   'Tests à jour (`npm test`)',
   '`npm run lint` et `npm run format:check` passent',
   'Documentation `docs/fr.md`, `docs/en.md`, `docs/de.md`, `docs/es.md`',

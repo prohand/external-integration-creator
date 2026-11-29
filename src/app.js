@@ -32,7 +32,14 @@ import {
 import { extractClaims, fetchTopicPosts } from './sources/forum-topic.js';
 import { ThreadWatcher } from './live/threads.js';
 import { AutoPilot } from './live/autopilot.js';
-import { releaseBatchMessage, reserveBatchMessage, updateClaudeArgs } from './launch/texts.js';
+import {
+  claudeMdWithFeatures,
+  featuresRequestText,
+  releaseBatchMessage,
+  reserveBatchMessage,
+  updateClaudeArgs,
+} from './launch/texts.js';
+import { readFeatures } from './live/features.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
 import { buildBoard, fetchTracker } from './sources/tracker.js';
@@ -948,6 +955,73 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     monitor.soon(integ.id, 1000);
     return { url: data.html_url, number: data.number };
   }
+
+  // --- scene triggers, scene actions and widgets (« Mes intégrations ») ---
+  // Read from each repository's manifest (Claude's open pull request first).
+  const featuresCache = new Cache(5 * 60_000);
+  const featuresOf = (integ, opts) =>
+    featuresCache.get(`features:${integ.id}`, () => readFeatures(ghFor(integ.launchedBy?.id), integ), opts);
+
+  router.get('/api/features', async ({ query }) => {
+    const force = query.get('force') === '1';
+    const list = db.read().integrations.filter((i) => !i.simulate && i.repoCreated);
+    const out = {};
+    const queue = [...list];
+    const worker = async () => {
+      for (let integ = queue.shift(); integ; integ = queue.shift()) {
+        const request = integ.featuresRequest ?? null;
+        try {
+          const { value, stale, error } = await featuresOf(integ, { force });
+          out[integ.id] = { ...value, request, warning: stale ? error.message : null };
+        } catch (err) {
+          out[integ.id] = { error: err.message, request };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    return out;
+  });
+
+  // « Demander à Claude »: CLAUDE.md gets the rules, then an @claude message on the tracking issue.
+  router.post('/api/launches/:id/features/request', async ({ params }) => {
+    const integ = realInteg(params.id);
+    if (!integ.claude) throw new ApiError(409, 'Claude n’est pas activé sur ce dépôt (pas de claude.yml).');
+    if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
+    if (publisher.active.has(integ.id)) throw new ApiError(409, 'Publication en cours : attendez la fin.');
+    const { value } = await featuresOf(integ, { force: true });
+    if (!value.missing.length) throw new ApiError(409, 'Rien ne manque : déclencheurs, actions de scène et widgets sont déjà là.');
+    if (config.dryRun) return { simulated: true, missing: value.missing };
+    const gh = ghFor(integ.launchedBy?.id);
+    const repo = `/repos/${integ.owner}/${integ.repoName}`;
+    const branch = integ.defaultBranch || 'main';
+    let claudeMd;
+    try {
+      const { status, data } = await gh.request('GET', `${repo}/contents/CLAUDE.md?ref=${encodeURIComponent(branch)}`, { allow: [404] });
+      const current = status === 404 ? '# CLAUDE.md\n' : Buffer.from(data.content ?? '', 'base64').toString('utf8');
+      const next = claudeMdWithFeatures(current);
+      if (next === null) {
+        claudeMd = 'CLAUDE.md déjà à jour';
+      } else {
+        await gh.put(`${repo}/contents/CLAUDE.md`, {
+          message: 'docs(claude): déclencheurs, actions de scène et widgets obligatoires',
+          content: Buffer.from(next).toString('base64'),
+          ...(status === 404 ? {} : { sha: data.sha }),
+          branch,
+        });
+        claudeMd = 'CLAUDE.md mis à jour';
+      }
+    } catch (err) {
+      claudeMd = `CLAUDE.md non mis à jour : ${err.message}`;
+    }
+    const posted = await postClaudeMessage(integ, featuresRequestText(value.missing));
+    const request = { at: new Date().toISOString(), url: posted.url ?? null, missing: value.missing };
+    await db.update((s) => {
+      const target = s.integrations.find((i) => i.id === integ.id);
+      if (target) target.featuresRequest = request;
+    });
+    featuresCache.clear(`features:${integ.id}`);
+    return { ...posted, claudeMd, request };
+  });
 
   // --- automatic end of development (Réglages → « Fin du développement ») ---
   const autopilot = new AutoPilot({

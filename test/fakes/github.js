@@ -179,6 +179,11 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     repo.checkRuns[sha] = checks.map((c, i) => ({ id: ++ids, name: `check-${i}`, status: c === 'running' ? 'in_progress' : 'completed', conclusion: c === 'running' ? null : c }));
     return pr;
   };
+  /** Text of a file of a repository, on a branch (default branch by default). */
+  fake.fileAt = (full, path, ref) => {
+    const repo = repoOf(full);
+    return filesOf(repo, ref ?? repo.default_branch)?.[path];
+  };
   fake.pushBranch = (full, branch, commits, files) => {
     const repo = repoOf(full);
     const list = commits.map((message, i) => ({ sha: sha(`${branch}:${message}:${i}`), message, date: new Date(Date.now() + i * 1000).toISOString() }));

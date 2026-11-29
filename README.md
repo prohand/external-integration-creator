@@ -325,6 +325,22 @@ Bon à savoir :
 - GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte** (`DEV_POLL_SECONDS`). Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
 - les commits poussés par Claude (avec le jeton du workflow) ne déclenchent pas la CI tout seuls : l'appli lance la CI (`ci.yml`) sur chaque nouveau commit de la branche de Claude.
 
+### Mes intégrations : déclencheurs, actions de scène et widgets
+
+La page **Mes intégrations** montre :
+
+- des **compteurs cliquables** (en développement, publiées, en erreur, sans déclencheurs ou widgets) qui filtrent la liste ;
+- une **recherche** (nom, dépôt, personne) et un filtre par état ;
+- pour chaque dépôt, ce que contient son manifeste : **déclencheurs** (`scene_triggers`), **actions de scène** (`scene_actions`) et **widgets** (`widgets`). Les exemples du modèle ne comptent pas. Si Claude a une pull request ouverte, c'est son manifeste qui est lu ;
+- les liens **Suivi** et **Dépôt**.
+
+Avant la version 0.13, les règles données à Claude lui faisaient retirer les scènes et widgets d'exemple, sans en écrire d'autres. Pour ces dépôts, le bouton **Demander à Claude** (ou **Demander à Claude pour les N**) :
+
+1. ajoute les nouvelles règles dans `CLAUDE.md` du dépôt ;
+2. écrit à Claude dans l'issue de suivi, en listant ce qui manque.
+
+Quand sa pull request est fusionnée : **Publier une nouvelle version** sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active). Les nouveaux lancements ont déjà ces règles.
+
 ## Publier dans le store
 
 **Fin du développement automatique** (Réglages → Forum et publication → **Fin du développement**, vérifié toutes les 5 minutes) :
