@@ -174,6 +174,41 @@ export async function revokeUserApiKey(config, auth) {
   });
 }
 
+/** The forum refuses a 4th reply in a row from the same person ("Seules 3 réponses consécutives…"). */
+export const isConsecutiveLimit = (err) => /consécutives|consecutive/i.test(String(err?.message ?? ''));
+
+/**
+ * Adds `raw` at the end of the person's own last reply, when it is the last
+ * post of the topic (what the forum asks when too many replies follow each
+ * other). Returns { postNumber, url, edited: true }.
+ */
+export async function appendToLastPost(config, auth, { topicId, raw, username }) {
+  const opts = { timeoutMs: config.httpTimeoutMs, headers: userHeaders(auth) };
+  const topic = await fetchJson(`${config.forumUrl}/t/${topicId}.json`, opts);
+  const lastId = topic?.post_stream?.stream?.at(-1);
+  if (!lastId) throw new Error('Le forum a refusé le message, et le dernier message du sujet est introuvable.');
+  const last = await fetchJson(`${config.forumUrl}/posts/${lastId}.json`, opts);
+  if (!last?.raw || (username && String(last.username).toLowerCase() !== String(username).toLowerCase())) {
+    throw new Error('Le forum a refusé le message (réponses consécutives), et le dernier message du sujet n’est pas le vôtre.');
+  }
+  const response = await httpRequest(`${config.forumUrl}/posts/${lastId}.json`, {
+    method: 'PUT',
+    timeoutMs: config.httpTimeoutMs,
+    headers: { ...userHeaders(auth), 'content-type': 'application/json' },
+    body: JSON.stringify({ post: { raw: `${last.raw.trimEnd()}\n\n---\n\n${raw}`, edit_reason: 'Nouvelle annonce' } }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const reason = Array.isArray(data?.errors) ? data.errors.join(', ') : `réponse ${response.status}`;
+    throw new Error(`Le forum a refusé la modification du dernier message : ${reason}`);
+  }
+  return {
+    postNumber: last.post_number,
+    url: `${config.forumUrl}/t/${topic.slug ?? 'topic'}/${topicId}/${last.post_number}`,
+    edited: true,
+  };
+}
+
 /** Replies in a topic with the user's key. Returns { postNumber, url }. */
 export async function createPost(config, auth, { topicId, raw }) {
   const response = await httpRequest(`${config.forumUrl}/posts.json`, {

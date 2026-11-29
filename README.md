@@ -357,6 +357,7 @@ L'appli fait pareil :
 
 - au lancement, l'intégration est mise de côté pour le **prochain lot** ;
 - **mode automatique** (par défaut, **Réglages → Forum Gladys → Annonces sur le forum**) : le message « Je prends : » est posté **avant** chaque lancement ou lot, une fois les noms vérifiés, et le message « sorties » à la fin des publications. Si le compte du forum n'est pas connecté (ou si l'envoi échoue), l'étape « Annonce sur le forum » est en avertissement et le message attend dans **Mes intégrations** ;
+- le forum n'accepte que **3 réponses consécutives** d'une même personne dans un sujet : s'il refuse pour cette raison, l'appli **ajoute le message à la fin de votre dernière réponse** (comme le forum le demande), si c'est bien le dernier message du sujet ;
 - **mode manuel**, ou en secours : dans **Mes intégrations**, le bloc « Annonces sur le forum » prépare le message « Je prends : » avec toutes les intégrations en attente. Vous choisissez lesquelles annoncer, vous relisez et modifiez le texte, puis vous cliquez sur **Poster sur le forum** (avec une confirmation) ;
 - avant chaque lancement (et pendant la saisie du nom), l'appli lit ce sujet pour savoir si l'intégration est **déjà prise** :
   - un message qui la réserve (« Je prends X », « Je prends X et Y », « Je prends : » suivi d'une liste, « Je me lance sur X », « J'ai pris X », « Je suis sur X »…) compte comme **pris** : le nom est refusé, avec le lien vers le message ;

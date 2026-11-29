@@ -19,7 +19,9 @@ import { OPTIONS, STEPS } from './launch/steps.js';
 import { validateLaunch } from './launch/validate.js';
 import { autofillFromIdea } from './launch/autofill.js';
 import {
+  appendToLastPost,
   createPost,
+  isConsecutiveLimit,
   currentUser,
   finishUserApiKey,
   revokeUserApiKey,
@@ -689,8 +691,13 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const forum = forumOf(who);
     if (!forum) throw new ApiError(400, 'Connectez d’abord votre compte du forum (page Mon compte).');
     if (config.dryRun) return { simulated: true, count: chosen.length };
-    const post = await createPost(config, { key: forum.key, clientId: forum.clientId }, { topicId: forumTopicId(), raw });
-    const announced = { postNumber: post.postNumber, url: post.url, at: new Date().toISOString() };
+    const auth = { key: forum.key, clientId: forum.clientId };
+    const post = await createPost(config, auth, { topicId: forumTopicId(), raw }).catch((err) => {
+      // 4th reply in a row: added to the end of our own last reply, as the forum asks.
+      if (!isConsecutiveLimit(err)) throw err;
+      return appendToLastPost(config, auth, { topicId: forumTopicId(), raw, username: forum.username });
+    });
+    const announced = { postNumber: post.postNumber, url: post.url, at: new Date().toISOString(), ...(post.edited ? { edited: true } : {}) };
     await db.update((s) => {
       for (const integ of s.integrations) {
         if (chosen.some((c) => c.id === integ.id)) batch.mark(integ, announced);

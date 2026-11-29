@@ -91,7 +91,7 @@ test('only the new posts of the topic are downloaded', async () => {
     forum.posts.push({ topic_id: 5, post_number: 46, raw: 'Je prends Velux', username: 'v' });
     posts = await fetchTopicPosts(config, 5, known);
     assert.equal(posts.length, 46);
-    assert.equal(forum.postsAsked, 44, 'one more post asked, not the whole topic');
+    assert.equal(forum.postsAsked, 43 + 20, 'the new post and the last ones again (edits), not the whole topic');
   } finally {
     await forum.close();
   }

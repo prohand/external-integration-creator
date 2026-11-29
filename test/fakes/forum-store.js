@@ -47,6 +47,21 @@ export async function startFakeForum({ topics = [], posts = [], username = 'alic
       fake.postsAsked = (fake.postsAsked ?? 0) + ids.length;
       return { body: { post_stream: { posts: topicPosts(Number(m[1])).filter((p) => ids.includes(p.id)) } } };
     }
+    m = /^\/posts\/(\d+)\.json$/.exec(path);
+    if (m) {
+      const id = Number(m[1]);
+      const post = fake.posts.find((p) => p.topic_id * 10_000 + p.post_number === id);
+      if (!post) return { status: 404, body: { errors: ['Not found'] } };
+      if (method === 'GET') return { body: { id, post_number: post.post_number, username: post.username, raw: post.raw } };
+      if (method === 'PUT') {
+        const u = user(headers);
+        if (!u || u.username !== post.username) return { status: 403, body: { errors: ['Interdit'] } };
+        post.raw = body.post.raw;
+        delete post.cooked; // shown again from the new raw
+        fake.edits = (fake.edits ?? 0) + 1;
+        return { body: { post: { id, post_number: post.post_number } } };
+      }
+    }
     if (method === 'GET' && path === '/categories.json') {
       return {
         body: {
@@ -71,6 +86,12 @@ export async function startFakeForum({ topics = [], posts = [], username = 'alic
       const u = user(headers);
       if (!u) return { status: 403, body: { errors: ['Clé invalide'] } };
       if (body.topic_id) {
+        // Like Discourse: at most `maxConsecutive` replies in a row from the same person.
+        const inTopic = fake.posts.filter((p) => p.topic_id === body.topic_id).sort((a, b) => a.post_number - b.post_number);
+        const tail = inTopic.slice(-fake.maxConsecutive);
+        if (fake.refuseConsecutive || (tail.length === fake.maxConsecutive && tail.every((p) => p.username === u.username))) {
+          return { status: 422, body: { errors: [`Seules ${fake.maxConsecutive} réponses consécutives sont autorisées. Veuillez modifier votre réponse précédente ou attendre que quelqu'un vous réponde.`] } };
+        }
         const number = 1 + fake.posts.filter((p) => p.topic_id === body.topic_id).length;
         const post = { topic_id: body.topic_id, post_number: number, raw: body.raw, username: u.username, created_at: new Date().toISOString() };
         fake.posts.push(post);
@@ -85,6 +106,7 @@ export async function startFakeForum({ topics = [], posts = [], username = 'alic
   });
   fake.topics = [...topics];
   fake.posts = [...posts];
+  fake.maxConsecutive = Infinity; // a test sets 3, like the real forum
   const topicPosts = (topicId) =>
     fake.posts
       .filter((p) => p.topic_id === topicId)
