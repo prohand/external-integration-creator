@@ -35,6 +35,26 @@ function writePref(key, value) {
   }
 }
 
+/** Left menu (computer): folded to its icons, or open. Remembered in this browser. */
+function setupNavFold() {
+  const button = document.getElementById('nav-fold');
+  if (!button) return;
+  const apply = (folded) => {
+    document.body.classList.toggle('nav-folded', folded);
+    const label = folded ? 'Déplier le menu' : 'Replier le menu';
+    button.setAttribute('aria-expanded', String(!folded));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  };
+  apply(readPref('navFolded') === '1');
+  button.addEventListener('click', () => {
+    const folded = !document.body.classList.contains('nav-folded');
+    apply(folded);
+    writePref('navFolded', folded ? '1' : '0');
+  });
+}
+setupNavFold();
+
 const BATCH_MAX = 10;
 
 // --- helpers -----------------------------------------------------------------

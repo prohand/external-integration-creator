@@ -182,8 +182,18 @@ function renderUserBox() {
     return;
   }
   box.replaceChildren(
-    h('a', { href: '#/compte', class: 'user-link', 'data-nav': 'account', title: `Mon compte (${user.roleLabel})` }, h('span', { class: 'user-name' }, user.username)),
-    h('button', { class: 'button small', type: 'button', onclick: logout }, 'Déconnexion'),
+    h(
+      'a',
+      { href: '#/compte', class: 'user-link', 'data-nav': 'account', title: `Mon compte (${user.roleLabel})` },
+      h('span', { class: 'user-avatar', 'aria-hidden': 'true' }, user.username.charAt(0).toUpperCase()),
+      h('span', { class: 'user-name' }, user.username),
+    ),
+    h(
+      'button',
+      { class: 'button small user-logout', type: 'button', title: 'Déconnexion', 'aria-label': 'Déconnexion', onclick: logout },
+      icon('logout', 15),
+      h('span', { class: 'user-logout-label' }, 'Déconnexion'),
+    ),
   );
 }
 
