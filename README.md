@@ -285,7 +285,7 @@ Bon à savoir :
 - les conditions d'Anthropic prévoient ce jeton pour un usage ordinaire de Claude Code par son titulaire : chacun son jeton, pour ses propres dépôts ;
 - au bout d'un an, générez un nouveau jeton (bouton **Générer le jeton ici** ou commande).
 
-Pour ménager les limites de l'abonnement, chaque exécution de Claude est limitée à 40 tours (réglable dans `config/repo-settings.json`, clé `claude.max_turns`).
+Pour ménager les limites de l'abonnement, chaque exécution de Claude est limitée à **100 tours** par défaut (Réglages → Claude, ou `config/repo-settings.json`, clé `claude.max_turns`). Ces réglages (tours, modèle, effort) s'appliquent aux dépôts lancés ensuite ; le bouton **Appliquer aux dépôts déjà lancés** (Réglages → Claude, administrateurs) les écrit aussi dans le `claude.yml` de chaque dépôt existant, avec un commit par dépôt (un `claude.yml` modifié à la main sans `--max-turns` est laissé tel quel).
 
 **Modèle et effort** (Réglages → Claude) : par défaut, Claude Code prend le modèle et l'effort par défaut de l'abonnement. Vous pouvez choisir un modèle (`fable`, `opus`, `sonnet`, `haiku`, ou un nom complet `claude-…`) et un effort (`low`, `medium`, `high`, `xhigh`, `max`). Ils sont inscrits dans le `claude.yml` des dépôts lancés ensuite (options `--model` et `--effort` de Claude Code) ; les dépôts déjà lancés gardent les leurs. Un modèle léger et un effort faible ménagent les limites de l'abonnement, utile avec les lots. **Tester le jeton Claude** utilise le modèle choisi : un modèle absent de l'abonnement est donc signalé tout de suite.
 

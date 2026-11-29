@@ -32,7 +32,7 @@ import {
 import { extractClaims, fetchTopicPosts } from './sources/forum-topic.js';
 import { ThreadWatcher } from './live/threads.js';
 import { AutoPilot } from './live/autopilot.js';
-import { releaseBatchMessage, reserveBatchMessage } from './launch/texts.js';
+import { releaseBatchMessage, reserveBatchMessage, updateClaudeArgs } from './launch/texts.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
 import { buildBoard, fetchTracker } from './sources/tracker.js';
@@ -633,7 +633,6 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     );
     if (clash) throw new ApiError(409, `Ce dépôt a déjà été lancé depuis cette appli (${clash.displayName}).`);
 
-    const repoSettings = loadRepoSettings();
     const referenceRepo = request.referenceRepo ?? (state.settings.referenceRepo || '');
     if (referenceRepo && !simulate) await checkReference(referenceRepo, who.user.id);
     return {
@@ -645,9 +644,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       launchedBy: { id: who.user.id, username: who.user.username, virtual: Boolean(who.virtual) },
       claudeTokenSource: request.actions.claude ? claudeSource(who.user.id) : null,
       githubTokenSource: githubSource(who.user.id),
-      maxTurns: state.settings.claudeMaxTurns ?? repoSettings.claude?.max_turns ?? 40,
-      claudeModel: state.settings.claudeModel || repoSettings.claude?.model || '',
-      claudeEffort: state.settings.claudeEffort || repoSettings.claude?.effort || '',
+      ...claudeOptions(),
     };
   }
 
@@ -818,6 +815,70 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     await startPublication(realInteg(params.id, { needIssue: false }));
     return runner.view(runner.find(params.id));
   });
+
+  /** Turns, model and effort of Claude for the repositories: Réglages, else config/repo-settings.json. */
+  function claudeOptions() {
+    const settings = db.state.settings ?? {};
+    const repoSettings = loadRepoSettings();
+    return {
+      maxTurns: settings.claudeMaxTurns ?? repoSettings.claude?.max_turns ?? 100,
+      claudeModel: settings.claudeModel || repoSettings.claude?.model || '',
+      claudeEffort: settings.claudeEffort || repoSettings.claude?.effort || '',
+    };
+  }
+
+  // Réglages → « Appliquer aux dépôts déjà lancés »: their claude.yml gets the current
+  // turns, model and effort (one commit per repository, with the launcher's token).
+  router.post(
+    '/api/settings/claude/apply',
+    async () => {
+      if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est modifié sur GitHub.');
+      const options = claudeOptions();
+      const path = '.github/workflows/claude.yml';
+      const results = [];
+      for (const integ of db.read().integrations.filter((i) => !i.simulate && i.repoCreated && i.claude)) {
+        const repo = `${integ.owner}/${integ.repoName}`;
+        const gh = ghFor(integ.launchedBy?.id);
+        try {
+          const branch = integ.defaultBranch || 'main';
+          const { status, data } = await gh.request(
+            'GET',
+            `/repos/${repo}/contents/${path}?ref=${encodeURIComponent(branch)}`,
+            { allow: [404] },
+          );
+          if (status === 404) {
+            results.push({ repo, status: 'skipped', message: 'pas de claude.yml' });
+            continue;
+          }
+          const current = Buffer.from(data.content ?? '', 'base64').toString('utf8');
+          const next = updateClaudeArgs(current, { maxTurns: options.maxTurns, model: options.claudeModel, effort: options.claudeEffort });
+          if (next === null) {
+            results.push({ repo, status: 'skipped', message: 'claude.yml modifié à la main (pas de --max-turns)' });
+            continue;
+          }
+          if (next === current) {
+            results.push({ repo, status: 'unchanged', message: 'déjà à jour' });
+            continue;
+          }
+          await gh.put(`/repos/${repo}/contents/${path}`, {
+            message: `chore(claude): ${options.maxTurns} tours${options.claudeModel ? `, modèle ${options.claudeModel}` : ''}${options.claudeEffort ? `, effort ${options.claudeEffort}` : ''}`,
+            content: Buffer.from(next).toString('base64'),
+            sha: data.sha,
+            branch,
+          });
+          await db.update((s) => {
+            const target = s.integrations.find((i) => i.id === integ.id);
+            if (target) Object.assign(target, options);
+          });
+          results.push({ repo, status: 'updated', message: 'claude.yml mis à jour' });
+        } catch (err) {
+          results.push({ repo, status: 'error', message: err.message });
+        }
+      }
+      return { options, results };
+    },
+    { role: 'admin' },
+  );
 
   /** « Publier » (button, or automatic once the pull request is merged). */
   async function startPublication(integ) {

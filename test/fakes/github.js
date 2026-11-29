@@ -272,6 +272,14 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       return { body: repo };
     }
 
+    if ((m = /^\/contents\/(.+)$/.exec(rest)) && method === 'PUT') {
+      const path = decodeURIComponent(m[1]);
+      const branch = body.branch ?? repo.default_branch;
+      const current = filesOf(repo, branch)?.[path];
+      if (current !== undefined && body.sha !== sha(current)) return { status: 409, body: { message: 'sha does not match' } };
+      fake.commitTo(full, branch, { [path]: Buffer.from(body.content, 'base64').toString('utf8') }, body.message);
+      return { body: { content: { path } } };
+    }
     if ((m = /^\/contents\/(.+)$/.exec(rest)) && method === 'GET') {
       const files = filesOf(repo, query.get('ref') ?? repo.default_branch);
       const wanted = decodeURIComponent(m[1]);
@@ -290,7 +298,7 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
           })),
         };
       }
-      return { body: { encoding: 'base64', content: Buffer.from(file).toString('base64') } };
+      return { body: { encoding: 'base64', content: Buffer.from(file).toString('base64'), sha: sha(file) } };
     }
 
     // --- Git Data

@@ -1754,6 +1754,41 @@ function secretField(label, name, isSet, hint, values) {
   return field(h('span', {}, `${label} `, h('span', { class: `badge ${isSet ? 'st-done' : ''}` }, isSet ? 'réglé' : 'non réglé')), h('span', { class: 'row' }, input, clear), { hint });
 }
 
+/** Réglages → Claude: the saved turns, model and effort written into claude.yml of the repositories already launched. */
+function applyClaudeBox() {
+  const result = h('div');
+  return h('div', { class: 'field' },
+    h('span', { class: 'field-label' }, 'Dépôts déjà lancés'),
+    h('span', { class: 'muted small' }, 'Les réglages ci-dessus ne valent que pour les prochains dépôts. Ce bouton les écrit aussi dans le claude.yml de chaque dépôt déjà lancé (un commit par dépôt). Enregistrez d’abord.'),
+    h('div', {}, h('button', {
+      class: 'button small',
+      type: 'button',
+      onclick: async (e) => {
+        if (!confirm('Mettre à jour le nombre de tours, le modèle et l’effort de Claude dans tous les dépôts déjà lancés ?')) return;
+        const button = e.currentTarget;
+        button.disabled = true;
+        result.replaceChildren(loading('Mise à jour des dépôts…'));
+        try {
+          const r = await api('settings/claude/apply', { method: 'POST' });
+          const labels = { updated: 'mis à jour', unchanged: 'déjà à jour', skipped: 'ignoré', error: 'erreur' };
+          result.replaceChildren(
+            r.results.length
+              ? h('ul', { class: 'list' }, r.results.map((x) =>
+                  h('li', {},
+                    h('span', { class: 'list-main' }, h('strong', {}, x.repo), h('span', { class: 'muted small' }, ` ${x.message}`)),
+                    h('span', { class: `badge ${x.status === 'updated' || x.status === 'unchanged' ? 'st-done' : x.status === 'error' ? 'st-error' : ''}` }, labels[x.status] ?? x.status))))
+              : h('p', { class: 'muted small' }, 'Aucun dépôt lancé avec Claude.'),
+          );
+        } catch (err) {
+          result.replaceChildren(errorBox(err.message));
+        }
+        button.disabled = false;
+      },
+    }, 'Appliquer aux dépôts déjà lancés')),
+    result,
+  );
+}
+
 /** "Tester le jeton GitHub": each right probed without changing anything. */
 function tokenCheckBox() {
   const result = h('div');
@@ -1937,7 +1972,7 @@ async function showSettings() {
             min: 1,
             max: 200,
             value: settings.claudeMaxTurns ?? '',
-            placeholder: '40',
+            placeholder: '100',
             oninput: (e) => {
               values.claudeMaxTurns = e.target.value;
             },
@@ -1963,6 +1998,7 @@ async function showSettings() {
         ]), {
           hint: 'Plus l’effort est élevé, plus Claude réfléchit avant d’agir, et plus il consomme les limites de l’abonnement.',
         }),
+        admin ? applyClaudeBox() : null,
       ),
       h('fieldset', {}, h('legend', {}, 'Forum Gladys'),
         field('Fin du développement', choice('autoPublish', [

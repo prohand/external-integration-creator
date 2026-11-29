@@ -141,7 +141,7 @@ export async function devSnapshot(gh, integ, memo = {}) {
           : maxTurns
             ? {
                 kind: 'max-turns',
-                message: `Claude a atteint la limite de ${maxTurns.turns} tours avant d’avoir fini : « Relancer Claude » le fait reprendre (ou augmentez le nombre de tours dans Réglages, pour les prochains dépôts).`,
+                message: `Claude a atteint la limite de ${maxTurns.turns} tours avant d’avoir fini : « Relancer Claude » le fait reprendre (ou augmentez le nombre de tours dans Réglages, puis « Appliquer aux dépôts déjà lancés »).`,
                 url: lastRun.html_url,
               }
             : { kind: 'claude-error', message: 'La dernière exécution de Claude a échoué.', url: lastRun.html_url },
