@@ -99,6 +99,20 @@ test('CLAUDE.md of an older repository gets the new rules, once', () => {
   assert.match(claudeMdWithFeatures('# CLAUDE.md\n\nAutre chose.\n'), /Autre chose\.\n\nDéclencheurs, actions de scène et widgets/);
 });
 
+test('calendar and AI integrations are told not to write scene triggers, scene actions or widgets', () => {
+  const rules = sdkRules('^0.16.1');
+  assert.match(rules, /widgets \(obligatoire\) :\n\n- Sauf pour une intégration de type `calendar` ou `ai`/);
+  for (const word of ['scene_triggers', 'scene_actions', 'widgets']) {
+    assert.ok(ISSUE_CHECKLIST.some((item) => item.includes(`\`${word}\``) && item.includes('sauf type `calendar` ou `ai`')), word);
+  }
+  // CLAUDE.md written before the exception: it is added, once.
+  const before = sdkRules('^0.16.1').replace(/- Sauf pour une intégration de type `calendar`.*\n/, '');
+  assert.doesNotMatch(before, /Sauf pour une intégration/);
+  const next = claudeMdWithFeatures(`# CLAUDE.md\n\n${before}`);
+  assert.match(next, /widgets \(obligatoire\) :\n\n- Sauf pour une intégration de type `calendar` ou `ai`[^\n]*\n- Le modèle/);
+  assert.equal(claudeMdWithFeatures(next), null);
+});
+
 test('the message to Claude names only what is missing', () => {
   const text = featuresRequestText(['scene_triggers', 'widgets']);
   assert.match(text, /^@claude Il manque à cette intégration : déclencheurs de scène et widgets\./);
