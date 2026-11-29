@@ -2414,3 +2414,7 @@ fieldset > p {
   color: var(--muted);
   border-color: var(--border);
 }
+
+.mine-error {
+  color: var(--error-text);
+}

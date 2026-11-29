@@ -278,6 +278,10 @@ test('an integration already announced in an older version: « mise à jour », 
       '- Détails : [notes de version](https://github.com/alice/gladys-texecom/releases/tag/v1.3.0) · [dépôt GitHub](https://github.com/alice/gladys-texecom)\n\n' +
       'Les retours sont les bienvenus !\n',
   );
+  // The CHANGELOG notes of the release win over the request.
+  const withNotes = { ...updated, release: { ...updated.release, notes: ['Déclencheur « alarme »', 'Widget du panneau'] } };
+  assert.match(releaseBatchMessage([withNotes]), /🔄\n\nNouveautés :\n\n- Déclencheur « alarme »\n- Widget du panneau\n\n- Pour la mettre à jour/);
+  assert.match(releaseBatchMessage([withNotes, withNotes]), /: Déclencheur « alarme » ; Widget du panneau —/);
   // A request older than the last announcement is not news.
   assert.doesNotMatch(releaseBatchMessage([{ ...updated, featuresRequest: { ...updated.featuresRequest, at: '2026-11-01T00:00:00Z' } }]), /Nouveautés/);
   const evbox = { ...updated, displayName: 'EVBox', repoName: 'gladys-evbox', featuresRequest: null };

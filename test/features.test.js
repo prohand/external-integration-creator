@@ -264,3 +264,114 @@ test('published integration: no second request while Claude works; Claude stoppe
     await world.close();
   }
 });
+
+/** A launched, published integration whose manifest lacks everything. */
+async function publishedBare(world, form = FORM) {
+  const { body } = await world.call('POST', 'launches', { ...form, simulate: false });
+  const done = await world.settle(body.id);
+  assert.equal(done.status, 'done', JSON.stringify(done.stepList?.filter((s) => s.status === 'error')));
+  const full = `alice/${form.repoName}`;
+  world.ghcr.public.add(full);
+  const manifest = world.github.fileAt(full, 'gladys-assistant-integration.json');
+  world.github.commitTo(full, 'main', {
+    'gladys-assistant-integration.json': withFeatures(manifest, {}),
+    'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n\n- Premier client [Oral-B](https://example.com)\n',
+  });
+  assert.equal((await world.call('POST', `launches/${body.id}/publish`)).status, 200);
+  const published = await world.settlePublish(body.id);
+  assert.ok(published.release?.version, JSON.stringify(published.publish));
+  return { id: body.id, full, manifest, published };
+}
+
+test('a new version without any new commit is refused; the CHANGELOG gives the notes of the release', async () => {
+  const world = await startWorld();
+  try {
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF' });
+    const { id, published } = await publishedBare(world);
+    assert.deepEqual(published.release.notes, ['Premier client Oral-B']);
+    assert.ok(published.release.sha);
+    assert.equal((await world.call('POST', `launches/${id}/publish`)).status, 200);
+    const again = await world.settlePublish(id);
+    assert.equal(again.publish.status, 'error');
+    assert.match(again.publish.stepList.find((s) => s.id === 'pub-ready').message, /Rien de nouveau sur main depuis la v/);
+    assert.equal(again.release.version, published.release.version);
+    // « Recommencer la publication » after this refusal: still refused.
+    assert.equal((await world.call('POST', `launches/${id}/publish`)).status, 200);
+    const third = await world.settlePublish(id);
+    assert.equal(third.publish.status, 'error');
+    assert.equal(third.release.version, published.release.version);
+  } finally {
+    await world.close();
+  }
+});
+
+test('« Demander à Claude » in batch: one at a time per Claude subscription, the next one when Claude has finished', async () => {
+  const world = await startWorld({ env: { FEATURES_QUEUE_GAP_SECONDS: '0.01' } });
+  try {
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF' });
+    const a = await publishedBare(world);
+    const b = await publishedBare(world, { ...FORM, ideaKey: 'idea:29', displayName: 'Velux', repoName: 'gladys-velux', keywords: 'velux' });
+    const queued = await world.call('POST', 'features/queue', { ids: [a.id, b.id] });
+    assert.equal(queued.status, 200, JSON.stringify(queued.body));
+    assert.deepEqual(queued.body, { queued: 1, sent: 1 });
+    const comments = (full) => world.github.repos.get(full).comments.filter((c) => /Il manque à cette intégration/.test(c.body));
+    assert.equal(comments(a.full).length, 1);
+    assert.equal(comments(b.full).length, 0);
+    let list = (await world.call('GET', 'features')).body;
+    assert.ok(list[b.id].queued, 'shown as queued');
+
+    // Claude works on the first one: the second waits.
+    const run = world.github.addRun(a.full, { path: '.github/workflows/claude.yml', status: 'in_progress', conclusion: null });
+    await new Promise((r) => setTimeout(r, 30));
+    await world.app.featuresLoop.queue();
+    assert.equal(comments(b.full).length, 0);
+    // Finished: the second one is sent.
+    run.status = 'completed';
+    run.conclusion = 'success';
+    await world.app.featuresLoop.queue();
+    assert.equal(comments(b.full).length, 1);
+    list = (await world.call('GET', 'features')).body;
+    assert.equal(list[b.id].queued, null);
+    assert.ok(list[b.id].request.at);
+  } finally {
+    await world.close();
+  }
+});
+
+test('« Terminer » is followed by itself until the new version is out', async () => {
+  const world = await startWorld();
+  try {
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF', autoPublish: 'off' });
+    const { id, full, manifest } = await publishedBare(world);
+    assert.equal((await world.call('POST', `launches/${id}/features/request`)).status, 200);
+    const branch = 'claude/issue-1-20261129-0500';
+    world.github.pushBranch(full, branch, ['feat: widgets'], []);
+    world.github.commitTo(full, branch, {
+      'gladys-assistant-integration.json': withFeatures(manifest, { triggers: ['a'], actions: ['b'], widgets: ['c'], translate: true }),
+    });
+    const first = await world.call('POST', `launches/${id}/features/finish`);
+    assert.equal(first.body.outcome, 'pr-opened');
+    assert.equal(first.body.follow, true);
+    const integ = () => world.app.db.read().integrations.find((i) => i.id === id);
+    const older = async () => {
+      await world.app.db.update((s) => {
+        s.integrations.find((i) => i.id === id).featuresFinish.last.at = '2020-01-01T00:00:00Z';
+      });
+    };
+    const pr = world.github.repos.get(full).pulls.find((p) => p.head.ref === branch);
+    await older();
+    await world.app.featuresLoop.follow();
+    assert.equal(integ().featuresFinish.last.outcome, 'ci-requested');
+    world.github.addRun(full, { path: '.github/workflows/ci.yml', head_sha: pr.head.sha, conclusion: 'success' });
+    await world.app.featuresLoop.follow();
+    assert.equal(integ().featuresFinish.last.outcome, 'ci-requested', 'not before 2 minutes');
+    await older();
+    await world.app.featuresLoop.follow();
+    assert.equal(integ().featuresFinish.last.outcome, 'merged');
+    await world.settlePublish(id);
+    await world.app.featuresLoop.follow();
+    assert.equal(integ().featuresFinish.follow, undefined, 'no longer followed once published');
+  } finally {
+    await world.close();
+  }
+});

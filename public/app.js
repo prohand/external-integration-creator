@@ -1220,6 +1220,38 @@ const AUTOPILOT_TEXT = {
   off: 'Fin du développement manuelle (Réglages).',
 };
 
+const REQUEST_NAMES = {
+  scene_triggers: 'déclencheurs',
+  scene_actions: 'actions de scène',
+  widgets: 'widgets',
+  translations: 'langues DE/ES',
+};
+
+/** « Demander à Claude » sent from « Mes intégrations »: where it stands (Développement tab). */
+function featuresRequestLine(integ) {
+  const request = integ?.featuresRequest;
+  const queued = integ?.featuresQueued;
+  if (!request && !queued) return '';
+  if (queued) {
+    return h('p', { class: 'alert alert-info small' }, h('strong', {}, 'Demande à Claude : '),
+      `en file d’attente depuis ${formatDate(queued.at)} (une à la fois par abonnement Claude).`);
+  }
+  const published = integ.release?.at && integ.release.at > request.at;
+  const what = (request.missing ?? []).map((k) => REQUEST_NAMES[k] ?? k).join(', ');
+  const last = integ.featuresFinish?.last;
+  const state = published
+    ? `nouvelle version v${integ.release.version} publiée.`
+    : last
+      ? `${last.text ?? last.outcome}${integ.featuresFinish.follow ? ' Suivi automatique toutes les 2 minutes.' : ''} (vérifié à ${fmtTime(last.at)})`
+      : integ.release
+        ? 'en attente de Claude. « Terminer » dans « Mes intégrations » ouvre sa pull request, fusionne et publie.'
+        : 'en attente de Claude.';
+  return h('p', { class: `alert ${last?.outcome === 'error' || last?.outcome === 'claude-stopped' ? 'alert-warn' : 'alert-info'} small` },
+    h('strong', {}, `Demande à Claude du ${formatDate(request.at)}${what ? ` (${what})` : ''} : `),
+    state,
+    request.url ? h('span', {}, ' ', extLink(request.url, 'voir le message')) : null);
+}
+
 function autopilotLine(last) {
   if (!last) return '';
   const text = last.outcome === 'error' ? `Erreur : ${last.message}` : AUTOPILOT_TEXT[last.outcome] ?? last.outcome;
@@ -1406,6 +1438,7 @@ function renderDev() {
   el.replaceChildren(
     ...alerts,
     autopilotLine(follow.integ?.autopilot?.last),
+    featuresRequestLine(follow.integ),
     ...(follow.devError ? [h('p', { class: 'alert alert-warn' }, `GitHub n’a pas répondu : ${follow.devError}`)] : []),
     h(
       'div',
@@ -1495,7 +1528,7 @@ async function showBatch(id) {
       pageHead({
         back: { href: '#/mes-integrations', label: 'Mes intégrations' },
         title: `Lot de ${batch.launches.length} lancements${batch.simulate ? ' (simulation)' : ''}`,
-        intro: `Lancé le ${formatDate(batch.createdAt)} par ${batch.launchedBy.username}. Les lancements se font l’un après l’autre.`,
+        intro: `Lancé le ${formatDate(batch.createdAt)}${batch.launchedBy && !batch.launchedBy.virtual ? ` par ${batch.launchedBy.username}` : ''}. Les lancements se font l’un après l’autre.`,
       }),
       h('div', { class: 'step-progress' },
         h('progress', { max: batch.launches.length, value: finished, 'aria-label': 'Avancement du lot' }),
@@ -1568,7 +1601,7 @@ const FEATURE_LABELS = {
 /** An integration Claude can complete: real repository, Claude on, something missing. */
 function canAskFeatures(integ) {
   const f = mine.features[integ.id];
-  return Boolean(!integ.simulate && integ.claude && integ.issueNumber && f && !f.error && f.missing?.length);
+  return Boolean(!integ.simulate && integ.claude && integ.issueNumber && f && !f.error && f.missing?.length && !f.queued);
 }
 
 /** Published, Claude asked, new version not out yet: « Terminer » (pull request, merge, publication). */
@@ -1581,8 +1614,8 @@ function canFinish(integ) {
 async function finishOne(integ) {
   const done = await api(`launches/${integ.id}/features/finish`, { method: 'POST' });
   if (done.simulated) return 'mode simulation, rien n’a été fait';
-  mine.features[integ.id] = { ...mine.features[integ.id], finish: done };
-  return done.text;
+  mine.features[integ.id] = { ...mine.features[integ.id], finish: done, follow: done.follow };
+  return `${done.text}${done.follow ? ' Suivi automatique jusqu’à la publication (toutes les 2 minutes).' : ''}`;
 }
 
 /** Runs `fn` on each integration, one by one; the button shows the progress. */
@@ -1662,11 +1695,19 @@ function featuresLine(integ) {
       : f.where === 'branch' && f.branch
         ? h('span', { class: 'muted small', title: 'Travail de Claude pas encore sur la branche principale : « Terminer » ouvre la pull request' }, ` · branche ${f.branch} sans pull request`)
         : null;
-  const finish = f.finish && f.request?.pending ? h('span', { class: 'muted small', title: `vérifié le ${formatDate(f.finish.at)}` }, ` · ${f.finish.text}`) : null;
+  const finish =
+    f.finish && f.request?.pending
+      ? h('span', { class: 'muted small', title: `vérifié le ${formatDate(f.finish.at)}` }, ` · ${f.finish.text}${f.follow ? ' (suivi automatique)' : ''}`)
+      : null;
+  const queued = f.queued
+    ? h('span', { class: 'muted small', title: 'Une demande à la fois par abonnement Claude : envoyée quand Claude a fini la précédente' }, ` · en file d’attente depuis ${formatDate(f.queued.at)}`)
+    : f.queueError
+      ? h('span', { class: 'small mine-error', title: formatDate(f.queueError.at) }, ` · demande non envoyée : ${f.queueError.message}`)
+      : null;
   const asked = f.request
     ? h('span', { class: 'muted small' }, ' · ', f.request.url ? extLink(f.request.url, `demandé à Claude le ${formatDate(f.request.at)}`) : `demandé à Claude le ${formatDate(f.request.at)}`)
     : null;
-  return h('div', { class: 'mine-features' }, chips, where, asked, finish);
+  return h('div', { class: 'mine-features' }, chips, where, asked, queued, finish);
 }
 
 /** Posts the @claude request; returns true when done. */
@@ -1711,7 +1752,7 @@ function mineRow(integ) {
         {
           class: 'button small',
           type: 'button',
-          title: 'Ouvre la pull request de Claude, lance sa CI, la fusionne quand elle est verte, puis publie la nouvelle version (une étape par clic)',
+          title: 'Ouvre la pull request de Claude, lance sa CI, la fusionne quand elle est verte, puis publie la nouvelle version (suivi automatique toutes les 2 minutes)',
           onclick: async (e) => {
             const button = e.currentTarget;
             button.disabled = true;
@@ -1738,7 +1779,7 @@ function mineRow(integ) {
       h(
         'span',
         { class: 'muted small' },
-        `${integ.owner}/${integ.repoName} · ${formatDate(integ.createdAt)}${integ.launchedBy ? ` · par ${integ.launchedBy.username}` : ''}`,
+        `${integ.owner}/${integ.repoName} · ${formatDate(integ.createdAt)}${integ.launchedBy && !integ.launchedBy.virtual ? ` · par ${integ.launchedBy.username}` : ''}`,
       ),
       featuresLine(integ),
     ),
@@ -1826,12 +1867,34 @@ function renderMineList() {
           label,
         )
       : null;
-  const askOne = async (integ) => {
-    const done = await api(`launches/${integ.id}/features/request`, { method: 'POST' });
-    if (done.simulated) return 'mode simulation, rien n’a été envoyé';
-    if (done.request) mine.features[integ.id] = { ...mine.features[integ.id], request: done.request };
-    return 'demande envoyée';
-  };
+  /** Batch requests: queued on the server, one at a time per Claude subscription. */
+  const queueButton = (label, items, primary, question) =>
+    items.length
+      ? h(
+          'button',
+          {
+            class: `button${primary ? ' button-primary' : ''}`,
+            type: 'button',
+            onclick: async (e) => {
+              if (!confirm(question)) return;
+              const button = e.currentTarget;
+              button.disabled = true;
+              try {
+                const done = await api('features/queue', { method: 'POST', body: { ids: items.map((i) => i.id) } });
+                alert(
+                  done.simulated
+                    ? 'Mode simulation : rien n’a été envoyé.'
+                    : `${done.sent} demande${done.sent > 1 ? 's' : ''} envoyée${done.sent > 1 ? 's' : ''} tout de suite, ${done.queued} en file d’attente : une à la fois par abonnement Claude, la suivante quand Claude a fini la précédente.`,
+                );
+              } catch (err) {
+                alert(err.message);
+              }
+              await loadMineFeatures({ force: true });
+            },
+          },
+          label,
+        )
+      : null;
   const panel =
     missing.length || finishable.length
       ? h(
@@ -1849,31 +1912,30 @@ function renderMineList() {
             { class: 'muted small' },
             'Sans déclencheurs ni widgets, elles ne servent ni dans les scènes ni sur les tableaux de bord. Les textes du manifeste doivent aussi exister en allemand et en espagnol. ',
             '« Demander à Claude » met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. ',
-            'Quand Claude a fini, « Terminer » ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version (fait toutes les 5 minutes si la fin automatique est active dans Réglages).',
+            'En lot, les demandes partent une à la fois par abonnement Claude. ',
+            'Quand Claude a fini, « Terminer » ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version : l’appli suit ensuite toute seule (aussi fait toutes les 5 minutes si la fin automatique est active dans Réglages).',
           ),
           h(
             'div',
             { class: 'row' },
-            batchButton(
+            queueButton(
               `Demander à Claude pour ${plural(askable.length, 'intégration')}`,
               askable,
               true,
-              `Demander à Claude de compléter ${askable.length} intégration${askable.length > 1 ? 's' : ''} ? (un message par dépôt, sur l’abonnement Claude de la personne qui l’a lancée)`,
-              askOne,
+              `Demander à Claude de compléter ${askable.length} intégration${askable.length > 1 ? 's' : ''} ? (un message par dépôt, sur l’abonnement Claude de la personne qui l’a lancée ; une à la fois par abonnement)`,
             ),
             batchButton(
               `Terminer ${plural(finishable.length, 'intégration')}`,
               finishable,
               !askable.length,
-              `Pour ${finishable.length} intégration${finishable.length > 1 ? 's' : ''} : ouvrir la pull request de Claude, la fusionner si la CI est verte, publier la nouvelle version ? (une étape par dépôt et par clic)`,
+              `Pour ${finishable.length} intégration${finishable.length > 1 ? 's' : ''} : ouvrir la pull request de Claude, la fusionner quand la CI est verte, publier la nouvelle version ? (suivi automatique ensuite, toutes les 2 minutes)`,
               finishOne,
             ),
-            batchButton(
+            queueButton(
               `Redemander à Claude pour ${plural(reaskable.length, 'intégration')}`,
               reaskable,
               false,
-              `Redemander à Claude de compléter ${reaskable.length} intégration${reaskable.length > 1 ? 's' : ''} ? (à faire seulement si Claude n’a rien fait ou s’est arrêté)`,
-              askOne,
+              `Redemander à Claude de compléter ${reaskable.length} intégration${reaskable.length > 1 ? 's' : ''} ? (à faire seulement si Claude n’a rien fait ou s’est arrêté ; une à la fois par abonnement)`,
             ),
           ),
         )
