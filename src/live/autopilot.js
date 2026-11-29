@@ -16,6 +16,7 @@ import { devSnapshot, ensureBranchCi } from './dev.js';
 
 export const AUTOPILOT_POLL_MS = 5 * 60_000;
 export const MAX_FIX_REQUESTS = 3;
+export const MAX_RESUMES = 3;
 const DEPENDABOT = 'dependabot[bot]';
 const GREEN = ['success', 'skipped', 'neutral'];
 
@@ -93,6 +94,27 @@ export class AutoPilot {
     }
     if (mode !== 'merge') return 'wait-merge';
     if (snap.claudeRun && snap.claudeRun.status !== 'completed') return 'claude-working';
+
+    // Claude stopped before the end: asked to go on (never merge unfinished work).
+    const stop = snap.claudeRun?.conclusion === 'failure' ? snap.claudeRun.stop : null;
+    if (stop) {
+      const resumes = pilot.resumes ?? 0;
+      if (pilot.resumedRun === snap.claudeRun.id) return 'claude-resume-sent';
+      if (stop.reason === 'error' || resumes >= MAX_RESUMES) return 'claude-stopped';
+      if (stop.reason === 'limit' && stop.resetAt && new Date(stop.resetAt) > new Date()) return 'claude-limit';
+      if (stop.reason === 'limit' && !stop.resetAt) return 'claude-limit';
+      const why =
+        stop.reason === 'max-turns'
+          ? `la dernière exécution a atteint la limite de ${stop.turns} tours`
+          : 'la limite de l’abonnement est passée';
+      await this.actions.askClaude(
+        integ,
+        `Reprends le travail là où tu t’es arrêté (${why}). Termine les points restants de la check-list, relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.`,
+      );
+      await this.save(integ.id, { ...pilot, resumedRun: snap.claudeRun.id, resumes: resumes + 1 });
+      log.info(`${repo} : Claude relancé automatiquement (${why}, ${resumes + 1}/${MAX_RESUMES})`);
+      return 'claude-resumed';
+    }
 
     // Claude's branch without a pull request: open it.
     if (!snap.pr && snap.branch && snap.commits?.length) {

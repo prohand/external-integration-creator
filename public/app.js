@@ -1199,8 +1199,8 @@ function renderDev() {
   const alerts = snap.alerts.map((a) =>
     h(
       'div',
-      { class: `alert ${a.kind === 'limit' ? 'alert-warn' : 'alert-error'} dev-alert` },
-      h('strong', {}, a.kind === 'limit' ? 'Limite d’abonnement' : a.kind === 'tests' ? 'Tests en échec' : 'Claude s’est arrêté'),
+      { class: `alert ${a.kind === 'limit' || a.kind === 'max-turns' ? 'alert-warn' : 'alert-error'} dev-alert` },
+      h('strong', {}, a.kind === 'limit' ? 'Limite d’abonnement' : a.kind === 'tests' ? 'Tests en échec' : a.kind === 'max-turns' ? 'Limite de tours atteinte' : 'Claude s’est arrêté'),
       ' ',
       a.message,
       ' ',
