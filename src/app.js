@@ -677,6 +677,10 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
           repo: `${integ.owner}/${integ.repoName}`,
           status: neverStarted(integ) && !runner.active.has(id) ? 'waiting' : status,
           message: failed ? `${failed.title} : ${failed.message}` : null,
+          // What comes after the launch (development, publication), for the badge.
+          publish: { status: publisher.summary(integ).status },
+          release: integ.release ? { version: integ.release.version } : null,
+          simulate: Boolean(integ.simulate),
         };
       }),
     };
