@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Cache } from './cache.js';
 import { STORE_CATEGORIES } from './categories.js';
 import { GitHub, callsLastHour, withSource } from './github.js';
-import { GithubCache } from './github-cache.js';
+import { GithubCache, tokenFingerprint } from './github-cache.js';
 import { checkToken } from './github-check.js';
 import { log, registerSecret } from './log.js';
 import { checkName } from './launch/checks.js';
@@ -198,17 +198,31 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   // reason, instead of looking like a missing setting.
   // The last account read for each token: when GitHub does not answer (rate
   // limit…), the filters of « Mes intégrations » keep working with it.
+  // Also kept in the state (with a fingerprint of the token, never the token):
+  // after a restart (update of the app) while the GitHub limit is reached, the
+  // account stays known; without it every repository looked like « mine » and
+  // « En collaboration » fell to 0.
   const knownLogins = new Map();
   async function resolveOwner(userId, { strict = false } = {}) {
     const configured = ownerSettingFor(userId);
     if (configured) return configured;
-    if (!githubTokenFor(userId)) return null;
+    const token = githubTokenFor(userId);
+    if (!token) return null;
     const key = githubSource(userId) === 'personal' ? userId : 'shared';
     // The account of a token does not change: read once (forgotten when a token changes).
     if (knownLogins.has(key)) return knownLogins.get(key);
+    const fp = tokenFingerprint(token);
+    const saved = db.state.githubLogins?.[key];
+    if (saved?.token === fp && saved.login) {
+      knownLogins.set(key, saved.login);
+      return saved.login;
+    }
     try {
       const { value } = await shortCache.get(`github:user:${key}`, () => ghFor(userId).get('/user'));
       knownLogins.set(key, value.login);
+      await db.update((state) => {
+        state.githubLogins = { ...state.githubLogins, [key]: { login: value.login, token: fp } };
+      });
       return value.login;
     } catch (err) {
       if (knownLogins.has(key)) return knownLogins.get(key);

@@ -22,7 +22,7 @@ export const GITHUB_CACHE_SAVE_MS = 15 * 60_000;
 const MAGIC = Buffer.from('GHC2');
 
 /** Fingerprint of a token (never the token itself on disk). */
-const fingerprint = (token) => createHash('sha256').update(String(token)).digest('hex').slice(0, 16);
+export const tokenFingerprint = (token) => createHash('sha256').update(String(token)).digest('hex').slice(0, 16);
 
 const u32 = (n) => {
   const b = Buffer.alloc(4);
@@ -82,7 +82,7 @@ export class GithubCache {
     this.clients.set(key, client);
     const saved = this.saved.get(key);
     this.saved.delete(key);
-    if (saved && client.etags && client.token && saved.token === fingerprint(client.token)) client.etags.restore(saved.entries);
+    if (saved && client.etags && client.token && saved.token === tokenFingerprint(client.token)) client.etags.restore(saved.entries);
   }
 
   /** Writes the answers when one client has new ones (atomic: temporary file + rename). */
@@ -103,7 +103,7 @@ export class GithubCache {
       handle = await open(tmp, 'w', 0o600);
       await handle.write(MAGIC);
       for (const [key, client] of clients) {
-        const token = fingerprint(client.token);
+        const token = tokenFingerprint(client.token);
         client.etags.dirty = false;
         let chunk = [];
         for (const [url, etag, data] of client.etags.dump()) {
