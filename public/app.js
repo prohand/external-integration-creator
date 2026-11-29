@@ -4,7 +4,7 @@
 // textContent (see `h()`), never with innerHTML.
 // -----------------------------------------------------------------------------
 
-import { api, ask, emptyState, errorBox, extLink, field, formatDate, h, loading, notify, notifyError, pageHead, setView, statTiles } from './ui.js';
+import { api, ask, emptyState, errorBox, extLink, field, formatDate, h, icon, loading, notify, notifyError, pageHead, setView, statTiles } from './ui.js';
 import { authDisabled, authStart, claudeGenerator, claudeTester, showAccount, showUsers, currentUser, isAdmin } from './auth.js';
 import { forumAccount } from './forum-account.js';
 
@@ -2090,7 +2090,20 @@ function renderMineList() {
 /** « Importer des dépôts existants »: Gladys integrations of the GitHub account not launched here. */
 async function showImport() {
   const host = document.getElementById('mine-import');
+  const trigger = document.getElementById('import-button');
   if (!host) return;
+  // Second click: closes the panel.
+  if (host.childElementCount) {
+    host.replaceChildren();
+    trigger?.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  const close = () => {
+    host.replaceChildren();
+    trigger?.setAttribute('aria-expanded', 'false');
+  };
+  trigger?.setAttribute('aria-expanded', 'true');
+  if (trigger) trigger.disabled = true;
   host.replaceChildren(h('section', { class: 'panel' }, loading('Recherche des intégrations Gladys sur GitHub…')));
   let found;
   try {
@@ -2098,50 +2111,89 @@ async function showImport() {
   } catch (err) {
     host.replaceChildren(h('section', { class: 'panel' }, errorBox(err.message)));
     return;
+  } finally {
+    if (trigger) trigger.disabled = false;
   }
-  const close = h('button', { class: 'button small', type: 'button', onclick: () => host.replaceChildren() }, 'Fermer');
+  const closeButton = h('button', { class: 'button button-ghost small', type: 'button', onclick: close }, 'Fermer');
+  // gladys-… repositories not offered (no manifest, read error): listed, never silently dropped.
+  const skipped = found.skipped?.length
+    ? h('details', { class: 'small import-skipped' },
+        h('summary', {}, `${found.skipped.length} dépôt${found.skipped.length > 1 ? 's' : ''} gladys-… non proposé${found.skipped.length > 1 ? 's' : ''}`),
+        h('ul', {}, found.skipped.map((s) => h('li', {}, h('strong', {}, s.repo), ` : ${s.reason}`))))
+    : null;
   if (!found.candidates.length) {
     host.replaceChildren(
-      h('section', { class: 'panel' }, h('h2', {}, 'Importer des dépôts existants'),
-        h('p', { class: 'muted' }, `Aucune autre intégration Gladys sur ${found.owner} : toutes sont déjà dans la liste (ou n’ont pas de gladys-assistant-integration.json).`), close),
+      h('section', { class: 'panel import-panel' },
+        h('div', { class: 'import-head' }, h('h2', {}, 'Importer des dépôts existants'), closeButton),
+        h('p', { class: 'muted' }, `Aucune autre intégration Gladys sur ${found.owner} : toutes sont déjà dans la liste.`), skipped),
     );
     return;
   }
   const boxes = found.candidates.map((c) => ({ c, input: h('input', { type: 'checkbox', checked: true }) }));
   const secret = h('input', { type: 'checkbox' });
-  const go = h('button', { class: 'button button-primary', type: 'button' }, `Importer ${found.candidates.length > 1 ? `les ${found.candidates.length} dépôts` : 'le dépôt'}`);
+  const go = h('button', { class: 'button button-primary', type: 'button' }, icon('download'), h('span', {}, ''));
+  const goText = go.lastChild;
+  const counter = h('span', { class: 'muted small' });
   const refreshLabel = () => {
     const n = boxes.filter((b) => b.input.checked).length;
-    go.textContent = n ? `Importer ${n > 1 ? `les ${n} dépôts` : 'le dépôt'}` : 'Rien de coché';
+    goText.textContent = n ? `Importer ${n > 1 ? `les ${n} dépôts` : 'le dépôt'}` : 'Rien de coché';
+    counter.textContent = `${n} / ${boxes.length} coché${n > 1 ? 's' : ''}`;
     go.disabled = !n;
+  };
+  const checkAll = (value) => () => {
+    for (const b of boxes) b.input.checked = value;
+    refreshLabel();
   };
   for (const b of boxes) b.input.addEventListener('change', refreshLabel);
   go.addEventListener('click', async () => {
     const repos = boxes.filter((b) => b.input.checked).map((b) => `${b.c.owner}/${b.c.repoName}`);
     go.disabled = true;
-    go.textContent = 'Import en cours…';
-    try {
-      const done = await api('import', { method: 'POST', body: { repos, claudeSecret: secret.checked } });
-      notify(done.results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${r.repo} : ${r.message}`).join('\n'), { title: 'Import', tone: 'ok' });
-      showMine();
-    } catch (err) {
-      notifyError(err.message);
-      refreshLabel();
+    for (const b of boxes) b.input.disabled = true;
+    const progress = h('progress', { class: 'import-progress', max: repos.length, value: 0 });
+    counter.replaceWith(progress);
+    // Small batches: a long request could be cut, and every repository gets its line.
+    const results = [];
+    for (let i = 0; i < repos.length; i += 10) {
+      const batch = repos.slice(i, i + 10);
+      goText.textContent = `Import en cours… ${Math.min(i + batch.length, repos.length)} / ${repos.length}`;
+      try {
+        const done = await api('import', { method: 'POST', body: { repos: batch, claudeSecret: secret.checked } });
+        results.push(...done.results);
+      } catch (err) {
+        results.push(...batch.map((repo) => ({ repo, status: 'error', message: err.message })));
+      }
+      progress.value = Math.min(i + batch.length, repos.length);
     }
+    const count = (status) => results.filter((r) => r.status === status).length;
+    const errors = count('error');
+    notify(
+      [
+        `${count('imported')} importé(s), ${count('skipped')} déjà présent(s), ${errors} en erreur.`,
+        ...results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${r.repo} : ${r.message}`),
+      ].join('\n'),
+      { title: 'Import', tone: errors ? 'warn' : 'ok' },
+    );
+    showMine();
   });
+  refreshLabel();
   host.replaceChildren(
     h(
       'section',
-      { class: 'panel' },
-      h('h2', {}, `Importer des dépôts existants (${found.owner})`),
+      { class: 'panel import-panel' },
+      h('div', { class: 'import-head' }, h('h2', {}, `Importer des dépôts existants (${found.owner})`), closeButton),
       h('p', { class: 'muted small' },
         'Intégrations Gladys du compte GitHub pas lancées depuis l’appli. Une fois importées : « Demander à Claude » (si le dépôt a claude.yml ; une issue de suivi est créée, sans solliciter Claude), « Terminer », publication et messages du forum. ',
         'Une intégration déjà publiée sera annoncée comme mise à jour.'),
+      h('div', { class: 'import-tools' },
+        counter,
+        h('button', { class: 'button button-ghost small', type: 'button', onclick: checkAll(true) }, 'Tout cocher'),
+        h('button', { class: 'button button-ghost small', type: 'button', onclick: checkAll(false) }, 'Tout décocher')),
       h('ul', { class: 'import-list' }, boxes.map(({ c, input }) =>
-        h('li', {}, h('label', {}, input, ' ', h('strong', {}, c.displayName), ' ',
+        h('li', {}, h('label', {}, input, h('strong', {}, c.displayName),
           h('span', { class: 'muted small' }, `${c.owner}/${c.repoName}${c.version ? ` · v${c.version}` : ''}${c.private ? ' · privé' : ''}`))))),
-      h('label', { class: 'small' }, secret, ' Enregistrer mon jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN des dépôts qui ont claude.yml (remplace le secret actuel)'),
-      h('div', { class: 'row' }, go, close),
+      skipped,
+      h('label', { class: 'small import-secret' }, secret, ' Enregistrer mon jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN des dépôts qui ont claude.yml (remplace le secret actuel)'),
+      h('div', { class: 'import-foot' }, go),
     ),
   );
 }
@@ -2243,7 +2295,16 @@ async function showMine() {
   );
   const importButton = h(
     'button',
-    { class: 'button', type: 'button', title: 'Ajouter les intégrations Gladys du compte GitHub qui n’ont pas été lancées depuis l’appli', onclick: showImport },
+    {
+      id: 'import-button',
+      class: 'button',
+      type: 'button',
+      'aria-expanded': 'false',
+      'aria-controls': 'mine-import',
+      title: 'Ajouter les intégrations Gladys du compte GitHub qui n’ont pas été lancées depuis l’appli',
+      onclick: showImport,
+    },
+    icon('download'),
     'Importer des dépôts existants',
   );
   setView(

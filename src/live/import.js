@@ -9,8 +9,8 @@
 import { MANIFEST } from './features.js';
 
 const TOPICS = ['gladys-assistant-integration', 'gladys-integration-wip'];
-const MAX_PAGES = 5;
-const MAX_CANDIDATES = 80;
+const MAX_PAGES = 10; // 1000 repositories
+const PARALLEL = 8; // manifests read at the same time
 export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Creator';
 
 /** Name of the manifest: a string, or the French / English text. */
@@ -54,18 +54,42 @@ async function listRepos(gh, owner) {
 /**
  * Gladys integrations of `owner` not in « Mes intégrations » yet: name in
  * gladys-…, or a Gladys topic, and a manifest on the default branch.
+ * `skipped`: the other gladys-… repositories, with the reason.
  * @param {import('../github.js').GitHub} gh
  * @param {Set<string>} known - "owner/repo" in lower case, already in the app
  */
 export async function findCandidates(gh, owner, known) {
   const repos = (await listRepos(gh, owner))
     .filter((r) => !r.archived && !r.fork && !known.has(String(r.full_name).toLowerCase()))
-    .filter((r) => /^gladys-/i.test(r.name) || (r.topics ?? []).some((t) => TOPICS.includes(t)))
-    .slice(0, MAX_CANDIDATES);
+    .filter((r) => /^gladys-/i.test(r.name) || (r.topics ?? []).some((t) => TOPICS.includes(t)));
+  // Every repository is checked (no limit), a few at a time.
+  const read = new Array(repos.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < repos.length) {
+      const i = next++;
+      const repo = repos[i];
+      read[i] = await gh
+        .readFile(repo.owner.login, repo.name, MANIFEST, repo.default_branch)
+        .then((text) => ({ text }))
+        .catch((err) => ({ error: err.message }));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, repos.length) }, worker));
   const out = [];
-  for (const repo of repos) {
-    const manifest = parseManifest(await gh.readFile(repo.owner.login, repo.name, MANIFEST, repo.default_branch).catch(() => null));
-    if (!manifest) continue;
+  const skipped = [];
+  for (const [i, repo] of repos.entries()) {
+    const { text, error } = read[i];
+    const full = `${repo.owner.login}/${repo.name}`;
+    if (error) {
+      skipped.push({ repo: full, reason: `lecture du manifeste impossible : ${error}` });
+      continue;
+    }
+    const manifest = parseManifest(text);
+    if (!manifest) {
+      skipped.push({ repo: full, reason: text === null ? `pas de ${MANIFEST}` : `${MANIFEST} illisible` });
+      continue;
+    }
     out.push({
       owner: repo.owner.login,
       repoName: repo.name,
@@ -76,7 +100,7 @@ export async function findCandidates(gh, owner, known) {
       pushedAt: repo.pushed_at ?? null,
     });
   }
-  return out;
+  return { candidates: out, skipped };
 }
 
 /**

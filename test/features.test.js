@@ -405,6 +405,23 @@ test('« Terminer » is followed by itself until the new version is out', async 
   }
 });
 
+test('every Gladys repository is offered for import, even more than 100, and the others are listed', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const manifest = withFeatures(TEMPLATE_MANIFEST, {});
+    for (let i = 0; i < 130; i += 1) gh.addRepo(`alice/gladys-n${String(i).padStart(3, '0')}`, { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('alice/gladys-empty', { 'README.md': '# vide\n' });
+    const found = (await world.call('GET', 'import/candidates')).body;
+    assert.equal(found.candidates.length, 130, 'no limit on the number of repositories');
+    assert.deepEqual(found.skipped, [{ repo: 'alice/gladys-empty', reason: 'pas de gladys-assistant-integration.json' }]);
+    const tooMany = await world.call('POST', 'import', { repos: found.candidates.slice(0, 51).map((c) => `${c.owner}/${c.repoName}`) });
+    assert.equal(tooMany.status, 400, 'refused rather than silently cut');
+  } finally {
+    await world.close();
+  }
+});
+
 test('existing Gladys repositories not launched here are imported, then updated and announced as an update', async () => {
   const world = await startWorld();
   try {

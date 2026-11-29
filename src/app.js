@@ -1192,18 +1192,21 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   }
 
   // --- « Importer des dépôts existants »: Gladys integrations not launched from this app ---
+  const IMPORT_BATCH = 50;
   const knownRepos = () => new Set(db.read().integrations.filter((i) => !i.simulate).map((i) => `${i.owner}/${i.repoName}`.toLowerCase()));
 
   router.get('/api/import/candidates', async ({ auth: who }) => {
     if (!githubTokenFor(who.user.id)) throw new ApiError(400, 'Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».');
     const owner = await resolveOwner(who.user.id);
     if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
-    return { owner, candidates: await findCandidates(ghFor(who.user.id), owner, knownRepos()) };
+    return { owner, ...(await findCandidates(ghFor(who.user.id), owner, knownRepos())) };
   });
 
   router.post('/api/import', async ({ body, auth: who }) => {
-    const repos = Array.isArray(body?.repos) ? body.repos.map(String).slice(0, 50) : [];
+    const repos = Array.isArray(body?.repos) ? body.repos.map(String) : [];
     if (!repos.length) throw new ApiError(400, 'Aucun dépôt choisi.');
+    // The page sends small batches: never drop repositories without saying so.
+    if (repos.length > IMPORT_BATCH) throw new ApiError(400, `${IMPORT_BATCH} dépôts au plus par envoi.`);
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est importé.');
     const gh = ghFor(who.user.id);
     const token = claudeTokenFor(who.user.id);

@@ -245,7 +245,10 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     let list = /^\/(users|orgs)\/([^/]+)\/repos$/.exec(path);
     if (list && method === 'GET') {
       const owner = list[2].toLowerCase();
-      return { body: [...repos.values()].filter((r) => r.owner.login.toLowerCase() === owner) };
+      const all = [...repos.values()].filter((r) => r.owner.login.toLowerCase() === owner);
+      const perPage = Number(query.get('per_page') ?? 30);
+      const page = Number(query.get('page') ?? 1);
+      return { body: all.slice((page - 1) * perPage, page * perPage) };
     }
     let m = /^\/users\/([^/]+)$/.exec(path);
     if (m && method === 'GET') return { body: { login: m[1], type: m[1] === login ? 'User' : ownerType } };
