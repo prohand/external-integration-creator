@@ -346,8 +346,8 @@ async function stepForumRelease(ctx) {
   const auto = (ctx.settings?.forumAnnounce ?? 'auto') === 'auto';
   return {
     message: auto
-      ? `Message « sorties » posté automatiquement à la fin${integ.batchId ? ', quand toutes les intégrations du lot seront publiées' : ''} (sinon : depuis « Mes intégrations »).`
-      : 'Ajoutée au prochain message « sorties » du forum : à poster depuis « Mes intégrations ».',
+      ? `Message « ${integ.forum?.released?.version ? 'mise à jour' : 'sorties'} » posté automatiquement à la fin${integ.batchId ? ', quand toutes les intégrations du lot seront publiées' : ''} (sinon : depuis « Mes intégrations »).`
+      : `Ajoutée au prochain message « sorties » du forum${integ.forum?.released?.version ? ' (comme mise à jour)' : ''} : à poster depuis « Mes intégrations ».`,
   };
 }
 

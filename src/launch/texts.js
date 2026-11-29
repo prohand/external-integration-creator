@@ -658,11 +658,69 @@ export function reserveBatchMessage(items) {
   return `Je prends :\n\n${lines.join('\n')}\n\nDéveloppement en cours, je reviens ici quand ${n > 1 ? 'elles seront sorties' : 'elle sera sortie'}.\n`;
 }
 
+/** Already announced in an older version: this release is an update. */
+export const isUpdate = (integ) => Boolean(integ.forum?.released?.version) && integ.forum.released.version !== integ.release?.version;
+
+const NEWS = {
+  scene_triggers: 'déclencheurs de scène',
+  scene_actions: 'actions de scène',
+  widgets: 'widgets pour les tableaux de bord',
+  translations: 'textes en allemand et en espagnol',
+};
+
+/** What an update brings: what « Demander à Claude » asked for since the last announcement. */
+export function updateNews(integ) {
+  const request = integ.featuresRequest;
+  const since = integ.forum?.released?.at;
+  if (!request?.missing?.length || (since && request.at < since)) return '';
+  const names = request.missing.map((k) => NEWS[k]).filter(Boolean);
+  if (!names.length) return '';
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names[0];
+}
+
+const notesLink = (integ) => (integ.links?.release ? `[notes de version](${integ.links.release})` : '');
+
+/** Update announcement: new version, the previous one, what is new. */
+function updatesMessage(items, { after = false } = {}) {
+  const n = items.length;
+  if (n === 1 && !after) {
+    const [i] = items;
+    const news = updateNews(i);
+    const details = [notesLink(i), repoLink(i)].filter(Boolean).join(' · ');
+    return (
+      `**${nameOf(i)}** : mise à jour en v${i.release.version} (avant : v${i.forum.released.version}) 🔄\n\n` +
+      `${news ? `Nouveautés : ${news}.\n\n` : ''}` +
+      `- Pour la mettre à jour : dans Gladys, **Intégrations** → **${nameOf(i)}**\n` +
+      `- Détails : ${details}\n\n` +
+      'Les retours sont les bienvenus !\n'
+    );
+  }
+  const head = after
+    ? `Et ${n > 1 ? `${n} mises à jour` : 'une mise à jour'} 🔄`
+    : `Mises à jour de ${n} intégrations 🔄`;
+  const lines = items.map((i) => {
+    const news = updateNews(i);
+    const details = [notesLink(i), repoLink(i)].filter(Boolean).join(' · ');
+    return `- **${nameOf(i)}** v${i.release.version} (avant : v${i.forum.released.version})${news ? ` : ${news}` : ''} — ${details}`;
+  });
+  return `${head}\n\n${lines.join('\n')}\n${after ? '' : `\nPour les mettre à jour : dans Gladys, **Intégrations** → l’intégration concernée.\n\nLes retours sont les bienvenus !\n`}`;
+}
+
 /**
  * « sorties » message, posted after the publications, like
- * "Les 10 réservées au n° 550 sont sorties en v1.0.0".
+ * "Les 10 réservées au n° 550 sont sorties en v1.0.0". Integrations already
+ * announced in an older version are listed as updates (« mise à jour »).
  */
 export function releaseBatchMessage(items) {
+  const updates = items.filter(isUpdate);
+  const fresh = items.filter((i) => !isUpdate(i));
+  if (!updates.length) return newReleasesMessage(fresh);
+  if (!fresh.length) return updatesMessage(updates);
+  const first = newReleasesMessage(fresh).replace(/Les retours sont les bienvenus !\n$/, '').trimEnd();
+  return `${first}\n\n${updatesMessage(updates, { after: true })}\nLes retours sont les bienvenus !\n`;
+}
+
+function newReleasesMessage(items) {
   const announced = items.map((i) => i.forum?.announced).filter((a) => a?.postNumber);
   const posts = [...new Map(announced.map((a) => [a.postNumber, a])).values()];
   const versions = [...new Set(items.map((i) => i.release?.version))];
