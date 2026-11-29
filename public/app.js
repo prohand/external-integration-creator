@@ -408,6 +408,23 @@ const OVERALL_LABELS = {
   todo: 'Incomplet',
 };
 
+/**
+ * Where an integration really is: the launch (repository, issue…) is only the
+ * start; after it come Claude's development, then the publication.
+ */
+function phaseBadge(integ) {
+  const launch = integ.status;
+  if (launch === 'running') return h('span', { class: 'badge st st-running' }, 'Lancement en cours');
+  if (launch === 'error') return h('span', { class: 'badge st st-error' }, 'Erreur au lancement');
+  if (!['done', 'warning'].includes(launch)) return statusBadge(launch, OVERALL_LABELS);
+  const publish = integ.publish?.status;
+  if (publish === 'running') return h('span', { class: 'badge st st-running' }, 'Publication en cours');
+  if (publish === 'error') return h('span', { class: 'badge st st-error' }, 'Erreur de publication');
+  if (integ.release) return h('span', { class: 'badge st st-done' }, `Publiée v${integ.release.version}`);
+  if (integ.simulate) return h('span', { class: 'badge st st-done' }, 'Lancement terminé');
+  return h('span', { class: 'badge st st-running', title: 'Lancement terminé ; Claude développe l’intégration, puis vient la publication' }, 'En développement');
+}
+
 function statusBadge(status, labels = STEP_LABELS) {
   return h('span', { class: `badge st st-${status}` }, labels[status] ?? status);
 }
@@ -1060,9 +1077,8 @@ function renderFollow() {
       back: { href: '#/mes-integrations', label: 'Mes intégrations' },
       title: integ.displayName,
       badges: [
-        statusBadge(integ.status, OVERALL_LABELS),
+        phaseBadge(integ),
         sim ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
-        integ.release ? h('span', { class: 'badge st-done' }, `Publiée v${integ.release.version}`) : null,
       ],
       meta: [h('code', {}, `${integ.owner}/${integ.repoName}`), ` · lancé le ${formatDate(integ.createdAt)}`],
     }),
@@ -1547,9 +1563,7 @@ async function showMine() {
           `${integ.owner}/${integ.repoName} · ${formatDate(integ.createdAt)}${integ.launchedBy ? ` · par ${integ.launchedBy.username}` : ''}`,
         ),
       ),
-      statusBadge(integ.status, OVERALL_LABELS),
-      integ.release ? h('span', { class: 'badge st-done' }, `Publiée v${integ.release.version}`) : null,
-      integ.publish?.status === 'running' ? h('span', { class: 'badge st st-running' }, 'Publication…') : null,
+      phaseBadge(integ),
       integ.simulate ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
       integ.simulate
         ? h(
