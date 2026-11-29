@@ -99,6 +99,20 @@ test('Dependabot: green pull requests merged, the others left alone; « publish 
     assert.ok(Object.keys(world.github.filesOf(repo)).includes(`merged-${green.number}.txt`), 'merged on main');
 
     assert.equal((await world.call('PUT', 'settings', { autoPublish: 'always' })).status, 400);
+
+    // A pass: Dependabot's pull requests are found with the search; a repository
+    // without any is not read (no call to its pull requests).
+    await world.call('PUT', 'settings', { autoPublish: 'merge' });
+    world.github.addRepo('alice/gladys-quiet', { 'README.md': '# quiet\n' });
+    await world.app.db.update((s) => {
+      s.integrations.push({ ...s.integrations.find((i) => i.id === integ.id), id: 'quiet', repoName: 'gladys-quiet', release: { version: '1.0.0', at: new Date().toISOString() } });
+    });
+    const pathsBefore = world.github.requests.length;
+    await world.app.autopilot.checkAll();
+    const read = world.github.requests.slice(pathsBefore).map((r) => r.path);
+    assert.ok(read.includes('/search/issues'), 'one search');
+    assert.ok(!read.some((p) => p.startsWith('/repos/alice/gladys-quiet/pulls')), 'no pull request of Dependabot: not read');
+    assert.ok(read.some((p) => p === `/repos/${REPO}/pulls`), 'pull requests of Dependabot: read');
   } finally {
     await world.close();
   }
@@ -160,7 +174,8 @@ test('an old error of the automatic end (rate limit…) is forgotten once a late
     const after = world.app.db.read().integrations.find((i) => i.id === integ.id);
     assert.equal(after.autopilot.last, undefined, 'the banner of the Développement tab is gone');
 
-    // Still failing: the error stays (it is true).
+    // Still failing: the error stays (it is true). The search fails too: every repository is read.
+    world.github.deny['GET /search/issues'] = 'metadata=read';
     world.github.deny[`GET /repos/${REPO}/pulls`] = 'pull_requests=read';
     await world.app.autopilot.checkAll();
     const failing = world.app.db.read().integrations.find((i) => i.id === integ.id);

@@ -279,17 +279,20 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       const q = query.get('q') ?? '';
       fake.searches.push(q);
       const owner = /(?:user|org):(\S+)/.exec(q)?.[1]?.toLowerCase();
+      const onlyPulls = /\bis:pr\b/.test(q);
+      const author = /\bauthor:(\S+)/.exec(q)?.[1];
+      const byAuthor = (user) => !author || user?.login === author.replace(/^app\/(.+)$/, '$1[bot]');
       const items = [];
       for (const repo of repos.values()) {
         if (owner && repo.owner.login.toLowerCase() !== owner) continue;
         const repository_url = `https://api.github.com/repos/${repo.full_name}`;
-        for (const i of repo.issues) {
-          if ((i.state ?? 'open') !== 'open') continue;
+        for (const i of onlyPulls ? [] : repo.issues) {
+          if ((i.state ?? 'open') !== 'open' || !byAuthor(i.user ?? { login })) continue;
           items.push({ number: i.number, title: i.title, state: 'open', comments: i.comments ?? 0, labels: i.labels ?? [], user: i.user ?? { login, type: 'User' },
             author_association: i.author_association ?? 'OWNER', created_at: i.created_at ?? now(), updated_at: i.updated_at ?? now(), html_url: i.html_url, repository_url });
         }
         for (const p of repo.pulls) {
-          if (p.state !== 'open') continue;
+          if (p.state !== 'open' || !byAuthor(p.user)) continue;
           items.push({ number: p.number, title: p.title, state: 'open', draft: p.draft, comments: 0, labels: [], user: p.user, author_association: 'NONE',
             created_at: p.created_at, updated_at: p.created_at, html_url: p.html_url ?? `${repo.html_url}/pull/${p.number}`, pull_request: { html_url: p.html_url }, repository_url });
         }

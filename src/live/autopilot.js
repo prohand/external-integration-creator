@@ -17,8 +17,11 @@
 import { withSource } from '../github.js';
 import { log } from '../log.js';
 import { devSnapshot, ensureBranchCi } from './dev.js';
+import { dependabotRepos } from './inbox.js';
 
 export const AUTOPILOT_POLL_MS = 5 * 60_000;
+// GitHub search: 30 calls a minute (its own quota, apart from the 5 000 an hour).
+const SEARCH_DELAY_MS = 2_100;
 export const MAX_FIX_REQUESTS = 3;
 export const MAX_RESUMES = 3;
 const DEPENDABOT = 'dependabot[bot]';
@@ -43,7 +46,8 @@ export class AutoPilot {
    * @param {(integ) => boolean} [o.featuresEligible] - published, « Demander à Claude » not yet released
    * @param {object} o.actions - { openPr(integ, snap), askClaude(integ, text), startPublication(integ), finishFeatures(integ) }
    */
-  constructor({ db, ghFor, mode, eligible, actions, featuresEligible = () => false, intervalMs = AUTOPILOT_POLL_MS }) {
+  constructor({ db, ghFor, mode, eligible, actions, featuresEligible = () => false, intervalMs = AUTOPILOT_POLL_MS, searchDelayMs = SEARCH_DELAY_MS }) {
+    this.searchDelayMs = searchDelayMs;
     this.db = db;
     this.ghFor = ghFor;
     this.mode = mode;
@@ -73,12 +77,19 @@ export class AutoPilot {
     if (this.running) return this.running;
     this.running = withSource('fin automatique', async () => {
       if (this.mode() === 'off') return;
-      for (const integ of this.db.read().integrations) {
-        if (integ.simulate || !integ.repoCreated || !this.ghFor(integ).token) continue;
-        // Few GitHub calls left: wait for the reset (what a person clicks goes first).
-        if (this.ghFor(integ).lowQuota?.()) continue;
+      // Few GitHub calls left: wait for the reset (what a person clicks goes first).
+      const list = this.db
+        .read()
+        .integrations.filter((integ) => !integ.simulate && integ.repoCreated && this.ghFor(integ).token && !this.ghFor(integ).lowQuota?.());
+      const dependabot = this.mode() === 'merge' ? await this.dependabotSearch(list) : new Map();
+      for (const integ of list) {
         try {
-          if (this.mode() === 'merge') await this.mergeDependabot(integ);
+          if (this.mode() === 'merge') {
+            // Only the repositories where the search found a pull request of Dependabot
+            // (every repository when the search failed).
+            const found = dependabot.get(this.ghFor(integ));
+            if (!found || found.has(`${integ.owner}/${integ.repoName}`.toLowerCase())) await this.mergeDependabot(integ);
+          }
           if (this.eligible(integ)) await this.note(integ.id, { outcome: await this.check(integ) });
           else {
             // Already published, « Demander à Claude » sent: pull request, merge, new version.
@@ -181,6 +192,37 @@ export class AutoPilot {
     await this.save(integ.id, { ...pilot, fixAskedFor: snap.ci.headSha, fixAsks: asks + 1 });
     log.info(`${repo} : CI en échec, correction demandée à Claude (${asks + 1}/${MAX_FIX_REQUESTS})`);
     return 'fix-asked';
+  }
+
+  /**
+   * Repositories with an open pull request of Dependabot, found with the GitHub
+   * search: one query per owner, instead of reading the pull requests of every
+   * repository every 5 minutes (hundreds of calls an hour). Map: client -> Set of
+   * "owner/repo" (lower case), or null when its search failed (every repository is read).
+   */
+  async dependabotSearch(list) {
+    const owners = new Map(); // client -> owners
+    for (const integ of list) {
+      const gh = this.ghFor(integ);
+      if (!owners.has(gh)) owners.set(gh, new Set());
+      owners.get(gh).add(String(integ.owner).toLowerCase());
+    }
+    const found = new Map();
+    let searches = 0;
+    for (const [gh, set] of owners) {
+      try {
+        const repos = new Set();
+        for (const owner of set) {
+          if (searches++ && this.searchDelayMs) await new Promise((r) => setTimeout(r, this.searchDelayMs));
+          for (const full of await dependabotRepos(gh, owner)) repos.add(full);
+        }
+        found.set(gh, repos);
+      } catch (err) {
+        log.warn(`Recherche des pull requests Dependabot : ${err.message} (lecture dépôt par dépôt)`);
+        found.set(gh, null);
+      }
+    }
+    return found;
   }
 
   /** Merges Dependabot's open pull requests whose checks are all green. Returns their numbers. */

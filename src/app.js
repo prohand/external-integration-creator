@@ -42,7 +42,7 @@ import {
 } from './launch/texts.js';
 import { FINISH_TEXT, featuresPending, finishFeatures, readFeatures } from './live/features.js';
 import { openThreads } from './live/inbox.js';
-import { acceptInvitation, findCandidates, findShared, importFields, listInvitations } from './live/import.js';
+import { MAX_PAGES, acceptInvitation, findCandidates, findShared, importFields, listInvitations } from './live/import.js';
 import { sealSecret } from './crypto.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
@@ -1241,6 +1241,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
 
   // --- « Importer des dépôts existants »: Gladys integrations not launched from this app ---
   const IMPORT_BATCH = 50;
+  const importCache = new Cache(10 * 60_000);
   const knownRepos = () => new Set(db.read().integrations.filter((i) => !i.simulate).map((i) => `${i.owner}/${i.repoName}`.toLowerCase()));
 
   const needGithubToken = (who) => {
@@ -1254,12 +1255,27 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
     const shared = query.get('scope') === 'shared';
     const find = shared ? findShared : findCandidates;
+    const scope = shared ? 'shared' : 'owner';
+    // Kept 10 minutes: hundreds of manifests are read (each opening of the panel
+    // asked them for every tab, to show the counts). « Actualiser » reads again.
+    const { value, fetchedAt } = await importCache.get(
+      `import:${who.user.id}:${scope}:${owner}`,
+      () => withSource('liste des dépôts à importer', () => find(ghFor(who.user.id), owner, knownRepos())),
+      { force: query.get('refresh') === '1' },
+    );
+    // Imported since: no longer offered.
+    const known = knownRepos();
+    const candidates = value.candidates.filter((c) => !known.has(`${c.owner}/${c.repoName}`.toLowerCase()));
     return {
       owner,
-      scope: shared ? 'shared' : 'owner',
+      scope,
       // A fine-grained token only sees the repositories of its own resource owner: never those of other accounts.
       fineGrained: githubTokenFor(who.user.id).startsWith('github_pat_'),
-      ...(await withSource('liste des dépôts à importer', () => find(ghFor(who.user.id), owner, knownRepos()))),
+      ...value,
+      candidates,
+      imported: value.candidates.length - candidates.length,
+      maxRepos: MAX_PAGES * 100,
+      fetchedAt: new Date(fetchedAt).toISOString(),
     };
   });
 
@@ -1301,6 +1317,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!invitation) throw new ApiError(404, 'Invitation introuvable : seules les invitations à un dépôt gladys-… sont prises en compte.');
     try {
       await acceptInvitation(ghFor(who.user.id), params.id);
+      importCache.clearPrefix(`import:${who.user.id}:`); // a new repository with my rights
     } catch (err) {
       // GitHub does not let a fine-grained token accept an invitation, whatever its permissions.
       if ((err.status === 403 || err.status === 404) && githubTokenFor(who.user.id).startsWith('github_pat_')) {

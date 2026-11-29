@@ -470,7 +470,16 @@ test('Gladys repositories of other accounts where I can push, and invitations to
     assert.deepEqual(shared.skipped.map((s) => s.repo), ['bob/gladys-readonly'], 'read-only: said, not dropped');
     assert.match(shared.skipped[0].reason, /lecture seule/);
     assert.equal(shared.seen, 2);
+    assert.equal(shared.seen, shared.candidates.length + shared.skipped.length, 'the counts shown add up');
+    assert.equal(shared.truncated, false);
     assert.equal(shared.fineGrained, false);
+
+    // Kept 10 minutes: the panel opened again reads nothing on GitHub; « Actualiser » reads again.
+    const calls = gh.calls;
+    assert.equal((await world.call('GET', 'import/candidates?scope=shared')).body.fetchedAt, shared.fetchedAt);
+    assert.equal(gh.calls, calls, 'no GitHub call');
+    await world.call('GET', 'import/candidates?scope=shared&refresh=1');
+    assert.ok(gh.calls > calls, 'read again');
 
     const { invitations } = (await world.call('GET', 'import/invitations')).body;
     assert.deepEqual(invitations.map((i) => [i.repo, i.gladys]), [['carol/gladys-garden', true]], 'gladys-… only (security)');
@@ -614,6 +623,25 @@ test('import: the GitHub hourly limit stops the import, the rest is not tried (n
     gh.quotaHeaders = { 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '4999', 'x-ratelimit-resource': 'core', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 3600) };
     await new GitHub({ apiUrl: gh.url, token: 'test-token' }).get('/user');
     gh.quotaHeaders = null;
+    await world.close();
+  }
+});
+
+test('Mes intégrations: a published integration without request to Claude costs one read (its manifest)', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    gh.addRepo('alice/gladys-calm', { 'gladys-assistant-integration.json': withFeatures(TEMPLATE_MANIFEST, {}), '.github/workflows/claude.yml': 'name: Claude\n' });
+    const { results } = (await world.call('POST', 'import', { repos: ['alice/gladys-calm'] })).body;
+    await world.app.db.update((s) => {
+      s.integrations.find((i) => i.id === results[0].id).release = { version: '1.0.0', at: new Date().toISOString() };
+    });
+    const before = gh.requests.length;
+    const list = (await world.call('GET', 'features?force=1')).body;
+    assert.equal(list[results[0].id].where, 'main');
+    const read = gh.requests.slice(before).map((r) => r.path).filter((p) => p.startsWith('/repos/alice/gladys-calm'));
+    assert.deepEqual(read, ['/repos/alice/gladys-calm/contents/gladys-assistant-integration.json']);
+  } finally {
     await world.close();
   }
 });
