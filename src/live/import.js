@@ -1,0 +1,146 @@
+// -----------------------------------------------------------------------------
+// Integrations not launched from this app (« Importer des dépôts existants »):
+// the Gladys integrations of the GitHub account or organization are found by
+// their manifest, then added to « Mes intégrations » as if launched here, so
+// that « Demander à Claude », « Terminer », the publication and the forum
+// messages work for them too.
+// -----------------------------------------------------------------------------
+
+import { MANIFEST } from './features.js';
+
+const TOPICS = ['gladys-assistant-integration', 'gladys-integration-wip'];
+const MAX_PAGES = 5;
+const MAX_CANDIDATES = 80;
+export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Creator';
+
+/** Name of the manifest: a string, or the French / English text. */
+function manifestName(manifest, fallback) {
+  const name = manifest?.name;
+  if (typeof name === 'string' && name.trim()) return name.trim();
+  if (name && typeof name === 'object') return String(name.fr || name.en || Object.values(name)[0] || fallback).trim();
+  return fallback;
+}
+
+function parseManifest(text) {
+  try {
+    const value = JSON.parse(String(text ?? ''));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Repositories of `owner` (organization, else the user of the token). */
+async function listRepos(gh, owner) {
+  const all = [];
+  const pages = async (path) => {
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const list = await gh.get(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
+      if (!Array.isArray(list) || !list.length) break;
+      all.push(...list);
+      if (list.length < 100) break;
+    }
+  };
+  try {
+    await pages(`/orgs/${encodeURIComponent(owner)}/repos?type=all`);
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    // A user account: its own repositories (private ones included).
+    await pages('/user/repos?affiliation=owner');
+  }
+  return all.filter((r) => String(r.owner?.login ?? '').toLowerCase() === owner.toLowerCase());
+}
+
+/**
+ * Gladys integrations of `owner` not in « Mes intégrations » yet: name in
+ * gladys-…, or a Gladys topic, and a manifest on the default branch.
+ * @param {import('../github.js').GitHub} gh
+ * @param {Set<string>} known - "owner/repo" in lower case, already in the app
+ */
+export async function findCandidates(gh, owner, known) {
+  const repos = (await listRepos(gh, owner))
+    .filter((r) => !r.archived && !r.fork && !known.has(String(r.full_name).toLowerCase()))
+    .filter((r) => /^gladys-/i.test(r.name) || (r.topics ?? []).some((t) => TOPICS.includes(t)))
+    .slice(0, MAX_CANDIDATES);
+  const out = [];
+  for (const repo of repos) {
+    const manifest = parseManifest(await gh.readFile(repo.owner.login, repo.name, MANIFEST, repo.default_branch).catch(() => null));
+    if (!manifest) continue;
+    out.push({
+      owner: repo.owner.login,
+      repoName: repo.name,
+      displayName: manifestName(manifest, repo.name),
+      version: typeof manifest.version === 'string' ? manifest.version : null,
+      private: Boolean(repo.private),
+      url: repo.html_url,
+      pushedAt: repo.pushed_at ?? null,
+    });
+  }
+  return out;
+}
+
+/**
+ * Fields of the integration for one repository: name and descriptions from
+ * the manifest, last GitHub release (already published: the next one is an
+ * update), Claude when the repository has claude.yml, and a tracking issue
+ * for the requests to Claude (created without @claude: nothing starts).
+ * @param {import('../github.js').GitHub} gh
+ */
+export async function importFields(gh, owner, repoName, { createIssue = true } = {}) {
+  const repoPath = `/repos/${owner}/${repoName}`;
+  const repo = await gh.get(repoPath);
+  const branch = repo.default_branch || 'main';
+  const manifest = parseManifest(await gh.readFile(owner, repoName, MANIFEST, branch));
+  if (!manifest) throw new Error(`${MANIFEST} absent ou illisible sur ${branch}.`);
+  const { status: relStatus, data: rel } = await gh.request('GET', `${repoPath}/releases/latest`, { allow: [404] });
+  const release =
+    relStatus === 200 && rel?.tag_name
+      ? {
+          version: String(rel.tag_name).replace(/^v/, ''),
+          at: rel.published_at ?? rel.created_at ?? new Date().toISOString(),
+          image: typeof manifest.docker_image === 'string' ? manifest.docker_image : null,
+          runUrl: null,
+          imported: true,
+          name: manifestName(manifest, repoName),
+          description: manifest.description && typeof manifest.description === 'object' ? manifest.description : null,
+        }
+      : null;
+  const claudeYml = await gh.readFile(owner, repoName, '.github/workflows/claude.yml', branch);
+  const claude = claudeYml !== null;
+  let issue = null;
+  if (claude) {
+    const issues = await gh.get(`${repoPath}/issues?state=all&per_page=100`).catch(() => []);
+    const found = (Array.isArray(issues) ? issues : []).find((i) => !i.pull_request && i.title === IMPORT_ISSUE_TITLE);
+    if (found) {
+      issue = { number: found.number, url: found.html_url };
+    } else if (createIssue) {
+      const { data } = await gh.post(`${repoPath}/issues`, {
+        title: IMPORT_ISSUE_TITLE,
+        body:
+          'Issue de suivi des demandes à Claude envoyées depuis External Integration Creator ' +
+          '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Creator._\n',
+      });
+      issue = { number: data.number, url: data.html_url };
+    }
+  }
+  const description = manifest.description && typeof manifest.description === 'object' ? manifest.description : {};
+  return {
+    owner,
+    repoName,
+    displayName: manifestName(manifest, repoName),
+    description,
+    categories: Array.isArray(manifest.categories) ? manifest.categories : [],
+    defaultBranch: branch,
+    createdAt: repo.created_at ?? new Date().toISOString(),
+    claude,
+    issueNumber: issue?.number ?? null,
+    release,
+    links: {
+      repo: repo.html_url,
+      ...(issue ? { issue: issue.url } : {}),
+      ...(release ? { release: `${repo.html_url}/releases/tag/${rel.tag_name}` } : {}),
+    },
+    // Already published before the import: the next version is announced as an update.
+    forum: release ? { released: { version: release.version, at: release.at, imported: true } } : {},
+  };
+}

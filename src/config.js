@@ -30,6 +30,8 @@ const DEFAULTS = {
   DEV_POLL_SECONDS: '20',
   GHCR_URL: 'https://ghcr.io',
   PUBLISH_POLL_SECONDS: '10',
+  // « Demander à Claude » in batch: minimal wait after a request before the next one (same subscription).
+  FEATURES_QUEUE_GAP_SECONDS: '120',
   STORE_CHECK_TIMEOUT_MINUTES: '15',
   RELEASE_TIMEOUT_MINUTES: '60',
   SESSION_DAYS: '7',
@@ -114,6 +116,7 @@ export function loadConfig(env = process.env) {
     devPollMs: positiveNumber('DEV_POLL_SECONDS', get('DEV_POLL_SECONDS')) * 1000,
     ghcrUrl: trimSlash(get('GHCR_URL')),
     publishPollMs: positiveNumber('PUBLISH_POLL_SECONDS', get('PUBLISH_POLL_SECONDS')) * 1000,
+    featuresQueueGapMs: positiveNumber('FEATURES_QUEUE_GAP_SECONDS', get('FEATURES_QUEUE_GAP_SECONDS')) * 1000,
     storeCheckTimeoutMs: positiveNumber('STORE_CHECK_TIMEOUT_MINUTES', get('STORE_CHECK_TIMEOUT_MINUTES')) * 60_000,
     releaseTimeoutMs: positiveNumber('RELEASE_TIMEOUT_MINUTES', get('RELEASE_TIMEOUT_MINUTES')) * 60_000,
     sessionDays: positiveNumber('SESSION_DAYS', get('SESSION_DAYS')),

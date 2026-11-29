@@ -163,3 +163,310 @@ test('simulations are not read on GitHub', async () => {
     await world.close();
   }
 });
+
+test('published integration: Claude’s branch without pull request is read, then « Terminer » opens, merges and publishes', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  try {
+    const id = await launched(world);
+    const gh = world.github;
+    const repo = gh.repos.get(REPO);
+    const manifest = gh.fileAt(REPO, 'gladys-assistant-integration.json');
+    gh.commitTo(REPO, 'main', { 'gladys-assistant-integration.json': withFeatures(manifest, {}) });
+    // First version: published.
+    assert.equal((await world.call('POST', `launches/${id}/publish`)).status, 200);
+    const first = await world.settlePublish(id);
+    assert.ok(first.release?.version, JSON.stringify(first.publish));
+
+    // An old merged pull request of Claude (first version) is not taken for the new work.
+    repo.pulls.push({
+      number: 50, state: 'closed', merged_at: '2026-01-01T00:00:00Z', head: { ref: 'claude/issue-1-20260101-0000', sha: 'old' },
+      base: { ref: 'main' }, html_url: `https://github.com/${REPO}/pull/50`,
+    });
+    assert.equal((await world.call('POST', `launches/${id}/features/request`)).status, 200);
+    assert.equal((await world.call('POST', `launches/${id}/features/finish`)).body.outcome, 'nothing');
+
+    // Claude pushed its branch without opening the pull request.
+    const branch = 'claude/issue-1-20261129-0313';
+    gh.pushBranch(REPO, branch, ['feat: triggers, widgets'], []);
+    gh.commitTo(REPO, branch, {
+      'gladys-assistant-integration.json': withFeatures(manifest, { triggers: ['alarm'], actions: ['arm'], widgets: ['panel'], translate: true }),
+    });
+    const list = (await world.call('GET', 'features?force=1')).body[id];
+    assert.equal(list.where, 'branch');
+    assert.equal(list.branch, branch);
+    assert.deepEqual(list.missing, []);
+    assert.equal(list.request.pending, true);
+
+    // Automatic end of development (every 5 minutes): the pull request is opened.
+    await world.app.autopilot.checkAll();
+    assert.equal(world.app.db.read().integrations.find((i) => i.id === id).featuresFinish.last.outcome, 'pr-opened');
+    // « Terminer » (button): CI, merge, new version.
+    const pr = repo.pulls.find((p) => p.head.ref === branch);
+    assert.ok(pr && pr.state === 'open');
+    assert.equal((await world.call('POST', `launches/${id}/features/finish`)).body.outcome, 'ci-requested');
+    gh.addRun(REPO, { path: '.github/workflows/ci.yml', head_sha: pr.head.sha, conclusion: 'success' });
+    assert.equal((await world.call('POST', `launches/${id}/features/finish`)).body.outcome, 'merged');
+    assert.ok(pr.merged_at);
+    const second = await world.settlePublish(id);
+    assert.notEqual(second.release.version, first.release.version);
+    const after = (await world.call('GET', 'features?force=1')).body[id];
+    assert.equal(after.request.pending, false);
+    assert.equal((await world.call('POST', `launches/${id}/features/finish`)).body.outcome, 'already-published');
+  } finally {
+    await world.close();
+  }
+});
+
+test('published integration: no second request while Claude works; Claude stopped by the turn limit is resumed, not merged', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  try {
+    const id = await launched(world);
+    const gh = world.github;
+    const repo = gh.repos.get(REPO);
+    const manifest = gh.fileAt(REPO, 'gladys-assistant-integration.json');
+    gh.commitTo(REPO, 'main', { 'gladys-assistant-integration.json': withFeatures(manifest, {}) });
+    assert.equal((await world.call('POST', `launches/${id}/publish`)).status, 200);
+    assert.ok((await world.settlePublish(id)).release?.version);
+
+    // Claude is working: the request waits (a second run would use the same subscription).
+    const working = gh.addRun(REPO, { path: '.github/workflows/claude.yml', status: 'in_progress', conclusion: null });
+    const refused = await world.call('POST', `launches/${id}/features/request`);
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error ?? refused.body.message ?? '', /Claude travaille déjà/);
+    working.status = 'completed';
+    working.conclusion = 'success';
+    assert.equal((await world.call('POST', `launches/${id}/features/request`)).status, 200);
+
+    // Stopped by the turn limit after the request: asked to go on, once per run, 3 times at most.
+    gh.pushBranch(REPO, 'claude/issue-1-20261129-0400', ['feat: start'], []);
+    const stopped = () =>
+      gh.addRun(REPO, {
+        path: '.github/workflows/claude.yml',
+        conclusion: 'failure',
+        created_at: '2099-01-01T00:00:00Z',
+        jobs: [{ name: 'claude', conclusion: 'failure', log: 'Error: Reached maximum number of turns (100)\n' }],
+      });
+    const finish = async () => (await world.call('POST', `launches/${id}/features/finish`)).body.outcome;
+    stopped();
+    assert.equal(await finish(), 'claude-resumed');
+    assert.match(repo.comments.at(-1).body, /^@claude Reprends le travail/);
+    assert.equal(await finish(), 'claude-working', 'once per stopped run');
+    stopped();
+    assert.equal(await finish(), 'claude-resumed');
+    stopped();
+    assert.equal(await finish(), 'claude-resumed');
+    stopped();
+    assert.equal(await finish(), 'claude-stopped');
+    assert.ok(!repo.pulls.some((p) => p.head.ref === 'claude/issue-1-20261129-0400'), 'no pull request for unfinished work');
+  } finally {
+    await world.close();
+  }
+});
+
+/** A launched, published integration whose manifest lacks everything. */
+async function publishedBare(world, form = FORM) {
+  const { body } = await world.call('POST', 'launches', { ...form, simulate: false });
+  const done = await world.settle(body.id);
+  assert.equal(done.status, 'done', JSON.stringify(done.stepList?.filter((s) => s.status === 'error')));
+  const full = `alice/${form.repoName}`;
+  world.ghcr.public.add(full);
+  const manifest = world.github.fileAt(full, 'gladys-assistant-integration.json');
+  world.github.commitTo(full, 'main', {
+    'gladys-assistant-integration.json': withFeatures(manifest, {}),
+    'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n\n- Premier client [Oral-B](https://example.com)\n',
+  });
+  assert.equal((await world.call('POST', `launches/${body.id}/publish`)).status, 200);
+  const published = await world.settlePublish(body.id);
+  assert.ok(published.release?.version, JSON.stringify(published.publish));
+  return { id: body.id, full, manifest, published };
+}
+
+test('a new version without any new commit is refused; the CHANGELOG gives the notes of the release', async () => {
+  const world = await startWorld();
+  try {
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF' });
+    const { id, published } = await publishedBare(world);
+    assert.deepEqual(published.release.notes, ['Premier client Oral-B']);
+    assert.ok(published.release.sha);
+    assert.equal((await world.call('POST', `launches/${id}/publish`)).status, 200);
+    const again = await world.settlePublish(id);
+    assert.equal(again.publish.status, 'error');
+    assert.match(again.publish.stepList.find((s) => s.id === 'pub-ready').message, /Rien de nouveau sur main depuis la v/);
+    assert.equal(again.release.version, published.release.version);
+    // « Recommencer la publication » after this refusal: still refused.
+    assert.equal((await world.call('POST', `launches/${id}/publish`)).status, 200);
+    const third = await world.settlePublish(id);
+    assert.equal(third.publish.status, 'error');
+    assert.equal(third.release.version, published.release.version);
+  } finally {
+    await world.close();
+  }
+});
+
+test('« Demander à Claude » in batch: one at a time per Claude subscription, the next one when Claude has finished', async () => {
+  const world = await startWorld({ env: { FEATURES_QUEUE_GAP_SECONDS: '0.01' } });
+  try {
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF' });
+    const a = await publishedBare(world);
+    const b = await publishedBare(world, { ...FORM, ideaKey: 'idea:29', displayName: 'Velux', repoName: 'gladys-velux', keywords: 'velux' });
+    const queued = await world.call('POST', 'features/queue', { ids: [a.id, b.id] });
+    assert.equal(queued.status, 200, JSON.stringify(queued.body));
+    assert.deepEqual(queued.body, { queued: 1, sent: 1 });
+    const comments = (full) => world.github.repos.get(full).comments.filter((c) => /Il manque à cette intégration/.test(c.body));
+    assert.equal(comments(a.full).length, 1);
+    assert.equal(comments(b.full).length, 0);
+    let list = (await world.call('GET', 'features')).body;
+    assert.ok(list[b.id].queued, 'shown as queued');
+
+    // Claude works on the first one: the second waits.
+    const run = world.github.addRun(a.full, { path: '.github/workflows/claude.yml', status: 'in_progress', conclusion: null });
+    await new Promise((r) => setTimeout(r, 30));
+    await world.app.featuresLoop.queue();
+    assert.equal(comments(b.full).length, 0);
+    // Finished: the second one is sent.
+    run.status = 'completed';
+    run.conclusion = 'success';
+    await world.app.featuresLoop.queue();
+    assert.equal(comments(b.full).length, 1);
+    list = (await world.call('GET', 'features')).body;
+    assert.equal(list[b.id].queued, null);
+    assert.ok(list[b.id].request.at);
+  } finally {
+    await world.close();
+  }
+});
+
+test('« Terminer » is followed by itself until the new version is out', async () => {
+  const world = await startWorld();
+  try {
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF', autoPublish: 'off' });
+    const { id, full, manifest } = await publishedBare(world);
+    assert.equal((await world.call('POST', `launches/${id}/features/request`)).status, 200);
+    const branch = 'claude/issue-1-20261129-0500';
+    world.github.pushBranch(full, branch, ['feat: widgets'], []);
+    world.github.commitTo(full, branch, {
+      'gladys-assistant-integration.json': withFeatures(manifest, { triggers: ['a'], actions: ['b'], widgets: ['c'], translate: true }),
+    });
+    const first = await world.call('POST', `launches/${id}/features/finish`);
+    assert.equal(first.body.outcome, 'pr-opened');
+    assert.equal(first.body.follow, true);
+    const integ = () => world.app.db.read().integrations.find((i) => i.id === id);
+    const older = async () => {
+      await world.app.db.update((s) => {
+        s.integrations.find((i) => i.id === id).featuresFinish.last.at = '2020-01-01T00:00:00Z';
+      });
+    };
+    const pr = world.github.repos.get(full).pulls.find((p) => p.head.ref === branch);
+    await older();
+    await world.app.featuresLoop.follow();
+    assert.equal(integ().featuresFinish.last.outcome, 'ci-requested');
+    world.github.addRun(full, { path: '.github/workflows/ci.yml', head_sha: pr.head.sha, conclusion: 'success' });
+    await world.app.featuresLoop.follow();
+    assert.equal(integ().featuresFinish.last.outcome, 'ci-requested', 'not before 2 minutes');
+    await older();
+    await world.app.featuresLoop.follow();
+    assert.equal(integ().featuresFinish.last.outcome, 'merged');
+    await world.settlePublish(id);
+    await world.app.featuresLoop.follow();
+    assert.equal(integ().featuresFinish.follow, undefined, 'no longer followed once published');
+  } finally {
+    await world.close();
+  }
+});
+
+test('existing Gladys repositories not launched here are imported, then updated and announced as an update', async () => {
+  const world = await startWorld();
+  try {
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF' });
+    const gh = world.github;
+    const manifest = JSON.parse(TEMPLATE_MANIFEST);
+    const own = { ...manifest, name: 'Texecom', version: '1.2.0', docker_image: 'ghcr.io/alice/gladys-texecom:1.2.0' };
+    const repo = gh.addRepo('alice/gladys-texecom', {
+      'gladys-assistant-integration.json': withFeatures(JSON.stringify(own), {}),
+      '.github/workflows/claude.yml': 'name: Claude\n',
+      'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n\n- Déclencheur alarme\n',
+    });
+    repo.latestRelease = { tag_name: 'v1.2.0', published_at: '2026-11-01T10:00:00Z' };
+    gh.addRepo('alice/notes', { 'README.md': '# notes\n' }); // not a Gladys integration
+
+    const found = (await world.call('GET', 'import/candidates')).body;
+    assert.equal(found.owner, 'alice');
+    assert.deepEqual(found.candidates.map((c) => c.repoName), ['gladys-texecom']);
+    assert.equal(found.candidates[0].displayName, 'Texecom');
+
+    const imported = await world.call('POST', 'import', { repos: ['alice/gladys-texecom'], claudeSecret: true });
+    assert.equal(imported.status, 200, JSON.stringify(imported.body));
+    const [result] = imported.body.results;
+    assert.equal(result.status, 'imported', result.message);
+    assert.ok(repo.secrets.CLAUDE_CODE_OAUTH_TOKEN, 'Claude secret saved when asked');
+    assert.equal(repo.issues.length, 1);
+    assert.doesNotMatch(repo.issues[0].body, /@claude/, 'nothing starts at import');
+    const integ = (await world.call('GET', `launches/${result.id}`)).body;
+    assert.equal(integ.status, 'done');
+    assert.equal(integ.release.version, '1.2.0');
+    assert.equal(integ.claude, true);
+    assert.equal(integ.issueNumber, repo.issues[0].number);
+    // Imported once only.
+    assert.equal((await world.call('GET', 'import/candidates')).body.candidates.length, 0);
+    assert.equal((await world.call('POST', 'import', { repos: ['alice/gladys-texecom'] })).body.results[0].status, 'skipped');
+
+    // « Demander à Claude » works on it.
+    const list = (await world.call('GET', 'features')).body;
+    assert.deepEqual(list[result.id].missing, ['scene_triggers', 'scene_actions', 'widgets', 'translations']);
+    assert.equal((await world.call('POST', `launches/${result.id}/features/request`)).status, 200);
+    assert.match(repo.comments.at(-1).body, /^@claude Il manque/);
+
+    // Its next version is an update in the forum message.
+    world.ghcr.public.add('alice/gladys-texecom');
+    gh.commitTo('alice/gladys-texecom', 'main', { 'src/alarm.js': 'export {};\n' });
+    assert.equal((await world.call('POST', `launches/${result.id}/publish`)).status, 200);
+    const published = await world.settlePublish(result.id);
+    assert.notEqual(published.publish.status, 'error', JSON.stringify(published.publish.stepList.map((s) => [s.id, s.status, s.message])));
+    const batch = (await world.call('GET', 'forum/batch')).body;
+    assert.match(batch.release.message, /^\*\*Texecom\*\* : mise à jour en v\d+\.\d+\.\d+ \(avant : v1\.2\.0\) 🔄/);
+  } finally {
+    await world.close();
+  }
+});
+
+test('updates asked in batch: one forum message for the whole batch, once they are all out', async () => {
+  const world = await startWorld({ forumAnnounce: 'auto' });
+  try {
+    await world.connectForum();
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF', autoPublish: 'off' });
+    const a = await publishedBare(world);
+    const b = await publishedBare(world, { ...FORM, ideaKey: 'idea:29', displayName: 'Velux', repoName: 'gladys-velux', keywords: 'velux' });
+    const posts = () => world.forum.posts.filter((p) => p.topic_id === 10385).map((p) => p.raw);
+    const waitPosts = async (re) => {
+      const end = Date.now() + 2000;
+      while (!posts().some((p) => re.test(p)) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    };
+    await waitPosts(/Velux\*\* est sortie/);
+    const before = posts().length;
+
+    for (const x of [a, b]) assert.equal((await world.call('POST', `launches/${x.id}/features/request`)).status, 200);
+    const grouped = await world.call('POST', 'features/finish', { ids: [a.id, b.id] });
+    assert.equal(grouped.status, 200, JSON.stringify(grouped.body));
+    assert.equal(grouped.body.results.length, 2);
+
+    // The first one is out: nothing posted yet.
+    world.github.commitTo(a.full, 'main', { 'src/a.js': 'export {};\n' });
+    await world.call('POST', `launches/${a.id}/publish`);
+    await world.settlePublish(a.id);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(posts().length, before, 'waits for the whole batch');
+
+    // The second one too: one message for both.
+    world.github.commitTo(b.full, 'main', { 'src/b.js': 'export {};\n' });
+    await world.call('POST', `launches/${b.id}/publish`);
+    await world.settlePublish(b.id);
+    await waitPosts(/Mises à jour de 2 intégrations/);
+    const last = posts().slice(before);
+    assert.equal(last.length, 1, last.join('\n----\n'));
+    assert.match(last[0], /^Mises à jour de 2 intégrations 🔄\n\n- \*\*Oral-B\*\* v.*\n- \*\*Velux\*\* v/);
+  } finally {
+    await world.close();
+  }
+});

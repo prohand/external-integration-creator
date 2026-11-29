@@ -4,7 +4,7 @@
 // (or in « Réglages » when the accounts are turned off).
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, h, loading } from './ui.js';
+import { api, ask, errorBox, h, loading, notifyError } from './ui.js';
 
 export function forumAccount({ onChange, showTopic = true } = {}) {
   const box = h('div', { class: 'forum-account' }, loading());
@@ -39,12 +39,12 @@ export function forumAccount({ onChange, showTopic = true } = {}) {
           class: 'button small',
           type: 'button',
           onclick: async (e) => {
-            if (!confirm('Déconnecter votre compte du forum ? La clé sera révoquée sur le forum.')) return;
+            if (!(await ask('Déconnecter votre compte du forum ? La clé sera révoquée sur le forum.', { ok: 'Déconnecter', danger: true }))) return;
             e.target.disabled = true;
             try {
               changed(await api('forum/disconnect', { method: 'POST' }));
             } catch (err) {
-              alert(err.message);
+              notifyError(err.message);
               e.target.disabled = false;
             }
           },

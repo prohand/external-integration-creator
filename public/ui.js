@@ -83,14 +83,14 @@ export function loading(text = 'Chargement…') {
 }
 
 /** Page header: optional back link, title with badges, intro text. */
-export function pageHead({ title, back, badges, intro, meta } = {}) {
+export function pageHead({ title, back, badges, intro, meta, actions } = {}) {
   return h(
     'header',
     { class: 'page-head' },
     back ? h('a', { class: 'back-link', href: back.href }, h('span', { 'aria-hidden': 'true' }, '←'), back.label) : null,
-    h('div', { class: 'page-title' }, h('h1', {}, title), badges ?? null),
+    h('div', { class: 'page-title' }, h('h1', {}, title), badges ?? null, actions ? h('div', { class: 'page-actions' }, actions) : null),
     meta ? h('p', { class: 'page-meta' }, meta) : null,
-    intro ? h('p', { class: 'page-intro' }, intro) : null,
+    intro ? h('p', { class: 'page-intro', title: 'Toucher pour tout lire', onclick: (e) => e.currentTarget.classList.toggle('is-open') }, intro) : null,
   );
 }
 
@@ -136,14 +136,121 @@ export function emptyState(iconName, title, ...text) {
   );
 }
 
+/** A long help text: its first sentence, « en savoir plus » shows the rest. */
+export function hintText(text) {
+  if (typeof text !== 'string' || text.length <= 160) return h('span', { class: 'muted small' }, text);
+  const cut = text.search(/[.:;] /);
+  if (cut < 20 || cut > 180) return h('span', { class: 'muted small' }, text);
+  const rest = h('span', { class: 'hint-rest', hidden: true }, text.slice(cut + 1));
+  const more = h(
+    'button',
+    {
+      class: 'link-more',
+      type: 'button',
+      onclick: (e) => {
+        e.preventDefault();
+        rest.hidden = !rest.hidden;
+        more.textContent = rest.hidden ? 'en savoir plus' : 'moins';
+      },
+    },
+    'en savoir plus',
+  );
+  return h('span', { class: 'muted small' }, text.slice(0, cut + 1), rest, ' ', more);
+}
+
 export function field(label, control, { hint, error } = {}) {
   return h(
     'label',
     { class: 'field' },
     h('span', { class: 'field-label' }, label),
     control,
-    hint ? h('span', { class: 'muted small' }, hint) : null,
+    hint ? hintText(hint) : null,
     error,
   );
 }
 
+
+// --- notifications and confirmations (instead of alert() and confirm()) -------------
+
+function toastHost() {
+  let host = document.getElementById('toasts');
+  if (!host) {
+    host = h('div', { id: 'toasts', class: 'toasts', role: 'status', 'aria-live': 'polite' });
+    document.body.append(host);
+  }
+  return host;
+}
+
+/** Lines of a message: one line, or a list when it has several (« ✓ X : … »). */
+function messageBody(message) {
+  const lines = String(message ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length <= 1) return h('p', { class: 'toast-text' }, lines[0] ?? '');
+  // Paragraphs (a question with its details), or a list of results (« ✓ … », « ✗ … »).
+  if (!lines.some((l) => /^[✓✗•–]/.test(l))) return h('div', { class: 'toast-paras' }, lines.map((l) => h('p', { class: 'toast-text' }, l)));
+  return h('ul', { class: 'toast-list' }, lines.map((l) => {
+    const mark = /^([✓✗•–])\s*/.exec(l);
+    const tone = mark?.[1] === '✓' ? 'ok' : mark?.[1] === '✗' ? 'error' : '';
+    return h('li', { class: tone ? `is-${tone}` : '' }, mark ? h('span', { class: 'toast-mark', 'aria-hidden': 'true' }, mark[1]) : null, mark ? l.slice(mark[0].length) : l);
+  }));
+}
+
+/**
+ * A notification in the corner of the page; closes by itself (errors and long
+ * messages stay longer). tone: 'info' | 'ok' | 'warn' | 'error'.
+ */
+export function notify(message, { tone = 'info', title } = {}) {
+  const close = () => {
+    el.classList.add('is-leaving');
+    setTimeout(() => el.remove(), 200);
+  };
+  const lines = String(message ?? '').split('\n').length;
+  const el = h(
+    'div',
+    { class: `toast toast-${tone}`, role: tone === 'error' ? 'alert' : 'status' },
+    h('div', { class: 'toast-body' }, title ? h('p', { class: 'toast-title' }, title) : null, messageBody(message)),
+    h('button', { class: 'toast-close', type: 'button', 'aria-label': 'Fermer', onclick: close }, '×'),
+  );
+  toastHost().append(el);
+  const ms = tone === 'error' ? 12_000 : lines > 2 ? 15_000 : 5_000;
+  let timer = setTimeout(close, ms);
+  el.addEventListener('mouseenter', () => clearTimeout(timer));
+  el.addEventListener('mouseleave', () => {
+    timer = setTimeout(close, 4000);
+  });
+  return el;
+}
+
+/** An error notification. */
+export const notifyError = (message) => notify(message, { tone: 'error' });
+
+/**
+ * Confirmation in the page (instead of confirm()). Resolves true or false.
+ * danger: red confirm button (deletion…).
+ */
+export function ask(message, { ok = 'Confirmer', cancel = 'Annuler', danger = false, title } = {}) {
+  return new Promise((resolve) => {
+    const dialog = h(
+      'dialog',
+      { class: 'dialog' },
+      h(
+        'form',
+        { method: 'dialog' },
+        title ? h('h2', { class: 'dialog-title' }, title) : null,
+        messageBody(message),
+        h(
+          'div',
+          { class: 'dialog-actions' },
+          h('button', { class: 'button', value: 'cancel' }, cancel),
+          h('button', { class: `button ${danger ? 'button-danger' : 'button-primary'}`, value: 'ok', autofocus: true }, ok),
+        ),
+      ),
+    );
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'ok');
+      dialog.remove();
+    });
+    document.body.append(dialog);
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else resolve(window.confirm(message)); // very old browsers
+  });
+}

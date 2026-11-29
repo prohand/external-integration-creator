@@ -158,9 +158,11 @@ export async function devSnapshot(gh, integ, memo = {}) {
 
   // 3. Pull request and branch.
   const pulls = await gh.get(`${repo}/pulls?state=all&per_page=20&sort=created&direction=desc`);
-  const pr =
-    pulls.find((p) => snap.plan?.branch && p.head?.ref === snap.plan.branch) ??
-    pulls.find((p) => p.head?.ref?.startsWith('claude/'));
+  // Claude's last plan names its branch: an older pull request (first version,
+  // already merged) is not the one of its new work.
+  const pr = snap.plan?.branch
+    ? pulls.find((p) => p.head?.ref === snap.plan.branch)
+    : pulls.find((p) => p.head?.ref?.startsWith('claude/'));
   let branch = pr?.head?.ref ?? snap.plan?.branch ?? null;
   if (!branch) {
     const branches = await gh.get(`${repo}/branches?per_page=100`);
@@ -273,6 +275,20 @@ async function failureOf(gh, repo, jobs, memo) {
     if (found.limit || found.maxTurns) return found;
   }
   return { limit: null, maxTurns: null };
+}
+
+/**
+ * Why a completed Claude run stopped: { reason: 'limit', resetAt } |
+ * { reason: 'max-turns', turns } | { reason: 'error' }; null when it succeeded.
+ */
+export async function claudeStop(gh, integ, run, memo = {}) {
+  if (!run || run.status !== 'completed' || run.conclusion !== 'failure') return null;
+  const repo = `/repos/${integ.owner}/${integ.repoName}`;
+  const jobs = (await gh.get(`${repo}/actions/runs/${run.id}/jobs`)).jobs ?? [];
+  const { limit, maxTurns } = await failureOf(gh, repo, jobs, memo);
+  if (limit) return { reason: 'limit', resetAt: limit.resetAt };
+  if (maxTurns) return { reason: 'max-turns', turns: maxTurns.turns };
+  return { reason: 'error' };
 }
 
 /**

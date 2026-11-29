@@ -260,6 +260,41 @@ test('the "sorties" message refers to the reservation post', () => {
   assert.match(releaseBatchMessage([generic]), /^\*\*Velux Active\*\* est sortie en v1\.1\.0.*\n\nVolets et fenêtres Velux, en local\.\n/);
 });
 
+test('an integration already announced in an older version: « mise à jour », with what is new', () => {
+  const updated = {
+    displayName: 'Texecom',
+    owner: 'alice',
+    repoName: 'gladys-texecom',
+    release: { version: '1.3.0' },
+    links: { release: 'https://github.com/alice/gladys-texecom/releases/tag/v1.3.0' },
+    featuresRequest: { at: '2026-11-29T02:13:00Z', missing: ['scene_triggers', 'scene_actions', 'widgets'] },
+    forum: { announced: { postNumber: 554 }, released: { postNumber: 600, version: '1.2.0', at: '2026-11-20T10:00:00Z' } },
+  };
+  assert.equal(
+    releaseBatchMessage([updated]),
+    '**Texecom** : mise à jour en v1.3.0 (avant : v1.2.0) 🔄\n\n' +
+      'Nouveautés : déclencheurs de scène, actions de scène et widgets pour les tableaux de bord.\n\n' +
+      '- Pour la mettre à jour : dans Gladys, **Intégrations** → **Texecom**\n' +
+      '- Détails : [notes de version](https://github.com/alice/gladys-texecom/releases/tag/v1.3.0) · [dépôt GitHub](https://github.com/alice/gladys-texecom)\n\n' +
+      'Les retours sont les bienvenus !\n',
+  );
+  // The CHANGELOG notes of the release win over the request.
+  const withNotes = { ...updated, release: { ...updated.release, notes: ['Déclencheur « alarme »', 'Widget du panneau'] } };
+  assert.match(releaseBatchMessage([withNotes]), /🔄\n\nNouveautés :\n\n- Déclencheur « alarme »\n- Widget du panneau\n\n- Pour la mettre à jour/);
+  assert.match(releaseBatchMessage([withNotes, withNotes]), /: Déclencheur « alarme » ; Widget du panneau —/);
+  // A request older than the last announcement is not news.
+  assert.doesNotMatch(releaseBatchMessage([{ ...updated, featuresRequest: { ...updated.featuresRequest, at: '2026-11-01T00:00:00Z' } }]), /Nouveautés/);
+  const evbox = { ...updated, displayName: 'EVBox', repoName: 'gladys-evbox', featuresRequest: null };
+  assert.match(releaseBatchMessage([updated, evbox]), /^Mises à jour de 2 intégrations 🔄\n\n- \*\*Texecom\*\* v1\.3\.0 \(avant : v1\.2\.0\) : déclencheurs/);
+  // New ones and updates in the same message: the new ones first.
+  const fresh = { displayName: 'Velux', owner: 'alice', repoName: 'gladys-velux', release: { version: '1.0.0' }, forum: { announced: { postNumber: 554, url: 'https://forum/t/10385/554' } } };
+  const mixed = releaseBatchMessage([fresh, updated]);
+  assert.match(mixed, /^\*\*Velux\*\* est sortie en v1\.0\.0/);
+  assert.match(mixed, /\n\nEt une mise à jour 🔄\n\n- \*\*Texecom\*\* v1\.3\.0/);
+  assert.match(mixed, /Les retours sont les bienvenus !\n$/);
+  assert.equal(mixed.match(/Les retours/g).length, 1);
+});
+
 test('automatic mode: « Je prends » before the launch, « sorties » right after the publication', async () => {
   const world = await startWorld({ forumAnnounce: 'auto' });
   world.ghcr.public.add(REPO);

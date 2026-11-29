@@ -658,11 +658,105 @@ export function reserveBatchMessage(items) {
   return `Je prends :\n\n${lines.join('\n')}\n\nDéveloppement en cours, je reviens ici quand ${n > 1 ? 'elles seront sorties' : 'elle sera sortie'}.\n`;
 }
 
+const MAX_NOTES = 8;
+
+/**
+ * Lines of the CHANGELOG.md section of `version` (« ## [1.3.0] - 2026-11-29 »,
+ * « ## v1.3.0 »…), else of « ## [Unreleased] »: the bullet points, without
+ * markdown links, at most 8. Empty when there is none.
+ */
+export function changelogNotes(text, version) {
+  const lines = String(text ?? '').split('\n');
+  const esc = String(version ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const find = (re) => lines.findIndex((l) => re.test(l));
+  let start = version ? find(new RegExp(`^##\\s+\\[?v?${esc}\\]?(\\s|$)`)) : -1;
+  if (start < 0) start = find(/^##\s+\[?unreleased\]?/i);
+  if (start < 0) return [];
+  const out = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^##\s/.test(line)) break;
+    const bullet = /^\s{0,2}[-*]\s+(.+)$/.exec(line);
+    if (!bullet) continue;
+    const clean = bullet[1]
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (clean) out.push(clean.length > 200 ? `${clean.slice(0, 199)}…` : clean);
+    if (out.length >= MAX_NOTES) break;
+  }
+  return out;
+}
+
+/** Already announced in an older version: this release is an update. */
+export const isUpdate = (integ) => Boolean(integ.forum?.released?.version) && integ.forum.released.version !== integ.release?.version;
+
+const NEWS = {
+  scene_triggers: 'déclencheurs de scène',
+  scene_actions: 'actions de scène',
+  widgets: 'widgets pour les tableaux de bord',
+  translations: 'textes en allemand et en espagnol',
+};
+
+/** What an update brings: what « Demander à Claude » asked for since the last announcement. */
+export function updateNews(integ) {
+  const request = integ.featuresRequest;
+  const since = integ.forum?.released?.at;
+  if (!request?.missing?.length || (since && request.at < since)) return '';
+  const names = request.missing.map((k) => NEWS[k]).filter(Boolean);
+  if (!names.length) return '';
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names[0];
+}
+
+const notesLink = (integ) => (integ.links?.release ? `[notes de version](${integ.links.release})` : '');
+
+/** Update announcement: new version, the previous one, what is new. */
+function updatesMessage(items, { after = false } = {}) {
+  const n = items.length;
+  if (n === 1 && !after) {
+    const [i] = items;
+    const notes = i.release?.notes ?? [];
+    const news = updateNews(i);
+    const details = [notesLink(i), repoLink(i)].filter(Boolean).join(' · ');
+    const newsBlock = notes.length
+      ? `Nouveautés :\n\n${notes.map((n) => `- ${mdInline(n)}`).join('\n')}\n\n`
+      : news
+        ? `Nouveautés : ${news}.\n\n`
+        : '';
+    return (
+      `**${nameOf(i)}** : mise à jour en v${i.release.version} (avant : v${i.forum.released.version}) 🔄\n\n` +
+      newsBlock +
+      `- Pour la mettre à jour : dans Gladys, **Intégrations** → **${nameOf(i)}**\n` +
+      `- Détails : ${details}\n\n` +
+      'Les retours sont les bienvenus !\n'
+    );
+  }
+  const head = after
+    ? `Et ${n > 1 ? `${n} mises à jour` : 'une mise à jour'} 🔄`
+    : `Mises à jour de ${n} intégrations 🔄`;
+  const lines = items.map((i) => {
+    const notes = i.release?.notes ?? [];
+    const news = notes.length ? notes.slice(0, 3).map((n) => inLine(n)).join(' ; ') + (notes.length > 3 ? '…' : '') : updateNews(i);
+    const details = [notesLink(i), repoLink(i)].filter(Boolean).join(' · ');
+    return `- **${nameOf(i)}** v${i.release.version} (avant : v${i.forum.released.version})${news ? ` : ${news}` : ''} — ${details}`;
+  });
+  return `${head}\n\n${lines.join('\n')}\n${after ? '' : `\nPour les mettre à jour : dans Gladys, **Intégrations** → l’intégration concernée.\n\nLes retours sont les bienvenus !\n`}`;
+}
+
 /**
  * « sorties » message, posted after the publications, like
- * "Les 10 réservées au n° 550 sont sorties en v1.0.0".
+ * "Les 10 réservées au n° 550 sont sorties en v1.0.0". Integrations already
+ * announced in an older version are listed as updates (« mise à jour »).
  */
 export function releaseBatchMessage(items) {
+  const updates = items.filter(isUpdate);
+  const fresh = items.filter((i) => !isUpdate(i));
+  if (!updates.length) return newReleasesMessage(fresh);
+  if (!fresh.length) return updatesMessage(updates);
+  const first = newReleasesMessage(fresh).replace(/Les retours sont les bienvenus !\n$/, '').trimEnd();
+  return `${first}\n\n${updatesMessage(updates, { after: true })}\nLes retours sont les bienvenus !\n`;
+}
+
+function newReleasesMessage(items) {
   const announced = items.map((i) => i.forum?.announced).filter((a) => a?.postNumber);
   const posts = [...new Map(announced.map((a) => [a.postNumber, a])).values()];
   const versions = [...new Set(items.map((i) => i.release?.version))];

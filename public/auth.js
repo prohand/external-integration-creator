@@ -3,7 +3,7 @@
 // recovery code), first setup, "Mon compte" and "Utilisateurs" pages.
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, field, formatDate, h, icon, loading, pageHead, setLoggedOutHandler, setView, statTiles } from './ui.js';
+import { api, ask, errorBox, field, formatDate, h, icon, loading, notify, pageHead, setLoggedOutHandler, setView, statTiles } from './ui.js';
 import { qrSvg } from './qr.js';
 import { forumAccount } from './forum-account.js';
 
@@ -222,7 +222,7 @@ export async function authStart(onReady) {
 
 async function loggedIn(result) {
   if (result?.recoveryLeft !== undefined && result.recoveryLeft <= 3) {
-    alert(`Il vous reste ${result.recoveryLeft} code(s) de secours : générez-en de nouveaux dans « Mon compte ».`);
+    notify(`Il vous reste ${result.recoveryLeft} code(s) de secours : générez-en de nouveaux dans « Mon compte ».`, { tone: 'warn' });
   }
   return authStart();
 }
@@ -529,8 +529,8 @@ function mfaSection(account, { onChange, forced = false }) {
       ? h('button', {
           class: 'button small',
           type: 'button',
-          onclick: () => {
-            if (!confirm('Retirer l’application d’authentification ?')) return;
+          onclick: async () => {
+            if (!(await ask('Retirer l’application d’authentification ?', { ok: 'Retirer', danger: true }))) return;
             run(() => withPassword((body) => api('account/totp/disable', { method: 'POST', body })));
           },
         }, 'Retirer')
@@ -580,8 +580,8 @@ function mfaSection(account, { onChange, forced = false }) {
                 const value = prompt('Nouveau nom de la clé d’accès :', p.name);
                 if (value) run(() => api(`account/passkeys/${encodeURIComponent(p.id)}`, { method: 'PUT', body: { name: value } }));
               } }, 'Renommer'),
-              h('button', { class: 'button small', type: 'button', onclick: () => {
-                if (!confirm(`Supprimer la clé d’accès « ${p.name} » ? Pensez à la retirer aussi de l’appareil.`)) return;
+              h('button', { class: 'button small', type: 'button', onclick: async () => {
+                if (!(await ask(`Supprimer la clé d’accès « ${p.name} » ? Pensez à la retirer aussi de l’appareil.`, { ok: 'Supprimer', danger: true }))) return;
                 run(() => withPassword((body) => api(`account/passkeys/${encodeURIComponent(p.id)}/delete`, { method: 'POST', body })));
               } }, 'Supprimer'),
             ),
@@ -605,8 +605,8 @@ function mfaSection(account, { onChange, forced = false }) {
         h('button', {
           class: 'button small',
           type: 'button',
-          onclick: () => {
-            if (!confirm('Générer 10 nouveaux codes ? Les anciens ne marcheront plus.')) return;
+          onclick: async () => {
+            if (!(await ask('Générer 10 nouveaux codes ? Les anciens ne marcheront plus.', { ok: 'Générer' }))) return;
             run(() => withPassword((body) => api('account/recovery', { method: 'POST', body })));
           },
         }, 'Générer de nouveaux codes'),
@@ -940,7 +940,7 @@ function githubSection(account, refresh) {
       token,
       h('button', { class: 'button button-primary small', type: 'button', onclick: () => token.value.trim() && save({ token: token.value.trim() }) }, 'Enregistrer'),
       account.githubTokenSet
-        ? h('button', { class: 'button small', type: 'button', onclick: () => confirm('Effacer votre jeton GitHub ? Vos lancements utiliseront le jeton commun.') && save({ token: null }) }, 'Effacer')
+        ? h('button', { class: 'button small', type: 'button', onclick: async () => (await ask('Effacer votre jeton GitHub ? Vos lancements utiliseront le jeton commun.', { ok: 'Effacer', danger: true })) && save({ token: null }) }, 'Effacer')
         : null,
     ),
     h('label', { class: 'field' },
@@ -996,7 +996,7 @@ function claudeSection(account, refresh) {
       input,
       h('button', { class: 'button button-primary small', type: 'button', onclick: () => input.value.trim() && save(input.value.trim()) }, 'Enregistrer'),
       account.claudeTokenSet
-        ? h('button', { class: 'button small', type: 'button', onclick: () => confirm('Effacer votre jeton Claude ? Les dépôts déjà lancés gardent le leur.') && save(null) }, 'Effacer')
+        ? h('button', { class: 'button small', type: 'button', onclick: async () => (await ask('Effacer votre jeton Claude ? Les dépôts déjà lancés gardent le leur.', { ok: 'Effacer', danger: true })) && save(null) }, 'Effacer')
         : null,
     ),
     message,
@@ -1154,18 +1154,18 @@ export async function showUsers(notice) {
       { class: 'menu' },
       h('summary', { class: 'button small' }, 'Actions'),
       h('div', { class: 'menu-items' },
-        h('button', { type: 'button', onclick: () => {
-          if (confirm(`Réinitialiser le mot de passe de ${u.username} ? Un mot de passe temporaire sera généré.`)) {
+        h('button', { type: 'button', onclick: async () => {
+          if (await ask(`Réinitialiser le mot de passe de ${u.username} ? Un mot de passe temporaire sera généré.`, { ok: 'Réinitialiser' })) {
             act(() => api(`users/${u.id}/password`, { method: 'POST', body: {} }), (r) => showTempPassword(u.username, r.password));
           }
         } }, 'Réinitialiser le mot de passe'),
-        h('button', { type: 'button', disabled: !u.mfa, onclick: () => {
-          if (confirm(`Retirer la double authentification de ${u.username} (appli, clés d’accès, codes de secours) ?`)) act(() => api(`users/${u.id}/reset-mfa`, { method: 'POST' }));
+        h('button', { type: 'button', disabled: !u.mfa, onclick: async () => {
+          if (await ask(`Retirer la double authentification de ${u.username} (appli, clés d’accès, codes de secours) ?`, { ok: 'Retirer', danger: true })) act(() => api(`users/${u.id}/reset-mfa`, { method: 'POST' }));
         } }, 'Réinitialiser la double authentification'),
         h('button', { type: 'button', disabled: !u.sessions, onclick: () => act(() => api(`users/${u.id}/sessions/revoke`, { method: 'POST' })) }, 'Fermer ses sessions'),
         self ? null : h('button', { type: 'button', onclick: () => act(() => api(`users/${u.id}`, { method: 'PUT', body: { disabled: !u.disabled } })) }, u.disabled ? 'Réactiver' : 'Désactiver'),
-        self ? null : h('button', { type: 'button', class: 'danger', onclick: () => {
-          if (confirm(`Supprimer définitivement le compte ${u.username} ?`)) act(() => api(`users/${u.id}`, { method: 'DELETE' }));
+        self ? null : h('button', { type: 'button', class: 'danger', onclick: async () => {
+          if (await ask(`Supprimer définitivement le compte ${u.username} ?`, { ok: 'Supprimer', danger: true })) act(() => api(`users/${u.id}`, { method: 'DELETE' }));
         } }, 'Supprimer'),
       ),
     );

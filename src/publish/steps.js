@@ -7,6 +7,7 @@
 
 import { fetchJson } from '../http.js';
 import { fetchRejected, fetchStoreIndex } from '../sources/store.js';
+import { changelogNotes } from '../launch/texts.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const repoPath = (integ) => `/repos/${integ.owner}/${integ.repoName}`;
@@ -118,6 +119,13 @@ async function stepReady(ctx) {
   if (head && personalization && head.sha === personalization) {
     throw new Error(
       `Rien n’a encore été développé sur ${branch} : publier maintenant mettrait le code de démonstration du modèle dans le store.`,
+    );
+  }
+  // « Publier une nouvelle version » with nothing new since the last one: an empty version.
+  const previous = integ.publishAttempt?.previous;
+  if (integ.release?.sha && head?.sha === integ.release.sha && ['done', 'warning'].includes(previous)) {
+    throw new Error(
+      `Rien de nouveau sur ${branch} depuis la v${integ.release.version} : aucun commit depuis la dernière publication. Fusionnez d’abord le travail de Claude.`,
     );
   }
   return { message: `Branche ${branch} prête (${head?.sha?.slice(0, 7) ?? '?'} : ${String(head?.commit?.message ?? '').split('\n')[0]}).` };
@@ -234,8 +242,14 @@ async function stepRelease(ctx) {
   }
 
   const manifest = JSON.parse((await gh.readFile(integ.owner, integ.repoName, 'gladys-assistant-integration.json', branch)) ?? '{}');
+  const [head] = await gh.get(`${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=1`).catch(() => []);
+  const changelog = await gh.readFile(integ.owner, integ.repoName, 'CHANGELOG.md', branch).catch(() => null);
   integ.release = {
     version: manifest.version,
+    // Head after the release commit: a later « nouvelle version » without new commit is refused.
+    sha: head?.sha ?? null,
+    // What is new, for the « mise à jour » message of the forum.
+    notes: changelogNotes(changelog, manifest.version),
     image: manifest.docker_image,
     runUrl: run.html_url,
     at: new Date().toISOString(),
@@ -346,8 +360,8 @@ async function stepForumRelease(ctx) {
   const auto = (ctx.settings?.forumAnnounce ?? 'auto') === 'auto';
   return {
     message: auto
-      ? `Message « sorties » posté automatiquement à la fin${integ.batchId ? ', quand toutes les intégrations du lot seront publiées' : ''} (sinon : depuis « Mes intégrations »).`
-      : 'Ajoutée au prochain message « sorties » du forum : à poster depuis « Mes intégrations ».',
+      ? `Message « ${integ.forum?.released?.version ? 'mise à jour' : 'sorties'} » posté automatiquement à la fin${integ.batchId ? ', quand toutes les intégrations du lot seront publiées' : ''} (sinon : depuis « Mes intégrations »).`
+      : `Ajoutée au prochain message « sorties » du forum${integ.forum?.released?.version ? ' (comme mise à jour)' : ''} : à poster depuis « Mes intégrations ».`,
   };
 }
 

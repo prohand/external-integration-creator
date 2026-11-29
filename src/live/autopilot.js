@@ -5,6 +5,9 @@
 //     commit, 3 times at most); a green CI merges the pull request;
 //   - merge or publish: once the pull request is merged, the publication runs
 //     (store check, release, topic…), then the « sorties » announcement;
+//   - integration already published, « Demander à Claude » sent from « Mes
+//     intégrations »: the same for Claude's new branch (pull request, CI, merge
+//     in merge mode), then a new version is published;
 //   - merge: Dependabot's pull requests whose checks are all green are merged too,
 //     on every launched repository (published or not: an open pull request
 //     would also stop the publication).
@@ -27,13 +30,15 @@ export class AutoPilot {
    * @param {(integ) => import('../github.js').GitHub} o.ghFor - client with the launcher's token
    * @param {() => 'merge' | 'publish' | 'off'} o.mode
    * @param {(integ) => boolean} o.eligible - launch finished, not publishing, not published
-   * @param {object} o.actions - { openPr(integ, snap), askClaude(integ, text), startPublication(integ) }
+   * @param {(integ) => boolean} [o.featuresEligible] - published, « Demander à Claude » not yet released
+   * @param {object} o.actions - { openPr(integ, snap), askClaude(integ, text), startPublication(integ), finishFeatures(integ) }
    */
-  constructor({ db, ghFor, mode, eligible, actions, intervalMs = AUTOPILOT_POLL_MS }) {
+  constructor({ db, ghFor, mode, eligible, actions, featuresEligible = () => false, intervalMs = AUTOPILOT_POLL_MS }) {
     this.db = db;
     this.ghFor = ghFor;
     this.mode = mode;
     this.eligible = eligible;
+    this.featuresEligible = featuresEligible;
     this.actions = actions;
     this.intervalMs = intervalMs;
     this.memo = new Map(); // id -> memory of devSnapshot / ensureBranchCi
@@ -63,6 +68,8 @@ export class AutoPilot {
         try {
           if (this.mode() === 'merge') await this.mergeDependabot(integ);
           if (this.eligible(integ)) await this.note(integ.id, { outcome: await this.check(integ) });
+          // Already published, « Demander à Claude » sent: pull request, merge, new version.
+          else if (this.featuresEligible(integ) && this.actions.finishFeatures) await this.actions.finishFeatures(integ);
         } catch (err) {
           log.warn(`Fin du développement automatique (${integ.owner}/${integ.repoName}) : ${err.message}`);
           await this.note(integ.id, { outcome: 'error', message: err.message }).catch(() => {});
