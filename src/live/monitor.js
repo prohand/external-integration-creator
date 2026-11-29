@@ -1,7 +1,8 @@
 // -----------------------------------------------------------------------------
 // Polls GitHub every 20 s for the integrations whose "Développement" page is
 // open (SSE channel "dev:<id>"), and pushes the changes. Nothing runs when no
-// page is open.
+// page is open. A page left open where nothing moves is read less often
+// (see pollEvery): a forgotten tab does not send 1 000 requests an hour.
 // -----------------------------------------------------------------------------
 
 import { withSource } from '../github.js';
@@ -10,6 +11,21 @@ import { devSnapshot, ensureBranchCi } from './dev.js';
 
 export const DEV_POLL_MS = 20_000;
 export const devChannel = (id) => `dev:${id}`;
+
+/**
+ * One poll every how many ticks, after `same` polls in a row without any change:
+ * every tick while something runs (Claude, CI) or changed in the last 3 minutes
+ * (9 polls at 20 s), then 1 in 3 (every minute), then 1 in 15 (every 5 minutes)
+ * after about 15 minutes.
+ */
+export function pollEvery(same, busy) {
+  if (busy || same < 9) return 1;
+  return same < 21 ? 3 : 15;
+}
+
+/** Something is running in this snapshot: Claude, or the CI. */
+const busyIn = (snap) =>
+  Boolean(snap && ((snap.claudeRun && snap.claudeRun.status !== 'completed') || (snap.ci && !['completed', 'none'].includes(snap.ci.status))));
 
 export class DevMonitor {
   /** ghFor(integ): GitHub client with the token of whoever launched it (or `gh` for all). */
@@ -22,9 +38,12 @@ export class DevMonitor {
     this.last = new Map(); // id -> { snap, key }
     this.memo = new Map(); // id -> per-integration memory
     this.running = new Map(); // id -> pending poll
+    this.quiet = new Map(); // id -> { same: polls in a row without change, skipped: ticks since the last poll }
     hub.onChange((channel, count) => {
       if (!channel.startsWith('dev:')) return;
       const id = channel.slice(4);
+      // Someone opens the page: back to the full rhythm.
+      if (count > 0) this.quiet.delete(id);
       if (count > 0) this.watch(id);
       else this.unwatch(id);
     });
@@ -34,7 +53,7 @@ export class DevMonitor {
     if (this.timers.has(id)) return;
     this.timers.set(
       id,
-      setInterval(() => this.poll(id), this.intervalMs),
+      setInterval(() => this.tick(id), this.intervalMs),
     );
     this.poll(id);
   }
@@ -42,6 +61,17 @@ export class DevMonitor {
   unwatch(id) {
     clearInterval(this.timers.get(id));
     this.timers.delete(id);
+    this.quiet.delete(id);
+  }
+
+  /** Timer: polls, less often when nothing has changed for a while. */
+  tick(id) {
+    const quiet = this.quiet.get(id);
+    if (quiet && quiet.skipped + 1 < pollEvery(quiet.same, busyIn(this.last.get(id)?.snap))) {
+      quiet.skipped += 1;
+      return null;
+    }
+    return this.poll(id);
   }
 
   stopAll() {
@@ -85,7 +115,9 @@ export class DevMonitor {
     }
     const { updatedAt, ...rest } = snap;
     const key = JSON.stringify(rest);
-    if (this.last.get(id)?.key !== key) {
+    const same = this.last.get(id)?.key === key;
+    this.quiet.set(id, { same: same ? (this.quiet.get(id)?.same ?? 0) + 1 : 0, skipped: 0 });
+    if (!same) {
       this.last.set(id, { snap, key });
       this.hub.publish(devChannel(id), 'dev', snap);
     } else {
@@ -102,6 +134,7 @@ export class DevMonitor {
 
   /** After an action (message, PR…), look again a few seconds later. */
   soon(id, ms = 4000) {
+    this.quiet.delete(id); // something was just done: full rhythm again
     setTimeout(() => this.poll(id), ms).unref?.();
   }
 }

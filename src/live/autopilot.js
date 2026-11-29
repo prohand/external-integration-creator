@@ -16,7 +16,7 @@
 
 import { withSource } from '../github.js';
 import { log } from '../log.js';
-import { devSnapshot, ensureBranchCi } from './dev.js';
+import { claudeRunsOf, devSnapshot, ensureBranchCi } from './dev.js';
 import { dependabotRepos } from './inbox.js';
 
 export const AUTOPILOT_POLL_MS = 5 * 60_000;
@@ -27,14 +27,7 @@ export const MAX_RESUMES = 3;
 const DEPENDABOT = 'dependabot[bot]';
 const GREEN = ['success', 'skipped', 'neutral'];
 
-/** True while Claude's last run (claude.yml) is not finished: one call (free when unchanged). */
-async function claudeRunning(gh, integ) {
-  const runs = await gh
-    .get(`/repos/${integ.owner}/${integ.repoName}/actions/workflows/claude.yml/runs?per_page=1`)
-    .then((d) => d.workflow_runs ?? [])
-    .catch((err) => (err.status === 404 ? [] : Promise.reject(err)));
-  return Boolean(runs[0] && runs[0].status !== 'completed');
-}
+const running = (runs) => Boolean(runs[0] && runs[0].status !== 'completed');
 
 export class AutoPilot {
   /**
@@ -118,8 +111,10 @@ export class AutoPilot {
     const memo = this.memo.get(integ.id);
     // Light check first: while Claude works, nothing to do (and its comments, jobs,
     // branch change all the time: the full read would cost 5 to 7 calls each pass).
-    if (mode === 'merge' && (await claudeRunning(gh, integ))) return 'claude-working';
-    const snap = await devSnapshot(gh, integ, memo);
+    // The runs read here are given to the full read: not asked twice.
+    const claudeRuns = await claudeRunsOf(gh, integ);
+    if (mode === 'merge' && running(claudeRuns)) return 'claude-working';
+    const snap = await devSnapshot(gh, integ, memo, { claudeRuns });
     const pilot = integ.autopilot ?? {};
     const repo = `${integ.owner}/${integ.repoName}`;
 

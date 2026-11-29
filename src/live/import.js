@@ -140,11 +140,17 @@ async function gladysOf(gh, list, known) {
   const early = gladys.filter(why).map((r) => ({ repo: `${r.owner.login}/${r.name}`, reason: why(r) }));
   const repos = gladys.filter((r) => !why(r));
   // Every repository is checked (no limit), a few at a time.
-  const read = new Array(repos.length);
+  // Manifests read together (GraphQL, 40 repositories per call); what it does
+  // not give is read one by one.
+  const together = repos.length > 1
+    ? await gh.readFiles(repos.map((r) => ({ owner: r.owner.login, repo: r.name, path: MANIFEST, ref: r.default_branch }))).catch(() => [])
+    : [];
+  const read = repos.map((_, i) => (together[i] !== undefined ? { text: together[i] } : undefined));
   let next = 0;
   const worker = async () => {
     while (next < repos.length) {
       const i = next++;
+      if (read[i]) continue;
       const repo = repos[i];
       read[i] = await gh
         .readFile(repo.owner.login, repo.name, MANIFEST, repo.default_branch)

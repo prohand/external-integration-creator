@@ -245,3 +245,50 @@ test('the file of kept answers: a damaged end keeps what is before it; the 0.21.
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the same GET asked twice at the same time is sent once', async () => {
+  const fake = await startFakeGitHub();
+  fake.addRepo('alice/gladys-twice', { 'a.txt': 'hello' });
+  const gh = new GitHub({ apiUrl: fake.url, token: 'test-token' });
+  try {
+    const before = fake.calls;
+    const [a, b] = await Promise.all([gh.get('/repos/alice/gladys-twice'), gh.get('/repos/alice/gladys-twice')]);
+    assert.equal(fake.calls, before + 1, 'one call for both');
+    assert.equal(a.full_name, 'alice/gladys-twice');
+    assert.notEqual(a, b, 'each caller has its own data');
+    // Each caller keeps its own rule for errors.
+    const [missing, error] = await Promise.allSettled([gh.exists('/repos/alice/gladys-nope'), gh.get('/repos/alice/gladys-nope')]);
+    assert.equal(missing.value, false);
+    assert.equal(error.reason.status, 404);
+    // Once answered, the next one is sent again (a 304, free).
+    await gh.get('/repos/alice/gladys-twice');
+    assert.equal(fake.notModified, 1);
+  } finally {
+    await fake.close();
+  }
+});
+
+test('one file of many repositories is read in one GraphQL call; what it does not give is left to readFile', async () => {
+  const fake = await startFakeGitHub();
+  fake.addRepo('alice/gladys-one', { 'm.json': '{"a":1}' });
+  fake.addRepo('alice/gladys-two', {});
+  fake.addRepo('alice/other', { 'm.json': 'secret' });
+  const gh = new GitHub({ apiUrl: fake.url, token: 'test-token', onlyGladys: true });
+  const items = ['gladys-one', 'gladys-two', 'gladys-gone', 'other'].map((repo) => ({ owner: 'alice', repo, path: 'm.json', ref: 'main' }));
+  try {
+    const before = fake.calls;
+    assert.deepEqual(await gh.readFiles(items), ['{"a":1}', null, undefined, undefined]);
+    assert.equal(fake.calls, before + 1);
+    assert.equal(fake.fileQueries[0].n2, 'gladys-gone');
+    assert.equal(fake.fileQueries[0].n3, undefined, 'a repository not named gladys-… is never asked');
+    // 70 repositories: 2 calls (40 per call).
+    const many = Array.from({ length: 70 }, () => items[0]);
+    assert.equal((await gh.readFiles(many)).filter((t) => t === '{"a":1}').length, 70);
+    assert.equal(fake.calls, before + 3);
+    // GraphQL down: nothing known, no error.
+    fake.graphqlDown = true;
+    assert.deepEqual(await gh.readFiles(items.slice(0, 2)), [undefined, undefined]);
+  } finally {
+    await fake.close();
+  }
+});

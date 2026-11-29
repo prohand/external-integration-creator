@@ -212,6 +212,9 @@ class EtagStore {
   }
 }
 
+// Repositories per GraphQL call of readFiles (a manifest weighs a few kB).
+export const READ_FILES_CHUNK = 40;
+
 export class GitHub {
   constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = true, onlyGladys = false, allowRepos = [], source = null } = {}) {
     this.apiUrl = apiUrl;
@@ -227,6 +230,8 @@ export class GitHub {
     this.onSimulated = onSimulated;
     // Conditional GETs: a 304 answer does not count in the GitHub rate limit.
     this.etags = etags ? new EtagStore() : null;
+    // GETs being sent: the same one asked again meanwhile waits for the same answer.
+    this.flights = new Map();
   }
 
   get token() {
@@ -280,15 +285,48 @@ export class GitHub {
     }
 
     const url = /^https?:\/\//.test(path) ? path : `${this.apiUrl}${path}`;
+    const send = () => this.send(method, path, url, { body, accept });
+    let pending;
+    if (method === 'GET') {
+      // Two loops (or two pages) asking the same thing at the same time: one call.
+      const key = `${this.token}\n${accept ?? ''}\n${url}`;
+      pending = this.flights.get(key);
+      if (!pending) {
+        pending = send();
+        this.flights.set(key, pending);
+        const done = () => this.flights.delete(key);
+        pending.then(done, done);
+      }
+    } else {
+      pending = send();
+    }
+    const { status, ok, headers, text, cached } = await pending;
+    // Parsed for each caller: one changing its data changes nothing for the others.
+    let data = text;
+    if (!raw && text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        // keep the text (logs, raw files)
+      }
+    }
+    if (cached) return { status: 200, data, headers, simulated: false, cached: true };
+    if (ok || allow.includes(status)) return { status, data, headers, simulated: false };
+    throw this.error(method, path, { status, headers }, data);
+  }
+
+  /** One HTTP exchange: { status, ok, headers, text, cached (answered 304, text kept) }. */
+  async send(method, path, url, { body, accept }) {
     const headers = {
       accept: accept ?? 'application/vnd.github+json',
       'x-github-api-version': '2022-11-28',
       'user-agent': USER_AGENT,
     };
-    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    const token = this.token;
+    if (token) headers.authorization = `Bearer ${token}`;
     if (body !== undefined) headers['content-type'] = 'application/json';
-    const cached = method === 'GET' && this.etags ? this.etags.get(url) : null;
-    if (cached) headers['if-none-match'] = cached.etag;
+    const kept = method === 'GET' && this.etags ? this.etags.get(url) : null;
+    if (kept) headers['if-none-match'] = kept.etag;
 
     let response;
     try {
@@ -305,25 +343,13 @@ export class GitHub {
 
     this.noteQuota(response.headers);
     // Only the « core » quota (5 000 an hour): search and GraphQL have their own.
-    if ((response.headers.get('x-ratelimit-resource') ?? 'core') === 'core') noteCall(this.token, response.status === 304, this.source);
-    const notModified = response.status === 304 && cached;
-    // A 304 gives the text kept: parsed again, so a caller changing its data changes nothing here.
-    const text = notModified ? this.etags.text(cached) : await response.text();
-    let data = text;
-    if (!raw && text) {
-      try {
-        data = JSON.parse(text);
-      } catch {
-        // keep the text (logs, raw files)
-      }
-    }
-    if (notModified) return { status: 200, data, headers: response.headers, simulated: false, cached: true };
-    if (response.ok || allow.includes(response.status)) {
-      const etag = response.headers.get('etag');
-      if (this.etags && method === 'GET' && response.status === 200 && etag) this.etags.set(url, etag, text);
-      return { status: response.status, data, headers: response.headers, simulated: false };
-    }
-    throw this.error(method, path, response, data);
+    if ((response.headers.get('x-ratelimit-resource') ?? 'core') === 'core') noteCall(token, response.status === 304, this.source);
+    const cached = Boolean(response.status === 304 && kept);
+    // A 304 gives the text kept.
+    const text = cached ? this.etags.text(kept) : await response.text();
+    const etag = response.headers.get('etag');
+    if (!cached && this.etags && method === 'GET' && response.status === 200 && etag) this.etags.set(url, etag, text);
+    return { status: response.status, ok: response.ok, headers: response.headers, text, cached };
   }
 
   /** Refuses a call to a repository not named gladys-… (when onlyGladys is on). */
@@ -408,13 +434,61 @@ export class GitHub {
     return this.request('DELETE', path, opts);
   }
 
-  /** GraphQL call; throws on errors (GitHub answers 200 with `errors`). */
-  async graphql(query, variables = {}) {
+  /**
+   * GraphQL call; throws on errors (GitHub answers 200 with `errors`).
+   * `partial`: what was read is returned even with errors (one repository not found among many).
+   */
+  async graphql(query, variables = {}, { partial = false } = {}) {
     const { data } = await this.request('POST', '/graphql', { body: { query, variables }, simulate: { data: {} } });
-    if (data?.errors?.length) {
+    if (data?.errors?.length && !(partial && data.data)) {
       throw new GitHubError(data.errors.map((e) => e.message).join(' ; '), { status: 200, method: 'POST', path: '/graphql' });
     }
     return data?.data ?? {};
+  }
+
+  /**
+   * One file in many repositories, read together with GraphQL: READ_FILES_CHUNK
+   * repositories per call, on GraphQL's own quota (not the 5 000 REST calls an hour).
+   * @param {{ owner: string, repo: string, path: string, ref: string }[]} items
+   * @returns {Promise<(string|null|undefined)[]>} for each item: the text, null (no such
+   *   file on this branch), or undefined (not known: to be read with readFile).
+   */
+  async readFiles(items) {
+    const out = new Array(items.length).fill(undefined);
+    if (this.dryRun) return out;
+    const allowed = [];
+    items.forEach((item, i) => {
+      try {
+        this.guard('GET', `/repos/${item.owner}/${item.repo}`);
+        if (item.ref && item.path) allowed.push(i);
+      } catch {
+        // refused by the app's rule: readFile says why
+      }
+    });
+    for (let at = 0; at < allowed.length; at += READ_FILES_CHUNK) {
+      const chunk = allowed.slice(at, at + READ_FILES_CHUNK);
+      const variables = {};
+      const fields = chunk.map((i, n) => {
+        variables[`o${n}`] = items[i].owner;
+        variables[`n${n}`] = items[i].repo;
+        variables[`e${n}`] = `${items[i].ref}:${items[i].path}`;
+        return `r${n}: repository(owner: $o${n}, name: $n${n}) { object(expression: $e${n}) { ... on Blob { text isTruncated } } }`;
+      });
+      const params = chunk.map((_, n) => `$o${n}: String!, $n${n}: String!, $e${n}: String!`).join(', ');
+      let data;
+      try {
+        data = await this.graphql(`query(${params}) { ${fields.join(' ')} }`, variables, { partial: true });
+      } catch {
+        continue; // GraphQL refused or down: these are read one by one
+      }
+      chunk.forEach((i, n) => {
+        const repo = data[`r${n}`];
+        if (!repo) return; // not found, or not readable: readFile gives the real error
+        if (repo.object === null) out[i] = null;
+        else if (typeof repo.object?.text === 'string' && !repo.object.isTruncated) out[i] = repo.object.text;
+      });
+    }
+    return out;
   }
 
   /** Text content of a file, or null when it does not exist. */

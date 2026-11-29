@@ -239,7 +239,7 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
 
 - **Dépôt en collaboration absent de « Avec mes droits »** : il faut un nom en `gladys-…`, le droit d'**écriture** sur le dépôt (une invitation en lecture seule ne suffit pas) et un fichier `gladys-assistant-integration.json`. Sous la liste, **« N dépôts non proposés : voir pourquoi »** donne la raison pour chaque dépôt `gladys-…` écarté (déjà dans Mes intégrations, lecture seule, du compte cible, archivé, fork, pas de manifeste…).
 - **Les nombres en haut de chaque onglet** s'additionnent : « Votre jeton voit N dépôts gladys-… : X à importer, Y non proposés ». N compte tous les dépôts `gladys-…` que le jeton voit (pas seulement ceux qu'on peut importer).
-- **Liste gardée 10 minutes** : elle lit le manifeste de chaque dépôt (des centaines d'appels GitHub). Rouvrir le panneau ne relit rien ; **Actualiser** relit GitHub. Accepter une invitation relit aussi l'onglet « Avec mes droits ».
+- **Liste gardée 10 minutes** : elle lit le manifeste de chaque dépôt (1 appel pour 40 dépôts). Rouvrir le panneau ne relit rien ; **Actualiser** relit GitHub. Accepter une invitation relit aussi l'onglet « Avec mes droits ».
 - **3 000 dépôts au plus** sont lus par onglet. Au-delà, un avertissement « Liste coupée » le dit : certaines intégrations peuvent manquer.
 - **Dans Mes intégrations**, le filtre **Dépôts** montre **Les miens** par défaut ; choisissez **En collaboration** ou **Tous** pour voir les autres.
 - **Erreurs pendant l'acceptation** : GitHub limite les actions trop rapprochées (« limite secondaire ») et répond parfois 502. L'appli réessaie seule deux fois (après 3 puis 10 secondes), et **Accepter les N invitations** fait une pause d'une seconde et demie entre deux invitations. Si GitHub demande d'attendre plus longtemps, le message dit combien de secondes : réessayez ensuite.
@@ -249,10 +249,14 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
 
 Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 
-- **toutes** les lectures sont conditionnelles (ETag) : une réponse qui n'a pas changé revient en 304, qui ne compte pas. L'appli garde les dernières réponses (3 000 au plus, 48 Mo au plus par jeton) et les enregistre dans `DATA_DIR/github-cache.json.gz` (toutes les 15 minutes et à l'arrêt) : après un redémarrage, elles servent encore. Ce fichier peut être supprimé sans risque (appli arrêtée) ;
+- **toutes** les lectures sont conditionnelles (ETag) : une réponse qui n'a pas changé revient en 304, qui ne compte pas. L'appli garde les dernières réponses (6 000 au plus, 24 Mo compressés au plus par jeton) et les enregistre dans `DATA_DIR/github-cache.bin` (toutes les 15 minutes et à l'arrêt) : après un redémarrage, elles servent encore. Ce fichier peut être supprimé sans risque (appli arrêtée) ;
 - pendant que Claude travaille, la fin automatique ne lit que sa dernière exécution (1 appel) au lieu de tout l'état du dépôt ;
 - les pull requests de **Dependabot** à fusionner sont trouvées avec la **recherche GitHub** (une requête par compte propriétaire, quota à part de 30 par minute) : seuls les dépôts qui en ont sont lus, au lieu de tous les dépôts toutes les 5 minutes. Si la recherche échoue, tous les dépôts sont lus comme avant ;
 - **Mes intégrations** ne cherche le travail de Claude (pull request, branche) que là où il peut y en avoir : Claude sur le dépôt, et une demande en cours ou une première version pas encore publiée. Ailleurs, 1 lecture (le manifeste) au lieu de 3 à 6 ;
+- **Mes intégrations** et **Importer** lisent les manifestes **ensemble** : 1 appel GraphQL pour 40 dépôts (quota GraphQL, à part), au lieu d'un appel par dépôt. Si GraphQL échoue, lecture dépôt par dépôt comme avant ;
+- le suivi **« Issues et pull requests »** demande à la recherche GitHub quels dépôts ont une nouvelle issue ou pull request (2 requêtes par compte propriétaire, toutes les 30 minutes) et ne lit que ceux-là. Première passe après un démarrage, ou recherche en échec : tous les dépôts sont lus ;
+- une même lecture demandée deux fois au même moment (deux boucles, deux pages) n'est envoyée qu'une fois ; la fin automatique ne relit pas les exécutions de Claude qu'elle vient de lire ;
+- un dépôt **sans Claude** (pas de `claude.yml`) n'est plus interrogé sur les exécutions de Claude : GitHub répondait 404, compté à chaque fois ;
 - les étapes d'une exécution terminée (jobs) et le journal d'une exécution de Claude arrêtée sont lus une seule fois ;
 - le compte GitHub du jeton est lu une seule fois (relu quand le jeton change) ;
 - la fin automatique ne relit une intégration publiée avec une demande à Claude en cours que toutes les 10 minutes, comme le suivi après « Terminer » ;
@@ -380,7 +384,7 @@ Le champ **Écrire à Claude** poste un commentaire « @claude … » dans l'iss
 
 Bon à savoir :
 
-- GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte et visible** (`DEV_POLL_SECONDS`) : un onglet en arrière-plan ou une fenêtre réduite ne coûte rien, la page se remet à jour quand on y revient. Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
+- GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte et visible** (`DEV_POLL_SECONDS`) : un onglet en arrière-plan ou une fenêtre réduite ne coûte rien, la page se remet à jour quand on y revient. Quand rien ne bouge (ni Claude ni la CI en cours), la relecture ralentit : toutes les minutes après 3 minutes sans changement, toutes les 5 minutes après 15 minutes ; une action depuis la page (message, relance, pull request) ou sa réouverture remet 20 secondes. Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
 - les commits poussés par Claude (avec le jeton du workflow) ne déclenchent pas la CI tout seuls : l'appli lance la CI (`ci.yml`) sur chaque nouveau commit de la branche de Claude.
 
 ### Mes intégrations : déclencheurs, widgets, langues

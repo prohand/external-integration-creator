@@ -781,3 +781,57 @@ test('« Issues et PR »: open issues and pull requests of the integrations, rea
     await world.close();
   }
 });
+
+test('Mes intégrations: the manifests of every repository are read together (one GraphQL call), one by one when it fails', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const names = ['gladys-un', 'gladys-deux', 'gladys-trois'];
+    for (const name of names) gh.addRepo(`alice/${name}`, { 'gladys-assistant-integration.json': withFeatures(TEMPLATE_MANIFEST, {}) });
+    const { results } = (await world.call('POST', 'import', { repos: names.map((n) => `alice/${n}`) })).body;
+    assert.deepEqual(results.map((r) => r.status), ['imported', 'imported', 'imported']);
+    const paths = (from) => gh.requests.slice(from).map((r) => `${r.method} ${r.path}`);
+
+    let before = gh.requests.length;
+    let list = (await world.call('GET', 'features?force=1')).body;
+    assert.deepEqual(results.map((r) => list[r.id].where), ['main', 'main', 'main']);
+    assert.deepEqual(paths(before), ['POST /graphql'], 'one call for the three repositories');
+
+    // Still in the cache: no call at all.
+    before = gh.requests.length;
+    await world.call('GET', 'features');
+    assert.deepEqual(paths(before), []);
+
+    // A repository deleted: read alone, the failure is said as before (last known state kept, with a warning).
+    gh.repos.delete('alice/gladys-deux');
+    list = (await world.call('GET', 'features?force=1')).body;
+    assert.match(list[results[1].id].warning, /absent ou illisible/);
+    assert.equal(list[results[0].id].where, 'main');
+
+    // GraphQL down: read one by one, as before.
+    gh.graphqlDown = true;
+    before = gh.requests.length;
+    list = (await world.call('GET', 'features?force=1')).body;
+    assert.equal(list[results[2].id].where, 'main');
+    assert.ok(paths(before).includes('GET /repos/alice/gladys-trois/contents/gladys-assistant-integration.json'));
+  } finally {
+    await world.close();
+  }
+});
+
+test('import: the manifests of the repositories to offer are read together', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    for (let i = 0; i < 45; i += 1) gh.addRepo(`alice/gladys-lot-${i}`, i === 7 ? {} : { 'gladys-assistant-integration.json': withFeatures(TEMPLATE_MANIFEST, {}) });
+    const before = gh.requests.length;
+    const { candidates, skipped } = (await world.call('GET', 'import/candidates?refresh=1')).body;
+    assert.equal(candidates.length, 44);
+    assert.ok(skipped.some((s) => s.repo === 'alice/gladys-lot-7' && /pas de gladys-assistant-integration\.json/.test(s.reason)));
+    const sent = gh.requests.slice(before).map((r) => `${r.method} ${r.path}`);
+    assert.equal(sent.filter((p) => p === 'POST /graphql').length, 2, '45 repositories: 2 calls');
+    assert.equal(sent.filter((p) => p.includes('/contents/')).length, 0);
+  } finally {
+    await world.close();
+  }
+});

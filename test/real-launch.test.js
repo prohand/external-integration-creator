@@ -367,6 +367,23 @@ test('watch mode « issues et pull requests »: each new issue and PR is subscri
     const count = world.github.threadSubscriptions.length;
     await world.app.threads.checkAll();
     assert.equal(world.github.threadSubscriptions.length, count, 'nothing subscribed twice');
+
+    // Nothing created since the last pass (said by the search, 2 queries): the repository is not read.
+    for (const item of [...repo.issues, ...repo.pulls]) item.created_at = '2020-01-01T00:00:00Z';
+    let before = world.github.requests.length;
+    await world.app.threads.checkAll();
+    assert.deepEqual(world.github.requests.slice(before).map((r) => r.path), ['/search/issues', '/search/issues']);
+
+    // A new issue: found by the search, the repository is read, the issue subscribed.
+    repo.issues.push({ number: 9, title: 'Question', created_at: new Date().toISOString() });
+    await world.app.threads.checkAll();
+    assert.ok(world.github.threadSubscriptions.includes('I_alice/gladys-oral-b_9'));
+
+    // Search down: every repository is read, as before.
+    world.github.deny['GET /search/issues'] = 'metadata=read';
+    before = world.github.requests.length;
+    await world.app.threads.checkAll();
+    assert.ok(world.github.requests.slice(before).some((r) => r.path === '/repos/alice/gladys-oral-b/issues'));
   } finally {
     await world.close();
   }

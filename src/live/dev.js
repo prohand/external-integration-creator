@@ -79,8 +79,9 @@ function runView(run, jobs = []) {
  * Reads the development state of `integ` on GitHub.
  * @param {import('../github.js').GitHub} gh
  * @param {object} memo - per-integration memory (logs already read, CI dispatched…)
+ * @param {object} [known] - { claudeRuns }: what the caller has just read (not asked twice)
  */
-export async function devSnapshot(gh, integ, memo = {}) {
+export async function devSnapshot(gh, integ, memo = {}, known = {}) {
   const repo = `/repos/${integ.owner}/${integ.repoName}`;
   const base = integ.defaultBranch || 'main';
   const snap = {
@@ -119,10 +120,7 @@ export async function devSnapshot(gh, integ, memo = {}) {
   }
 
   // 2. Claude's last run (workflow claude.yml).
-  const claudeRuns = await gh
-    .get(`${repo}/actions/workflows/claude.yml/runs?per_page=5`)
-    .then((d) => d.workflow_runs ?? [])
-    .catch((err) => (err.status === 404 ? [] : Promise.reject(err)));
+  const claudeRuns = known.claudeRuns ?? (await claudeRunsOf(gh, integ));
   const lastRun = claudeRuns[0];
   if (lastRun) {
     const jobs = await jobsOf(gh, repo, lastRun, memo);
@@ -252,6 +250,19 @@ export async function devSnapshot(gh, integ, memo = {}) {
     .sort((a, b) => String(b.t).localeCompare(String(a.t)))
     .slice(0, MAX_ACTIVITY);
   return snap;
+}
+
+/**
+ * Claude's last runs (workflow claude.yml), newest first. No call for a
+ * repository without Claude: its 404 would be counted in the quota each time
+ * (GitHub gives no ETag on a 404).
+ */
+export async function claudeRunsOf(gh, integ) {
+  if (integ.claude === false) return [];
+  return gh
+    .get(`/repos/${integ.owner}/${integ.repoName}/actions/workflows/claude.yml/runs?per_page=5`)
+    .then((d) => d.workflow_runs ?? [])
+    .catch((err) => (err.status === 404 ? [] : Promise.reject(err)));
 }
 
 function excerpt(body) {

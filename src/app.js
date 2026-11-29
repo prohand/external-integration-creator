@@ -40,7 +40,7 @@ import {
   reserveBatchMessage,
   updateClaudeArgs,
 } from './launch/texts.js';
-import { FINISH_TEXT, featuresPending, finishFeatures, readFeatures } from './live/features.js';
+import { FINISH_TEXT, MANIFEST as FEATURES_MANIFEST, featuresPending, finishFeatures, readFeatures } from './live/features.js';
 import { openThreads } from './live/inbox.js';
 import { MAX_PAGES, acceptInvitation, findCandidates, findShared, importFields, listInvitations } from './live/import.js';
 import { sealSecret } from './crypto.js';
@@ -1113,8 +1113,32 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   // Read from each repository's manifest (Claude's open pull request first).
   // 15 minutes: 120 repositories read again at each visit cost hundreds of GitHub calls (« Actualiser » forces it).
   const featuresCache = new Cache(15 * 60_000);
-  const featuresOf = (integ, opts) =>
-    featuresCache.get(`features:${integ.id}`, () => readFeatures(ghFor(integ.launchedBy?.id), integ), opts);
+  const featuresOf = (integ, { baseManifest, ...opts } = {}) =>
+    featuresCache.get(`features:${integ.id}`, () => readFeatures(ghFor(integ.launchedBy?.id), integ, { baseManifest }), opts);
+  /**
+   * Manifests (default branch) of `list`, read together: one GraphQL call for 40
+   * repositories instead of one REST call each. Map: id -> text, or null (no manifest);
+   * no entry when not known (read alone, as before).
+   */
+  async function baseManifests(list) {
+    const found = new Map();
+    const byClient = new Map();
+    for (const integ of list) {
+      const gh = ghFor(integ.launchedBy?.id);
+      if (!byClient.has(gh)) byClient.set(gh, []);
+      byClient.get(gh).push(integ);
+    }
+    for (const [gh, group] of byClient) {
+      if (group.length < 2 || !gh.token) continue; // one repository: its usual read (free when unchanged)
+      const texts = await gh
+        .readFiles(group.map((i) => ({ owner: i.owner, repo: i.repoName, path: FEATURES_MANIFEST, ref: i.defaultBranch || 'main' })))
+        .catch(() => []);
+      group.forEach((integ, n) => {
+        if (texts[n] !== undefined) found.set(integ.id, texts[n]);
+      });
+    }
+    return found;
+  }
   /** GitHub answers 404 for the repository of `integ`: deleted (or no longer reachable with the token). */
   const repoGone = async (integ) => {
     const { status } = await ghFor(integ.launchedBy?.id).request('GET', `/repos/${integ.owner}/${integ.repoName}`, { allow: [404] });
@@ -1132,11 +1156,15 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const list = db.read().integrations.filter((i) => !i.simulate && i.repoCreated);
     const out = {};
     const queue = [...list];
+    // Only those to read again (the others are still in the 15 minutes cache).
+    const manifests = await withSource('Mes intégrations', () =>
+      baseManifests(list.filter((i) => force || !featuresCache.fresh(`features:${i.id}`))),
+    );
     const worker = async () => {
       for (let integ = queue.shift(); integ; integ = queue.shift()) {
         const request = integ.featuresRequest ? { ...integ.featuresRequest, pending: featuresPending(integ) } : null;
         try {
-          const { value, stale, error } = await featuresOf(integ, { force });
+          const { value, stale, error } = await featuresOf(integ, { force, baseManifest: manifests.get(integ.id) });
           out[integ.id] = { ...value, request, ...queueView(integ), finish: finishView(integ), warning: stale ? error.message : null };
         } catch (err) {
           // Only for something not found (404, or no manifest): no extra call when GitHub fails (rate limit…).
