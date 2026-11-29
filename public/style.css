@@ -253,6 +253,20 @@ h3 {
 
 #mode {
   margin-left: auto;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--warn-text) 35%, transparent);
+}
+
+/* Simulation: a coloured line under the top bar, seen on every page. */
+body.dry-run .topbar {
+  border-bottom: 2px solid color-mix(in srgb, var(--warn-text) 60%, transparent);
+}
+
+/* Name of the current page: phones only (the tabs are at the bottom there). */
+.page-name {
+  display: none;
 }
 
 /* --- layout ----------------------------------------------------------------- */
@@ -1514,6 +1528,16 @@ progress::-moz-progress-bar {
     display: none;
   }
 
+  .page-name {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    font-size: 0.95rem;
+  }
+
   /* "Mode simulation": a thin strip under the tabs. */
   #mode {
     order: 4;
@@ -1590,7 +1614,8 @@ progress::-moz-progress-bar {
 }
 
 body.logged-out .nav,
-body.logged-out #mode {
+body.logged-out #mode,
+body.logged-out .page-name {
   display: none;
 }
 
@@ -1692,6 +1717,12 @@ code.secret {
 
 .panel-narrow {
   max-width: 900px;
+  margin-bottom: 1.25rem;
+}
+
+/* Same width as the settings cards under it. */
+.panel-wide {
+  max-width: var(--content);
   margin-bottom: 1.25rem;
 }
 
@@ -3061,6 +3092,14 @@ fieldset > p {
   margin-right: auto;
 }
 
+/* Nothing changed: the bar stays at the end of the form instead of covering the screen. */
+.save-bar:not(.is-dirty) {
+  position: static;
+  margin-top: 1rem;
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+
 .save-bar.is-dirty {
   border-color: color-mix(in srgb, var(--progress) 45%, var(--border));
 }
@@ -3085,6 +3124,15 @@ fieldset > p {
 @media (max-width: 640px) {
   .save-bar {
     bottom: calc(4.2rem + env(safe-area-inset-bottom));
+  }
+
+  /* Two tiles per row; an odd last tile takes the whole row. */
+  .stat-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stat-tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 
   .section-nav {
@@ -3132,18 +3180,23 @@ fieldset > p {
   border-color: transparent;
 }
 
+/* The launch button sits after the options, but always stays within reach. */
+.launch-actions {
+  position: sticky;
+  bottom: 1rem;
+  z-index: 5;
+  padding: 0.5rem;
+  background: var(--topbar-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
 @media (max-width: 640px) {
   .launch-actions {
-    position: sticky;
     bottom: calc(4.4rem + env(safe-area-inset-bottom));
-    z-index: 5;
-    padding: 0.5rem;
-    background: var(--topbar-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
   }
 
   .launch-actions .button {
@@ -3575,6 +3628,23 @@ fieldset > p {
 
   .seg-item {
     white-space: nowrap;
+  }
+
+  /* More tabs hidden on the right: fade the edge. */
+  .seg.has-more {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
+
+  /* Header buttons (Actualiser, Importer): full width, side by side. */
+  .page-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .page-actions > .button {
+    flex: 1 1 0;
+    justify-content: center;
   }
 
   .mine-filters-right input[type='search'] {

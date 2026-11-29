@@ -114,7 +114,7 @@ function renderCard(item, column) {
                 renderBatchBar();
               },
             }),
-            h('span', { class: 'small' }, 'Lot'))
+            h('span', { class: 'small' }, 'Ajouter au lot'))
         : null,
     ),
     h(
@@ -212,7 +212,7 @@ function renderColumns() {
           'section',
           { class: `column column-${key} is-folded`, 'aria-label': title },
           h('header', { class: 'column-head' }, h('h2', {}, title), h('span', { class: 'counter' }, count), toggle),
-          h('p', { class: 'muted small' }, `${hint} : rien à lancer ici.`),
+          h('p', { class: 'muted small' }, `${hint}\u00a0: rien à lancer ici.`),
         );
       }
       return h(
@@ -298,7 +298,7 @@ function renderDashboard() {
   setView(
     pageHead({
       title: 'Tableau de bord',
-      intro: 'Les idées d’intégrations externes pour Gladys, classées par état. Choisissez une idée « Libre » et lancez-la.',
+      intro: 'Choisissez une idée « Libre » et lancez-la. Les idées d’intégrations externes pour Gladys sont classées par état.',
     }),
     h(
       'div',
@@ -609,8 +609,10 @@ async function showLaunch(key) {
       if (report.conflicts) setState('bad', '✗ Nom déjà pris');
       else if (report.unknown || report.mentions) setState('warn', '⚠ Nom libre, à vérifier');
       else setState('ok', '✓ Nom libre');
-      checkBox.replaceChildren(
-        h(
+      // All free: the badge and the list below already say it, no third « Nom libre ».
+      const allFree = !report.conflicts && !report.unknown && !report.mentions;
+      checkBox.replaceChildren(...[
+        allFree ? null : h(
           'p',
           {
             class: report.conflicts
@@ -628,7 +630,7 @@ async function showLaunch(key) {
                 : 'Nom libre partout.',
         ),
         renderChecks(report.checks),
-      );
+      ].filter(Boolean));
     } catch (err) {
       if (seq === checkSeq) {
         setState('warn', '⚠ Vérification impossible');
@@ -919,14 +921,15 @@ async function showLaunch(key) {
         preview,
         checkBox,
       ),
-      formError,
-      h('div', { class: 'form-actions launch-actions' }, submit),
       h(
         'p',
         { class: 'muted small' },
         'Le reste est rempli depuis le tracker. Claude rédige ensuite les vraies descriptions fr, de et es.',
       ),
+      // The options come before the button: they are seen before launching.
       advanced,
+      formError,
+      h('div', { class: 'form-actions launch-actions' }, submit),
     ),
   );
   renderPreview();
@@ -1979,6 +1982,26 @@ function mineRow(integ) {
 
 const MINE_PAGE_SIZE = 25;
 
+/**
+ * Phones: the filter tabs scroll sideways. A fade on the right says « there is more »,
+ * and the selected tab is brought into view.
+ */
+function scrollHint(bar) {
+  const update = () => {
+    bar.classList.toggle('has-more', bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 2);
+  };
+  if (!bar.dataset.hint) {
+    bar.dataset.hint = '1';
+    bar.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update, { passive: true });
+  }
+  const current = bar.querySelector('[aria-pressed="true"]');
+  if (current && bar.scrollWidth > bar.clientWidth) {
+    bar.scrollLeft = current.offsetLeft - (bar.clientWidth - current.offsetWidth) / 2;
+  }
+  update();
+}
+
 /** Filter tabs, table and pages: redrawn when filters or features change. */
 function renderMineList() {
   const host = document.getElementById('mine-list');
@@ -1986,7 +2009,9 @@ function renderMineList() {
   const list = mine.list;
   const base = list.filter((i) => mineMatches(i, { ignorePhase: true }));
   const count = (phase) => base.filter((i) => phaseOf(i) === phase).length;
-  const featuresRead = Object.keys(mine.features).length > 0;
+  // Nothing to read (simulations only) or read failed: show a number, not an endless « … ».
+  const featuresRead = Object.keys(mine.features).length > 0 || Boolean(mine.featuresError)
+    || !list.some((i) => !i.simulate && i.repoCreated);
   const tabs = [
     { key: '', label: 'Toutes', n: base.length },
     { key: 'missing', label: 'À compléter', n: featuresRead ? base.filter((i) => mine.features[i.id]?.missing?.length).length : '…' },
@@ -2018,6 +2043,7 @@ function renderMineList() {
         ),
       ),
     );
+    scrollHint(tabsHost);
   }
   const scopeSelect = document.getElementById('mine-scope');
   if (scopeSelect) {
@@ -2824,7 +2850,7 @@ function tokenCheckBox() {
   };
   return h(
     'section',
-    { class: 'panel panel-narrow' },
+    { class: 'panel panel-wide' },
     h('h2', {}, 'Tester le jeton GitHub commun'),
     h('p', { class: 'muted small' }, 'Chaque droit est essayé sur un de vos dépôts avec une requête invalide : rien n’est modifié.'),
     h('button', { class: 'button', type: 'button', onclick: run }, 'Tester le jeton GitHub commun'),
@@ -3075,6 +3101,12 @@ function route() {
   document.querySelectorAll('[data-nav]').forEach((a) => {
     a.toggleAttribute('aria-current', a.dataset.nav === nav);
   });
+  // Phones: the tabs are at the bottom, the top bar says which page this is.
+  const pageName = document.getElementById('page-name');
+  if (pageName) {
+    pageName.textContent = { account: 'Mon compte' }[nav]
+      ?? document.querySelector(`[data-nav="${nav}"] .nav-label`)?.textContent ?? '';
+  }
   // Phones: the tabs scroll sideways; keep the current one in view.
   const current = document.querySelector('.nav [aria-current]');
   const bar = current?.parentElement;
@@ -3100,6 +3132,7 @@ async function onLoggedIn() {
     state.status = await api('status');
     state.dashboard = null;
     document.getElementById('mode').hidden = !state.status.dryRun;
+    document.body.classList.toggle('dry-run', Boolean(state.status.dryRun));
   } catch (err) {
     setView(errorBox(err.message));
     return;
