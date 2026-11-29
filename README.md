@@ -248,6 +248,8 @@ Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 
 - **toutes** les lectures sont conditionnelles (ETag) : une réponse qui n'a pas changé revient en 304, qui ne compte pas. L'appli garde les dernières réponses (3 000 au plus, 48 Mo au plus par jeton) et les enregistre dans `DATA_DIR/github-cache.json.gz` (toutes les 15 minutes et à l'arrêt) : après un redémarrage, elles servent encore. Ce fichier peut être supprimé sans risque (appli arrêtée) ;
 - pendant que Claude travaille, la fin automatique ne lit que sa dernière exécution (1 appel) au lieu de tout l'état du dépôt ;
+- les pull requests de **Dependabot** à fusionner sont trouvées avec la **recherche GitHub** (une requête par compte propriétaire, quota à part de 30 par minute) : seuls les dépôts qui en ont sont lus, au lieu de tous les dépôts toutes les 5 minutes. Si la recherche échoue, tous les dépôts sont lus comme avant ;
+- **Mes intégrations** ne cherche le travail de Claude (pull request, branche) que là où il peut y en avoir : Claude sur le dépôt, et une demande en cours ou une première version pas encore publiée. Ailleurs, 1 lecture (le manifeste) au lieu de 3 à 6 ;
 - les étapes d'une exécution terminée (jobs) et le journal d'une exécution de Claude arrêtée sont lus une seule fois ;
 - le compte GitHub du jeton est lu une seule fois (relu quand le jeton change) ;
 - la fin automatique ne relit une intégration publiée avec une demande à Claude en cours que toutes les 10 minutes, comme le suivi après « Terminer » ;

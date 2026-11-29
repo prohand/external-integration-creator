@@ -627,6 +627,25 @@ test('import: the GitHub hourly limit stops the import, the rest is not tried (n
   }
 });
 
+test('Mes intégrations: a published integration without request to Claude costs one read (its manifest)', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    gh.addRepo('alice/gladys-calm', { 'gladys-assistant-integration.json': withFeatures(TEMPLATE_MANIFEST, {}), '.github/workflows/claude.yml': 'name: Claude\n' });
+    const { results } = (await world.call('POST', 'import', { repos: ['alice/gladys-calm'] })).body;
+    await world.app.db.update((s) => {
+      s.integrations.find((i) => i.id === results[0].id).release = { version: '1.0.0', at: new Date().toISOString() };
+    });
+    const before = gh.requests.length;
+    const list = (await world.call('GET', 'features?force=1')).body;
+    assert.equal(list[results[0].id].where, 'main');
+    const read = gh.requests.slice(before).map((r) => r.path).filter((p) => p.startsWith('/repos/alice/gladys-calm'));
+    assert.deepEqual(read, ['/repos/alice/gladys-calm/contents/gladys-assistant-integration.json']);
+  } finally {
+    await world.close();
+  }
+});
+
 test('an integration whose repository was deleted on GitHub is shown as such and can be forgotten', async () => {
   const world = await startWorld();
   try {

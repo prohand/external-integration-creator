@@ -19,15 +19,33 @@ function repoOf(item) {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-async function search(gh, owner, page) {
+/** One page of the open issues and pull requests of `owner` matching `filter` (GitHub search). */
+export async function searchOpen(gh, owner, page, filter = '') {
   const query = (qualifier) =>
-    gh.get(`/search/issues?q=${encodeURIComponent(`is:open archived:false ${qualifier}:${owner}`)}&sort=updated&order=desc&per_page=${PER_PAGE}&page=${page}`);
+    gh.get(`/search/issues?q=${encodeURIComponent(`is:open archived:false ${filter ? `${filter} ` : ''}${qualifier}:${owner}`)}&sort=updated&order=desc&per_page=${PER_PAGE}&page=${page}`);
   try {
     return await query('user');
   } catch (err) {
     if (err.status !== 422) throw err;
     return query('org'); // an organization not matched by user:
   }
+}
+
+const search = (gh, owner, page) => searchOpen(gh, owner, page);
+
+/** "owner/repo" (lower case) of the repositories of `owner` with an open pull request of Dependabot. */
+export async function dependabotRepos(gh, owner) {
+  const repos = new Set();
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const res = await searchOpen(gh, owner, page, 'is:pr author:app/dependabot');
+    const list = Array.isArray(res?.items) ? res.items : [];
+    for (const it of list) {
+      const full = repoOf(it);
+      if (full) repos.add(full.toLowerCase());
+    }
+    if (list.length < PER_PAGE) break;
+  }
+  return repos;
 }
 
 /**

@@ -122,7 +122,11 @@ export async function claudeWork(gh, integ) {
 export async function readFeatures(gh, integ) {
   const { owner, repoName } = integ;
   const base = integ.defaultBranch || 'main';
-  const work = await claudeWork(gh, integ);
+  // Claude's work is looked for only where there can be some: Claude on the
+  // repository, and a request in progress or a first version not out yet.
+  // Elsewhere (most imported repositories): the manifest of the default branch
+  // only, 1 call instead of 3 to 6.
+  const work = claudeMayWork(integ) ? await claudeWork(gh, integ) : null;
   let text = work ? await gh.readFile(owner, repoName, MANIFEST, work.branch) : null;
   const where = work && text !== null ? work.kind : 'main';
   if (where === 'main') text = await gh.readFile(owner, repoName, MANIFEST, base);
@@ -170,6 +174,11 @@ export const FINISH_TEXT = {
   merged: 'CI verte : pull request fusionnée, publication lancée.',
   publish: 'Pull request fusionnée : publication de la nouvelle version lancée.',
 };
+
+/** Claude may have work in progress on `integ` (pull request, branch). */
+export function claudeMayWork(integ) {
+  return integ.claude !== false && (featuresPending(integ) || !integ.release);
+}
 
 /** True while the request sent to Claude has not led to a new version yet. */
 export function featuresPending(integ) {
