@@ -2422,11 +2422,12 @@ function setTabCount(tabButtons, key, n) {
   if (b) b.querySelector('.tab-count').textContent = n ? String(n) : '';
 }
 
-async function renderImportTab(key, body, tabButtons) {
+async function renderImportTab(key, body, tabButtons, { refresh = false } = {}) {
   body.replaceChildren(loading(key === 'invites' ? 'Lecture des invitations GitHub…' : 'Recherche des intégrations Gladys sur GitHub…'));
   let found;
   try {
-    found = await api(IMPORT_TABS[key].path);
+    const path = IMPORT_TABS[key].path;
+    found = await api(refresh ? `${path}${path.includes('?') ? '&' : '?'}refresh=1` : path);
   } catch (err) {
     if (mine.importTab === key) body.replaceChildren(errorBox(err.message));
     return;
@@ -2438,7 +2439,7 @@ async function renderImportTab(key, body, tabButtons) {
     return;
   }
   setTabCount(tabButtons, key, found.candidates.length);
-  body.replaceChildren(importChooser(found));
+  body.replaceChildren(importChooser(found, () => renderImportTab(key, body, tabButtons, { refresh: true })));
 }
 
 /** Invitations to collaborate: accepted one by one or all at once; the repositories then show in « Avec mes droits ». */
@@ -2499,7 +2500,7 @@ function invitationsView(invitations, reload) {
 }
 
 /** Checkboxes of the repositories to import, then the import in batches of 10. */
-function importChooser(found) {
+function importChooser(found, refresh) {
   // gladys-… repositories not offered (no manifest, read error): listed, never silently dropped.
   const skipped = found.skipped?.length
     ? h('details', { class: 'small import-skipped' },
@@ -2507,10 +2508,24 @@ function importChooser(found) {
         h('ul', {}, found.skipped.map((s) => h('li', {}, h('strong', {}, s.repo), ` : ${s.reason}`))))
     : null;
   const shared = found.scope === 'shared';
-  const intro = h('p', { class: 'muted small' },
-    shared
-      ? `Dépôts d’autres comptes que ${found.owner} sur lesquels votre jeton GitHub peut pousser (collaborateur, membre d’une organisation). Ils seront marqués « Collaborateur » dans la liste. Votre jeton voit ${found.seen ?? 0} dépôt${found.seen > 1 ? 's' : ''} où vous êtes collaborateur ou membre.`
-      : `Dépôts de ${found.owner} pas encore suivis ici. Une intégration déjà publiée sera annoncée comme mise à jour.`);
+  const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+  const seen = found.seen ?? 0;
+  const offered = found.candidates.length;
+  const notOffered = found.skipped?.length ?? 0;
+  // Counts that add up: seen = offered + not offered (+ imported since the list was read).
+  const counts = `${shared ? 'Votre jeton voit' : 'Il y a'} ${plural(seen, 'dépôt')} gladys-…${shared ? ' d’autres comptes' : ''} : ${offered} à importer, ${notOffered} non proposé${notOffered > 1 ? 's' : ''}${notOffered ? ' (raison en bas)' : ''}${found.imported ? `, ${found.imported} importé${found.imported > 1 ? 's' : ''} depuis` : ''}.`;
+  const intro = h('div', {},
+    h('p', { class: 'muted small' },
+      shared
+        ? `Dépôts d’autres comptes que ${found.owner} sur lesquels votre jeton GitHub peut pousser (collaborateur, membre d’une organisation). Ils seront marqués « Collaborateur » dans la liste.`
+        : `Dépôts de ${found.owner} pas encore suivis ici. Une intégration déjà publiée sera annoncée comme mise à jour.`),
+    h('p', { class: 'small' }, counts, ' ',
+      h('span', { class: 'muted' }, found.fetchedAt ? `Liste de ${fmtTime(found.fetchedAt)}. ` : ''),
+      refresh ? h('button', { class: 'button button-ghost small', type: 'button', onclick: refresh }, 'Actualiser') : null),
+    found.truncated
+      ? h('div', { class: 'alert alert-warn small' },
+          `Liste coupée : GitHub montre plus de ${found.maxRepos ?? 3000} dépôts à ce jeton, les suivants ne sont pas lus. Certaines intégrations peuvent donc manquer ici.`)
+      : null);
   const fineGrained = shared && found.fineGrained
     ? h('div', { class: 'alert alert-warn small' },
         'Votre jeton GitHub est fine-grained : GitHub ne lui montre que les dépôts de son propriétaire, jamais ceux d’autres comptes. Pour voir les dépôts en collaboration, utilisez un jeton classique (ghp_…) avec les scopes repo et workflow (voir le README, « Accepter les invitations »).')

@@ -11,7 +11,7 @@ import { isGladysRepoName } from '../github.js';
 
 // Security rule: only repositories named gladys-… are looked at. GitHub lists
 // return every repository: the others are dropped at once, never shown nor read.
-const MAX_PAGES = 10; // 1000 repositories
+export const MAX_PAGES = 30; // 3000 repositories (beyond: `truncated`)
 const PARALLEL = 8; // manifests read at the same time
 export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Studio';
 
@@ -52,35 +52,39 @@ function slimRepo(r) {
   };
 }
 
-/** Every page of a GitHub list (MAX_PAGES at most); `keep` filters and slims each item. */
+/**
+ * Every page of a GitHub list (MAX_PAGES at most); `keep` filters and slims each item.
+ * Returns true when the list is longer than MAX_PAGES pages (the rest is not read).
+ */
 async function allPages(gh, path, all = [], keep = (x) => x) {
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const list = await gh.get(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
-    if (!Array.isArray(list) || !list.length) break;
+    if (!Array.isArray(list) || !list.length) return false;
     for (const item of list) {
       const kept = keep(item);
       if (kept) all.push(kept);
     }
-    if (list.length < 100) break;
+    if (list.length < 100) return false;
   }
-  return all;
+  return true;
 }
 
 /** Security rule and memory: only gladys-… repositories are kept, slimmed. */
 const keepGladysRepo = (r) => (isGladysRepoName(r?.name) ? slimRepo(r) : null);
 
-/** Repositories of `owner` (organization, else the user of the token). */
+/** Repositories of `owner` (organization, else the user of the token): { repos, truncated }. */
 async function listRepos(gh, owner) {
   const all = [];
   const pages = (path) => allPages(gh, path, all, keepGladysRepo);
+  let truncated;
   try {
-    await pages(`/orgs/${encodeURIComponent(owner)}/repos?type=all`);
+    truncated = await pages(`/orgs/${encodeURIComponent(owner)}/repos?type=all`);
   } catch (err) {
     if (err.status !== 404) throw err;
     // A user account: its own repositories (private ones included).
-    await pages('/user/repos?affiliation=owner');
+    truncated = await pages('/user/repos?affiliation=owner');
   }
-  return all.filter((r) => String(r.owner?.login ?? '').toLowerCase() === owner.toLowerCase());
+  return { repos: all.filter((r) => String(r.owner?.login ?? '').toLowerCase() === owner.toLowerCase()), truncated };
 }
 
 /**
@@ -91,7 +95,8 @@ async function listRepos(gh, owner) {
  * @param {Set<string>} known - "owner/repo" in lower case, already in the app
  */
 export async function findCandidates(gh, owner, known) {
-  return gladysOf(gh, await listRepos(gh, owner), known);
+  const { repos, truncated } = await listRepos(gh, owner);
+  return { ...(await gladysOf(gh, repos, known)), seen: repos.length, truncated };
 }
 
 /**
@@ -101,7 +106,8 @@ export async function findCandidates(gh, owner, known) {
  * @param {string} owner - the target account, listed by findCandidates
  */
 export async function findShared(gh, owner, known) {
-  const all = await allPages(gh, '/user/repos?affiliation=collaborator,organization_member&sort=full_name', [], keepGladysRepo);
+  const all = [];
+  const truncated = await allPages(gh, '/user/repos?affiliation=collaborator,organization_member&sort=full_name', all, keepGladysRepo);
   const target = String(owner ?? '').toLowerCase();
   const canPush = (r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain;
   // Every gladys-… repository seen is either offered or listed with the reason: never dropped silently.
@@ -121,14 +127,18 @@ export async function findShared(gh, owner, known) {
     else rest.push(r);
   }
   const found = await gladysOf(gh, rest, known);
-  return { ...found, seen: all.length, skipped: [...found.skipped, ...notOffered] };
+  // seen: the gladys-… repositories of other accounts that the token sees.
+  return { ...found, seen: all.length, truncated, skipped: [...found.skipped, ...notOffered] };
 }
 
 /** gladys-… repositories that have a manifest; `skipped`: the others, with the reason. */
 async function gladysOf(gh, list, known) {
-  const repos = list
-    .filter((r) => isGladysRepoName(r.name))
-    .filter((r) => !r.archived && !r.fork && !known.has(String(r.full_name).toLowerCase()));
+  // Not offered, with the reason (the counts shown add up: seen = offered + not offered).
+  const why = (r) =>
+    known.has(String(r.full_name).toLowerCase()) ? 'déjà dans Mes intégrations' : r.archived ? 'archivé' : r.fork ? 'fork' : null;
+  const gladys = list.filter((r) => isGladysRepoName(r.name));
+  const early = gladys.filter(why).map((r) => ({ repo: `${r.owner.login}/${r.name}`, reason: why(r) }));
+  const repos = gladys.filter((r) => !why(r));
   // Every repository is checked (no limit), a few at a time.
   const read = new Array(repos.length);
   let next = 0;
@@ -144,7 +154,7 @@ async function gladysOf(gh, list, known) {
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL, repos.length) }, worker));
   const out = [];
-  const skipped = [];
+  const skipped = [...early];
   for (const [i, repo] of repos.entries()) {
     const { text, error } = read[i];
     const full = `${repo.owner.login}/${repo.name}`;
@@ -176,7 +186,9 @@ async function gladysOf(gh, list, known) {
  * @param {import('../github.js').GitHub} gh
  */
 export async function listInvitations(gh) {
-  const list = (await allPages(gh, '/user/repository_invitations')).filter((inv) => isGladysRepoName(inv.repository?.name));
+  const all = [];
+  await allPages(gh, '/user/repository_invitations', all);
+  const list = all.filter((inv) => isGladysRepoName(inv.repository?.name));
   return list
     .map((inv) => ({
       id: inv.id,

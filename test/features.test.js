@@ -470,7 +470,16 @@ test('Gladys repositories of other accounts where I can push, and invitations to
     assert.deepEqual(shared.skipped.map((s) => s.repo), ['bob/gladys-readonly'], 'read-only: said, not dropped');
     assert.match(shared.skipped[0].reason, /lecture seule/);
     assert.equal(shared.seen, 2);
+    assert.equal(shared.seen, shared.candidates.length + shared.skipped.length, 'the counts shown add up');
+    assert.equal(shared.truncated, false);
     assert.equal(shared.fineGrained, false);
+
+    // Kept 10 minutes: the panel opened again reads nothing on GitHub; « Actualiser » reads again.
+    const calls = gh.calls;
+    assert.equal((await world.call('GET', 'import/candidates?scope=shared')).body.fetchedAt, shared.fetchedAt);
+    assert.equal(gh.calls, calls, 'no GitHub call');
+    await world.call('GET', 'import/candidates?scope=shared&refresh=1');
+    assert.ok(gh.calls > calls, 'read again');
 
     const { invitations } = (await world.call('GET', 'import/invitations')).body;
     assert.deepEqual(invitations.map((i) => [i.repo, i.gladys]), [['carol/gladys-garden', true]], 'gladys-… only (security)');
