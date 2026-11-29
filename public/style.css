@@ -2406,15 +2406,20 @@ fieldset > p {
   box-shadow: 0 0 0 1px var(--primary);
 }
 
+/* The host of the bar stays out of the layout: the bar sticks along the whole page, not within its host. */
+#batch-bar {
+  display: contents;
+}
+
 .batch-bar {
   position: sticky;
-  bottom: 0.75rem;
+  top: 0.75rem;
   z-index: 6;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
-  margin-top: 1rem;
+  margin: 0 0 1rem;
   padding: 0.75rem 1rem;
   background: var(--topbar-bg);
   border: 1px solid var(--border);
@@ -4205,8 +4210,9 @@ input[type='checkbox']:disabled {
 
 /* Phone: a floating glass bar, the current tab in a night blue pill. */
 @media (max-width: 640px) {
+  /* No blur here (it would hold the fixed tab bar): nearly opaque instead. */
   .topbar {
-    background: var(--topbar-bg);
+    background: color-mix(in srgb, var(--surface-solid) 94%, transparent);
     border-bottom-color: var(--glass-border);
   }
 
@@ -4255,5 +4261,10 @@ input[type='checkbox']:disabled {
 
   .user-name {
     display: none;
+  }
+
+  /* Batch bar: just under the top bar (sticky too on phones). */
+  .batch-bar {
+    top: 4rem;
   }
 }

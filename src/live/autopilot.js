@@ -65,6 +65,8 @@ export class AutoPilot {
       if (this.mode() === 'off') return;
       for (const integ of this.db.read().integrations) {
         if (integ.simulate || !integ.repoCreated || !this.ghFor(integ).token) continue;
+        // Few GitHub calls left: wait for the reset (what a person clicks goes first).
+        if (this.ghFor(integ).lowQuota?.()) continue;
         try {
           if (this.mode() === 'merge') await this.mergeDependabot(integ);
           if (this.eligible(integ)) await this.note(integ.id, { outcome: await this.check(integ) });

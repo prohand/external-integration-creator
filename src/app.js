@@ -125,6 +125,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   }
   const forgetGithub = () => {
     shortCache.clearPrefix('github:user');
+    knownLogins.clear(); // another token: maybe another account
     for (const client of ghClients.values()) client.etags?.clear?.();
   };
   // Claude: the personal token of the person (Mon compte), else the shared one (Réglages).
@@ -187,15 +188,23 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   }
 
   /** Target account of a person: their setting, the shared one, else the owner of their token. */
-  async function resolveOwner(userId) {
+  // `strict`: a GitHub failure (rate limit, token refused…) is thrown with its
+  // reason, instead of looking like a missing setting.
+  // The last account read for each token: when GitHub does not answer (rate
+  // limit…), the filters of « Mes intégrations » keep working with it.
+  const knownLogins = new Map();
+  async function resolveOwner(userId, { strict = false } = {}) {
     const configured = ownerSettingFor(userId);
     if (configured) return configured;
     if (!githubTokenFor(userId)) return null;
+    const key = githubSource(userId) === 'personal' ? userId : 'shared';
     try {
-      const source = githubSource(userId);
-      const { value } = await shortCache.get(`github:user:${source === 'personal' ? userId : 'shared'}`, () => ghFor(userId).get('/user'));
+      const { value } = await shortCache.get(`github:user:${key}`, () => ghFor(userId).get('/user'));
+      knownLogins.set(key, value.login);
       return value.login;
-    } catch {
+    } catch (err) {
+      if (knownLogins.has(key)) return knownLogins.get(key);
+      if (strict) throw new ApiError(502, `Compte GitHub du jeton illisible : ${err.message}`);
       return null;
     }
   }
@@ -287,6 +296,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       githubTokenSet: Boolean(githubTokenFor(who.user.id)),
       githubTokenSource: githubSource(who.user.id),
       owner: await resolveOwner(who.user.id),
+      // Last known GitHub quota of this token (null before the first call): { remaining, limit, resetAt }.
+      githubQuota: ghFor(who.user.id).quota(),
       claudeTokenSet: Boolean(claudeTokenFor(who.user.id)),
       claudeTokenSource: claudeSource(who.user.id),
       referenceRepo: state.settings.referenceRepo || '',
@@ -693,7 +704,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!simulate && !githubTokenFor(who.user.id)) {
       throw new ApiError(400, 'Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».');
     }
-    const owner = (await resolveOwner(who.user.id)) ?? (simulate ? 'votre-compte' : null);
+    const owner = (await resolveOwner(who.user.id, { strict: !simulate })) ?? (simulate ? 'votre-compte' : null);
     if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
 
     const state = db.read();
@@ -1045,7 +1056,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
 
   // --- scene triggers, scene actions and widgets (« Mes intégrations ») ---
   // Read from each repository's manifest (Claude's open pull request first).
-  const featuresCache = new Cache(5 * 60_000);
+  // 15 minutes: 120 repositories read again at each visit cost hundreds of GitHub calls (« Actualiser » forces it).
+  const featuresCache = new Cache(15 * 60_000);
   const featuresOf = (integ, opts) =>
     featuresCache.get(`features:${integ.id}`, () => readFeatures(ghFor(integ.launchedBy?.id), integ), opts);
   /** GitHub answers 404 for the repository of `integ`: deleted (or no longer reachable with the token). */
@@ -1072,7 +1084,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
           const { value, stale, error } = await featuresOf(integ, { force });
           out[integ.id] = { ...value, request, ...queueView(integ), finish: finishView(integ), warning: stale ? error.message : null };
         } catch (err) {
-          const gone = await repoGone(integ).catch(() => false);
+          // Only for something not found (404, or no manifest): no extra call when GitHub fails (rate limit…).
+          const notFound = !err.status || err.status === 404;
+          const gone = notFound && !ghFor(integ.launchedBy?.id).lowQuota() ? await repoGone(integ).catch(() => false) : false;
           out[integ.id] = { error: gone ? 'Dépôt introuvable sur GitHub (supprimé ?).' : err.message, gone, request, ...queueView(integ), finish: finishView(integ) };
         }
       }
@@ -1211,7 +1225,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   // scope=shared: other accounts' repositories on which the token's user can push.
   router.get('/api/import/candidates', async ({ query, auth: who }) => {
     needGithubToken(who);
-    const owner = await resolveOwner(who.user.id);
+    const owner = await resolveOwner(who.user.id, { strict: true });
     if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
     const shared = query.get('scope') === 'shared';
     const find = shared ? findShared : findCandidates;
@@ -1349,7 +1363,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     await db.update((s) => {
       const target = s.integrations.find((i) => i.id === integ.id);
       if (!target) return;
-      // « Terminer » clicked: followed every 2 minutes until the new version is out.
+      // « Terminer » clicked: followed every 10 minutes until the new version is out.
       const followed = follow ?? Boolean(integ.featuresFinish?.follow);
       target.featuresFinish = { ...result.memo, last, ...(followed && featuresPending(target) ? { follow: true } : {}) };
     });
@@ -1358,7 +1372,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   }
 
   // Every minute: the queue of requests, and the integrations followed after « Terminer ».
-  const FOLLOW_EVERY_MS = 2 * 60_000;
+  // 10 minutes: each pass costs 4 to 7 GitHub calls per integration (2 minutes
+  // with dozens of integrations followed went over the 5 000 calls an hour).
+  const FOLLOW_EVERY_MS = 10 * 60_000;
   const featuresLoop = {
     running: null,
     queueing: null,
@@ -1381,6 +1397,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
         }
         const lastAt = integ.featuresFinish.last?.at ? new Date(integ.featuresFinish.last.at).getTime() : 0;
         if (Date.now() - lastAt < FOLLOW_EVERY_MS || publisher.active.has(integ.id) || runner.active.has(integ.id)) continue;
+        // Few GitHub calls left: wait for the reset (what a person clicks goes first).
+        if (ghFor(integ.launchedBy?.id).lowQuota()) continue;
         await finishFeaturesOf(integ, { merge: true });
       }
     },

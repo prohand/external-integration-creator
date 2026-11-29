@@ -78,6 +78,13 @@ export class GitHubError extends Error {
   }
 }
 
+// Rate limit of each token (REST « core » quota, 5 000 calls an hour), read from
+// the headers of every answer. Shared by every client using the same token.
+// The background loops stop below RESERVE_CALLS (lowQuota), so that what a
+// person clicks still has calls left; they start again after the reset.
+export const RESERVE_CALLS = 500;
+const quotas = new Map(); // token -> { remaining, limit, resetAt (ms) }
+
 export class GitHub {
   constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = false, onlyGladys = false, allowRepos = [] } = {}) {
     this.apiUrl = apiUrl;
@@ -96,6 +103,31 @@ export class GitHub {
 
   get token() {
     return (typeof this.tokenSource === 'function' ? this.tokenSource() : this.tokenSource) || '';
+  }
+
+  /** Last known quota of this token: { remaining, limit, resetAt } or null. */
+  quota() {
+    const q = quotas.get(this.token);
+    if (!q) return null;
+    if (q.resetAt && Date.now() >= q.resetAt) {
+      quotas.delete(this.token);
+      return null;
+    }
+    return q;
+  }
+
+  /** Fewer than RESERVE_CALLS calls left until the reset: background work waits. */
+  lowQuota() {
+    const q = this.quota();
+    return Boolean(q && q.remaining < RESERVE_CALLS);
+  }
+
+  noteQuota(headers) {
+    if (!this.token || (headers.get('x-ratelimit-resource') ?? 'core') !== 'core') return;
+    const remaining = Number(headers.get('x-ratelimit-remaining'));
+    const reset = Number(headers.get('x-ratelimit-reset'));
+    if (!Number.isFinite(remaining) || headers.get('x-ratelimit-remaining') === null) return;
+    quotas.set(this.token, { remaining, limit: Number(headers.get('x-ratelimit-limit')) || null, resetAt: reset ? reset * 1000 : null });
   }
 
   /**
@@ -136,6 +168,7 @@ export class GitHub {
       throw new GitHubError(`GitHub injoignable (${reason})`, { method, path });
     }
 
+    this.noteQuota(response.headers);
     if (response.status === 304 && cached) {
       return { status: 200, data: cached.data, headers: response.headers, simulated: false, cached: true };
     }
@@ -195,7 +228,8 @@ export class GitHub {
       response.headers.get('x-ratelimit-remaining') === '0'
     ) {
       const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
-      message = `Limite d'appels GitHub atteinte${reset ? `, réessayez après ${new Date(reset).toLocaleTimeString('fr-FR')}` : ''}.`;
+      const limit = response.headers.get('x-ratelimit-limit');
+      message = `Limite d'appels GitHub atteinte${limit ? ` (${limit} par heure pour ce jeton)` : ''}${reset ? `, réessayez après ${new Date(reset).toLocaleTimeString('fr-FR')}` : ''}.`;
     } else if ((status === 403 || status === 429) && (/secondary rate limit/i.test(apiMessage) || response.headers.get('retry-after'))) {
       // Too many writes close together (« secondary rate limit »): GitHub says how long to wait.
       const wait = Number(response.headers.get('retry-after')) || 60;
