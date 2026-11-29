@@ -170,3 +170,48 @@ test('conditional GETs are on by default; data changed by a caller does not chan
     server.close();
   }
 });
+
+test('the answers of conditional GETs are saved to disk: after a restart, an unchanged answer is still a 304', async () => {
+  const { createServer } = await import('node:http');
+  const { mkdtemp, rm, stat } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { GithubCache, GITHUB_CACHE_FILE } = await import('../src/github-cache.js');
+  let full = 0;
+  const server = createServer((req, res) => {
+    if (req.headers['if-none-match'] === '"v1"') {
+      res.writeHead(304);
+      return res.end();
+    }
+    full += 1;
+    res.writeHead(200, { 'content-type': 'application/json', etag: '"v1"' });
+    res.end(JSON.stringify({ name: 'gladys-x' }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const dir = await mkdtemp(join(tmpdir(), 'ghcache-'));
+  try {
+    const before = new GithubCache(dir);
+    const a = new GitHub({ apiUrl: url, token: 'disk-token' });
+    before.attach('alice', a);
+    await a.get('/repos/a/gladys-x');
+    assert.equal(await before.save(), true);
+    assert.equal(await before.save(), false, 'nothing new: not written again');
+    assert.equal((await stat(join(dir, GITHUB_CACHE_FILE))).mode & 0o777, 0o600);
+
+    // Restart: same token, the answer is reused.
+    const after = new GithubCache(dir);
+    const b = new GitHub({ apiUrl: url, token: 'disk-token' });
+    after.attach('alice', b);
+    assert.deepEqual(await b.get('/repos/a/gladys-x'), { name: 'gladys-x' });
+    assert.equal(full, 1, '304 after the restart');
+
+    // Another token: starts empty.
+    const other = new GitHub({ apiUrl: url, token: 'new-token' });
+    new GithubCache(dir).attach('alice', other);
+    assert.equal(other.etags.size, 0);
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

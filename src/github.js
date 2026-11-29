@@ -141,6 +141,7 @@ class EtagStore {
   constructor() {
     this.map = new Map();
     this.bytes = 0;
+    this.dirty = false; // changed since the last save to disk
   }
 
   get size() {
@@ -162,6 +163,7 @@ class EtagStore {
     if (text.length > ETAG_MAX_ENTRY) return;
     this.map.set(url, { etag, text });
     this.bytes += text.length;
+    this.dirty = true;
     while (this.map.size > ETAG_ENTRIES || this.bytes > ETAG_BYTES) this.delete(this.map.keys().next().value);
   }
 
@@ -175,6 +177,24 @@ class EtagStore {
   clear() {
     this.map.clear();
     this.bytes = 0;
+    this.dirty = true;
+  }
+
+  /** [[url, etag, text]], least recently used first (saved to disk). */
+  dump() {
+    return [...this.map].map(([url, { etag, text }]) => [url, etag, text]);
+  }
+
+  /** Entries of dump() (read from disk), before those already there. */
+  restore(entries) {
+    const current = [...this.map];
+    this.clear();
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      const [url, etag, text] = Array.isArray(entry) ? entry : [];
+      if (typeof url === 'string' && typeof etag === 'string' && typeof text === 'string') this.set(url, etag, text);
+    }
+    for (const [url, { etag, text }] of current) this.set(url, etag, text);
+    this.dirty = false;
   }
 }
 

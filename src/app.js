@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Cache } from './cache.js';
 import { STORE_CATEGORIES } from './categories.js';
 import { GitHub, callsLastHour, withSource } from './github.js';
+import { GithubCache } from './github-cache.js';
 import { checkToken } from './github-check.js';
 import { log, registerSecret } from './log.js';
 import { checkName } from './launch/checks.js';
@@ -113,6 +114,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   // Security: the app only ever reaches repositories named gladys-… (and the official template).
   const gladysOnly = { onlyGladys: true, allowRepos: [`${config.template.owner}/${config.template.repo}`] };
   const ghClients = new Map();
+  // Answers of the conditional GETs, kept on disk across restarts.
+  const githubCache = new GithubCache(config.dataDir);
   /**
    * GitHub client with the token of a person (null = the shared token). One per
    * person: its conditional GETs (304, free in the quota) serve every loop and page.
@@ -120,10 +123,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   function ghFor(userId) {
     const key = userId ?? '';
     if (!ghClients.has(key)) {
-      ghClients.set(
-        key,
-        new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, ...gladysOnly }),
-      );
+      const client = new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, ...gladysOnly });
+      ghClients.set(key, client);
+      githubCache.attach(key, client);
     }
     return ghClients.get(key);
   }
@@ -1714,5 +1716,5 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     claudeCheck.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads, autopilot, featuresLoop };
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, githubCache, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads, autopilot, featuresLoop };
 }

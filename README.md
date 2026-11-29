@@ -243,7 +243,8 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
 
 Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 
-- **toutes** les lectures sont conditionnelles (ETag) : une réponse qui n'a pas changé revient en 304, qui ne compte pas. L'appli garde les dernières réponses en mémoire (3 000 au plus, 48 Mo au plus par jeton) ; un redémarrage les oublie, la première passe suivante est donc complète ;
+- **toutes** les lectures sont conditionnelles (ETag) : une réponse qui n'a pas changé revient en 304, qui ne compte pas. L'appli garde les dernières réponses (3 000 au plus, 48 Mo au plus par jeton) et les enregistre dans `DATA_DIR/github-cache.json.gz` (toutes les 15 minutes et à l'arrêt) : après un redémarrage, elles servent encore. Ce fichier peut être supprimé sans risque (appli arrêtée) ;
+- pendant que Claude travaille, la fin automatique ne lit que sa dernière exécution (1 appel) au lieu de tout l'état du dépôt ;
 - les étapes d'une exécution terminée (jobs) et le journal d'une exécution de Claude arrêtée sont lus une seule fois ;
 - le compte GitHub du jeton est lu une seule fois (relu quand le jeton change) ;
 - la fin automatique ne relit une intégration publiée avec une demande à Claude en cours que toutes les 10 minutes, comme le suivi après « Terminer » ;
@@ -371,7 +372,7 @@ Le champ **Écrire à Claude** poste un commentaire « @claude … » dans l'iss
 
 Bon à savoir :
 
-- GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte** (`DEV_POLL_SECONDS`). Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
+- GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte et visible** (`DEV_POLL_SECONDS`) : un onglet en arrière-plan ou une fenêtre réduite ne coûte rien, la page se remet à jour quand on y revient. Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
 - les commits poussés par Claude (avec le jeton du workflow) ne déclenchent pas la CI tout seuls : l'appli lance la CI (`ci.yml`) sur chaque nouveau commit de la branche de Claude.
 
 ### Mes intégrations : déclencheurs, widgets, langues

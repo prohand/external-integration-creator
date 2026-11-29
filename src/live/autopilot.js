@@ -24,6 +24,15 @@ export const MAX_RESUMES = 3;
 const DEPENDABOT = 'dependabot[bot]';
 const GREEN = ['success', 'skipped', 'neutral'];
 
+/** True while Claude's last run (claude.yml) is not finished: one call (free when unchanged). */
+async function claudeRunning(gh, integ) {
+  const runs = await gh
+    .get(`/repos/${integ.owner}/${integ.repoName}/actions/workflows/claude.yml/runs?per_page=1`)
+    .then((d) => d.workflow_runs ?? [])
+    .catch((err) => (err.status === 404 ? [] : Promise.reject(err)));
+  return Boolean(runs[0] && runs[0].status !== 'completed');
+}
+
 export class AutoPilot {
   /**
    * @param {object} o
@@ -96,6 +105,9 @@ export class AutoPilot {
     const gh = this.ghFor(integ);
     if (!this.memo.has(integ.id)) this.memo.set(integ.id, {});
     const memo = this.memo.get(integ.id);
+    // Light check first: while Claude works, nothing to do (and its comments, jobs,
+    // branch change all the time: the full read would cost 5 to 7 calls each pass).
+    if (mode === 'merge' && (await claudeRunning(gh, integ))) return 'claude-working';
     const snap = await devSnapshot(gh, integ, memo);
     const pilot = integ.autopilot ?? {};
     const repo = `${integ.owner}/${integ.repoName}`;
