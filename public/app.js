@@ -1694,6 +1694,187 @@ async function showBatch(id) {
   tick();
 }
 
+// « Issues et PR »: open issues and pull requests of the integrations (GitHub search, kept 5 minutes on the server).
+const threads = { data: null, kind: 'all', search: '', bots: false, scope: 'all' };
+
+/** Waiting for an answer: a person's issue or pull request without any comment yet. */
+const threadUnanswered = (t) => !t.bot && t.comments === 0;
+
+async function loadThreads({ refresh = false } = {}) {
+  threads.data = await api(`threads${refresh ? '?refresh=1' : ''}`);
+  renderThreadsBadge();
+  return threads.data;
+}
+
+/** Counter in the menu: what waits for an answer. */
+function renderThreadsBadge() {
+  const badge = document.getElementById('threads-badge');
+  if (!badge) return;
+  const n = threads.data ? threads.data.items.filter(threadUnanswered).length : 0;
+  badge.hidden = !n;
+  badge.textContent = n > 99 ? '99+' : String(n);
+  badge.title = `${n} sans réponse`;
+}
+
+/** « il y a 3 j » */
+function timeAgo(iso) {
+  if (!iso) return '';
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 3600) return `il y a ${Math.max(1, Math.round(s / 60))} min`;
+  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
+  if (s < 86400 * 60) return `il y a ${Math.round(s / 86400)} j`;
+  return `il y a ${Math.round(s / (86400 * 30))} mois`;
+}
+
+function threadMatches(t, { ignoreKind = false } = {}) {
+  if (!threads.bots && t.bot) return false;
+  const own = !threads.data?.owner || t.repo.split('/')[0].toLowerCase() === threads.data.owner.toLowerCase();
+  if (threads.scope === 'own' && !own) return false;
+  if (threads.scope === 'shared' && own) return false;
+  if (!ignoreKind) {
+    if (threads.kind === 'issue' && t.kind !== 'issue') return false;
+    if (threads.kind === 'pr' && t.kind !== 'pr') return false;
+    if (threads.kind === 'unanswered' && !threadUnanswered(t)) return false;
+  }
+  const q = normalize(threads.search.trim());
+  return !q || [t.title, t.repo, t.displayName, t.author, ...t.labels.map((l) => l.name)].some((v) => normalize(v).includes(q));
+}
+
+function threadRow(t) {
+  const kindLabel = t.kind === 'pr' ? (t.draft ? 'PR brouillon' : 'Pull request') : 'Issue';
+  return h(
+    'li',
+    { class: `thread${threadUnanswered(t) ? ' is-unanswered' : ''}` },
+    h('span', { class: `thread-kind thread-${t.kind}${t.draft ? ' is-draft' : ''}`, title: kindLabel }, t.kind === 'pr' ? 'PR' : 'Issue'),
+    h(
+      'div',
+      { class: 'thread-main' },
+      h('div', { class: 'thread-title' },
+        extLink(t.url, t.title),
+        ...t.labels.map((l) => {
+          const badge = h('span', { class: 'badge thread-label' }, l.name);
+          if (l.color) badge.style.setProperty('--label', `#${l.color}`); // CSSOM: allowed by the CSP (no style attribute)
+          return badge;
+        })),
+      h('div', { class: 'thread-meta muted small' },
+        h('a', { href: `#/suivi/${t.integrationId}` }, t.displayName),
+        ` · ${t.repo}#${t.number} · ${t.author}${t.bot ? ' (robot)' : ''} · ${timeAgo(t.updatedAt)}`),
+    ),
+    h('span', { class: `thread-comments${t.comments ? '' : ' is-zero'}`, title: `${t.comments} commentaire${t.comments > 1 ? 's' : ''}` },
+      icon('message', 14), String(t.comments)),
+  );
+}
+
+function renderThreadsList() {
+  const host = document.getElementById('threads-list');
+  if (!host || !threads.data) return;
+  const base = threads.data.items.filter((t) => threadMatches(t, { ignoreKind: true }));
+  const counts = {
+    all: base.length,
+    issue: base.filter((t) => t.kind === 'issue').length,
+    pr: base.filter((t) => t.kind === 'pr').length,
+    unanswered: base.filter(threadUnanswered).length,
+  };
+  const tabs = document.getElementById('threads-tabs');
+  if (tabs) {
+    tabs.replaceChildren(
+      ...[['all', 'Tout'], ['issue', 'Issues'], ['pr', 'Pull requests'], ['unanswered', 'Sans réponse']].map(([key, label]) =>
+        h('button', {
+          type: 'button',
+          class: 'seg-item',
+          'aria-pressed': String(threads.kind === key),
+          onclick: () => {
+            threads.kind = key;
+            renderThreadsList();
+          },
+        }, label, h('span', { class: 'seg-count' }, String(counts[key]))),
+      ),
+    );
+  }
+  const shown = threads.data.items.filter((t) => threadMatches(t));
+  host.replaceChildren(
+    shown.length
+      ? h('ul', { class: 'threads' }, shown.map(threadRow))
+      : emptyState('inbox', 'Rien à afficher', threads.data.items.length ? 'Aucune issue ni pull request avec ces filtres.' : 'Aucune issue ni pull request ouverte sur vos intégrations.'),
+  );
+}
+
+async function showThreads() {
+  const refresh = h(
+    'button',
+    {
+      class: 'button',
+      type: 'button',
+      onclick: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+          await loadThreads({ refresh: true });
+          showThreads();
+        } catch (err) {
+          notifyError(err.message);
+          button.disabled = false;
+        }
+      },
+    },
+    icon('refresh'),
+    'Actualiser',
+  );
+  const head = () =>
+    pageHead({
+      title: 'Issues et pull requests',
+      intro: 'Les issues et pull requests ouvertes de vos intégrations (vos dépôts et ceux en collaboration). Lues avec la recherche GitHub, qui a son propre quota : la limite de 5 000 appels par heure n’est pas entamée.',
+      actions: [refresh],
+    });
+  if (!threads.data) {
+    setView(head(), loading('Lecture des issues et pull requests…'));
+    try {
+      await loadThreads();
+    } catch (err) {
+      setView(head(), errorBox(err.message));
+      return;
+    }
+    if (!location.hash.startsWith('#/issues')) return;
+  }
+  const d = threads.data;
+  const people = d.items.filter((t) => !t.bot);
+  const search = h('input', {
+    type: 'search',
+    placeholder: 'Rechercher (titre, dépôt, auteur, étiquette…)',
+    'aria-label': 'Rechercher',
+    value: threads.search,
+    oninput: (e) => {
+      threads.search = e.target.value;
+      renderThreadsList();
+    },
+  });
+  const select = (value, options, onchange, label) =>
+    h('select', { 'aria-label': label, onchange: (e) => { onchange(e.target.value); renderThreadsList(); } },
+      options.map(([v, text]) => h('option', { value: v, selected: v === value }, text)));
+  setView(
+    head(),
+    d.warning ? h('div', { class: 'alert alert-warn' }, d.warning) : null,
+    statTiles([
+      { label: 'Issues ouvertes', value: String(people.filter((t) => t.kind === 'issue').length) },
+      { label: 'Pull requests ouvertes', value: String(people.filter((t) => t.kind === 'pr').length) },
+      { label: 'Sans réponse', value: String(d.items.filter(threadUnanswered).length), tone: d.items.some(threadUnanswered) ? 'warn' : 'ok' },
+      { label: 'Robots (Dependabot…)', value: String(d.items.length - people.length) },
+    ]),
+    h('div', { class: 'toolbar threads-toolbar' },
+      h('div', { id: 'threads-tabs', class: 'seg', role: 'group', 'aria-label': 'Type' }),
+      search,
+      select(threads.scope, [['all', 'Tous les dépôts'], ['own', 'Les miens'], ['shared', 'En collaboration']], (v) => { threads.scope = v; }, 'Dépôts'),
+      select(threads.bots ? 'show' : 'hide', [['hide', 'Robots masqués'], ['show', 'Robots affichés']], (v) => { threads.bots = v === 'show'; }, 'Robots'),
+    ),
+    h('div', { id: 'threads-list', class: 'threads-box' }),
+    h('p', { class: 'muted small' },
+      `Lu à ${fmtTime(d.fetchedAt)} (gardé 5 minutes).`,
+      d.partial ? ' Liste partielle : GitHub limite la recherche à 300 résultats par compte.' : '',
+      d.hiddenTracking ? ` ${d.hiddenTracking} issue${d.hiddenTracking > 1 ? 's' : ''} de suivi de l’appli (demandes à Claude) non affichée${d.hiddenTracking > 1 ? 's' : ''}.` : ''),
+  );
+  renderThreadsList();
+}
+
 // « Mes intégrations »: filters kept while moving between pages.
 // scope 'own': my repositories by default, the ones in collaboration one choice away.
 const mine = { search: '', phase: '', scope: 'own', list: [], features: {}, featuresError: null, todo: {} };
@@ -3069,7 +3250,7 @@ async function showSettings() {
           ['participating', 'Participation et @mentions seulement'],
           ['ignore', 'Ignorer'],
         ]), {
-          hint: 'Ne s’applique qu’avec un jeton classique (ghp_…) : avec un jeton fine-grained (github_pat_…), GitHub ne permet pas de régler le suivi, il se fait à la main (rappel dans « Mes intégrations »). Le choix « Personnalisé » de GitHub n’existe pas dans son API ; « Issues et pull requests » s’en approche : dépôt en « participation seulement » et abonnement à chaque nouvelle issue et pull request (vérifié toutes les 10 minutes).',
+          hint: 'Ne s’applique qu’avec un jeton classique (ghp_…) : avec un jeton fine-grained (github_pat_…), GitHub ne permet pas de régler le suivi, il se fait à la main (rappel dans « Mes intégrations »). Le choix « Personnalisé » de GitHub n’existe pas dans son API ; « Issues et pull requests » s’en approche : dépôt en « participation seulement » et abonnement à chaque nouvelle issue et pull request (vérifié toutes les 30 minutes).',
         }),
       ),
       h(
@@ -3152,6 +3333,7 @@ function route() {
     '': 'dashboard',
     lancer: 'dashboard',
     'mes-integrations': 'mine',
+    issues: 'threads',
     suivi: 'mine',
     lot: 'mine',
     reglages: 'settings',
@@ -3177,6 +3359,7 @@ function route() {
   if (page === 'lancer') return showLaunch(decodeURIComponent(rest.join('/')));
   if (page === 'suivi') return showFollow(decodeURIComponent(rest[0] ?? ''), rest[1]);
   if (page === 'mes-integrations') return showMine();
+  if (page === 'issues') return showThreads();
   if (page === 'lot') return showBatch(decodeURIComponent(rest[0] ?? ''));
   if (page === 'reglages') return showSettings();
   if (page === 'compte') return showAccount();
@@ -3202,6 +3385,7 @@ async function onLoggedIn() {
     routing = true;
   }
   route();
+  if (state.status.githubTokenSet) loadThreads().catch(() => {}); // the counter of the menu
 }
 
 authStart(onLoggedIn);

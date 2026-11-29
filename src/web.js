@@ -161,6 +161,7 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 /** Serves a file of `root`; `index.html` gets a <base href> matching BASE_PATH. */
@@ -182,7 +183,7 @@ export async function serveStatic(req, res, root, path, basePath) {
   // The page and its code (HTML, JS modules, CSS) are checked again on every load
   // (ETag, 304 when unchanged): after an update, no old screen against a new server.
   // Fonts and images, which do not change with the code, are kept a day.
-  const revalidate = /\.(html|js|css)$/.test(file);
+  const revalidate = /\.(html|js|css|webmanifest)$/.test(file);
   const etag = `"${createHash('sha1').update(content).digest('base64url')}"`;
   if (revalidate && req.headers['if-none-match'] === etag) {
     res.writeHead(304, { etag, 'cache-control': 'no-cache' });

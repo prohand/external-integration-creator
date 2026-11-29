@@ -619,3 +619,46 @@ test('import: when the GitHub account of the token cannot be read, the reason is
     await world.close();
   }
 });
+
+test('« Issues et PR »: open issues and pull requests of the integrations, read with the search (gladys-… only)', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const manifest = withFeatures(TEMPLATE_MANIFEST, {});
+    gh.addRepo('alice/gladys-pool', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('bob/gladys-garden', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('alice/website', { 'README.md': '# site\n' }); // not an integration: never listed
+    gh.shared.set('bob/gladys-garden', { push: true });
+    const imported = await world.call('POST', 'import', { repos: ['alice/gladys-pool', 'bob/gladys-garden'] });
+    assert.ok(imported.body.results.every((r) => r.status === 'imported'), JSON.stringify(imported.body));
+    gh.addIssue('alice/gladys-pool', { title: 'Le capteur ne remonte plus', author: 'carol', labels: ['bug'] });
+    gh.addIssue('alice/gladys-pool', { title: 'Merci !', author: 'dave', comments: 2 });
+    gh.addIssue('alice/gladys-pool', { title: 'Vieille issue', author: 'erin', state: 'closed' });
+    gh.addIssue('bob/gladys-garden', { title: 'Traduction allemande', author: 'frank' });
+    gh.addIssue('alice/website', { title: 'Hors Gladys', author: 'gina' });
+    gh.addPull('alice/gladys-pool', { title: 'Bump eslint', branch: 'dependabot/npm/eslint' });
+
+    const { status, body } = await world.call('GET', 'threads');
+    assert.equal(status, 200, JSON.stringify(body));
+    const titles = body.items.map((i) => i.title).sort();
+    assert.deepEqual(titles, ['Bump eslint', 'Le capteur ne remonte plus', 'Merci !', 'Traduction allemande']);
+    const bug = body.items.find((i) => i.title === 'Le capteur ne remonte plus');
+    assert.equal(bug.kind, 'issue');
+    assert.equal(bug.repo, 'alice/gladys-pool');
+    assert.equal(bug.comments, 0);
+    assert.deepEqual(bug.labels.map((l) => l.name), ['bug']);
+    assert.ok(bug.integrationId);
+    const pr = body.items.find((i) => i.kind === 'pr');
+    assert.equal(pr.bot, true, 'Dependabot is a robot');
+    assert.equal(body.owner, 'alice');
+    assert.deepEqual(gh.searches.map((q) => q.match(/user:(\S+)/)[1]).sort(), ['alice', 'bob'], 'one search per owner');
+
+    // Kept 5 minutes; « Actualiser » reads again.
+    await world.call('GET', 'threads');
+    assert.equal(gh.searches.length, 2);
+    await world.call('GET', 'threads?refresh=1');
+    assert.equal(gh.searches.length, 4);
+  } finally {
+    await world.close();
+  }
+});
