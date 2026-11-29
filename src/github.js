@@ -229,7 +229,8 @@ export class GitHub {
     ) {
       const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
       const limit = response.headers.get('x-ratelimit-limit');
-      message = `Limite d'appels GitHub atteinte${limit ? ` (${limit} par heure pour ce jeton)` : ''}${reset ? `, réessayez après ${new Date(reset).toLocaleTimeString('fr-FR')}` : ''}.`;
+      const per = response.headers.get('x-ratelimit-resource') === 'search' ? 'par minute pour la recherche' : 'par heure pour ce jeton';
+      message = `Limite d'appels GitHub atteinte${limit ? ` (${limit} ${per})` : ''}${reset ? `, réessayez après ${new Date(reset).toLocaleTimeString('fr-FR')}` : ''}.`;
     } else if ((status === 403 || status === 429) && (/secondary rate limit/i.test(apiMessage) || response.headers.get('retry-after'))) {
       // Too many writes close together (« secondary rate limit »): GitHub says how long to wait.
       const wait = Number(response.headers.get('retry-after')) || 60;

@@ -85,6 +85,7 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     addRepo,
     shared: new Map(), // "owner/repo" (lower case) -> permissions of the token's user (collaborator)
     invitations: [], // { id, full, inviter, permissions } waiting for the token's user
+    searches: [], // q of every /search/issues call
     // Answers to the next invitation accepts, before the normal one:
     // { status, accept?: true (GitHub accepted it anyway), headers?, message? }
     inviteFailures: [],
@@ -184,6 +185,15 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     repo.checkRuns[sha] = checks.map((c, i) => ({ id: ++ids, name: `check-${i}`, status: c === 'running' ? 'in_progress' : 'completed', conclusion: c === 'running' ? null : c }));
     return pr;
   };
+  /** An issue opened by someone (for the « Issues et PR » page). */
+  fake.addIssue = (full, { title, author = 'bob', bot = false, comments = 0, state = 'open', labels = [] }) => {
+    const repo = repoOf(full);
+    issueCounter += 1;
+    const issue = { number: issueCounter, title, state, comments, labels: labels.map((name) => ({ name, color: 'd73a4a' })),
+      user: { login: author, type: bot ? 'Bot' : 'User' }, author_association: 'NONE', created_at: now(), updated_at: now(), html_url: `${repo.html_url}/issues/${issueCounter}` };
+    repo.issues.push(issue);
+    return issue;
+  };
   /** Text of a file of a repository, on a branch (default branch by default). */
   fake.fileAt = (full, path, ref) => {
     const repo = repoOf(full);
@@ -252,6 +262,28 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       const n = Number(query.get('page') ?? 1);
       return all.slice((n - 1) * perPage, n * perPage);
     };
+    // Issue search: « is:open … user:OWNER » (or org:OWNER), open issues and pull requests of every repository of the owner.
+    if (method === 'GET' && path === '/search/issues') {
+      const q = query.get('q') ?? '';
+      fake.searches.push(q);
+      const owner = /(?:user|org):(\S+)/.exec(q)?.[1]?.toLowerCase();
+      const items = [];
+      for (const repo of repos.values()) {
+        if (owner && repo.owner.login.toLowerCase() !== owner) continue;
+        const repository_url = `https://api.github.com/repos/${repo.full_name}`;
+        for (const i of repo.issues) {
+          if ((i.state ?? 'open') !== 'open') continue;
+          items.push({ number: i.number, title: i.title, state: 'open', comments: i.comments ?? 0, labels: i.labels ?? [], user: i.user ?? { login, type: 'User' },
+            author_association: i.author_association ?? 'OWNER', created_at: i.created_at ?? now(), updated_at: i.updated_at ?? now(), html_url: i.html_url, repository_url });
+        }
+        for (const p of repo.pulls) {
+          if (p.state !== 'open') continue;
+          items.push({ number: p.number, title: p.title, state: 'open', draft: p.draft, comments: 0, labels: [], user: p.user, author_association: 'NONE',
+            created_at: p.created_at, updated_at: p.created_at, html_url: p.html_url ?? `${repo.html_url}/pull/${p.number}`, pull_request: { html_url: p.html_url }, repository_url });
+        }
+      }
+      return { body: { total_count: items.length, incomplete_results: false, items: page(items) } };
+    }
     if (method === 'GET' && path === '/user/repos' && /collaborator/.test(query.get('affiliation') ?? '')) {
       const all = [...fake.shared.entries()].map(([full, permissions]) => ({ ...repoOf(full), permissions })).filter((r) => r.full_name);
       return { body: page(all) };

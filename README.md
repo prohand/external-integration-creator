@@ -377,6 +377,17 @@ Avant la version 0.13, les règles données à Claude lui faisaient retirer les 
 
 Quand sa pull request est fusionnée : **Publier une nouvelle version** sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active). Les nouveaux lancements ont déjà ces règles, et un `SECURITY.md` au nom de l'intégration.
 
+### Issues et PR
+
+La page **Issues et PR** (menu de gauche) liste les issues et pull requests **ouvertes** de toutes vos intégrations, vos dépôts comme ceux en collaboration :
+
+- filtres : **Tout**, **Issues**, **Pull requests**, **Sans réponse** (une issue ou PR d'une personne, sans aucun commentaire), recherche (titre, dépôt, auteur, étiquette), dépôts (les miens / en collaboration), robots (Dependabot…) masqués ou affichés ;
+- le menu montre le nombre de sujets **sans réponse** ;
+- un clic sur le titre ouvre l'issue ou la PR sur GitHub, un clic sur le nom ouvre la page de suivi de l'intégration ;
+- les issues de suivi de l'appli (demandes à Claude) ne sont pas affichées.
+
+La liste est lue avec la **recherche GitHub** (une requête par compte propriétaire de dépôts), qui a son propre quota (30 appels par minute) : la limite de 5 000 appels par heure n'est pas entamée. Elle est gardée 5 minutes ; **Actualiser** la relit.
+
 ## Publier dans le store
 
 **Fin du développement automatique** (Réglages → Forum et publication → **Fin du développement**, vérifié toutes les 5 minutes) :

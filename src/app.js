@@ -40,6 +40,7 @@ import {
   updateClaudeArgs,
 } from './launch/texts.js';
 import { FINISH_TEXT, featuresPending, finishFeatures, readFeatures } from './live/features.js';
+import { openThreads } from './live/inbox.js';
 import { acceptInvitation, findCandidates, findShared, importFields, listInvitations } from './live/import.js';
 import { sealSecret } from './crypto.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
@@ -1235,6 +1236,22 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       // A fine-grained token only sees the repositories of its own resource owner: never those of other accounts.
       fineGrained: githubTokenFor(who.user.id).startsWith('github_pat_'),
       ...(await find(ghFor(who.user.id), owner, knownRepos())),
+    };
+  });
+
+  // « Issues et PR »: open issues and pull requests of the integrations (GitHub search, kept 5 minutes).
+  const threadsCache = new Cache(5 * 60_000);
+  router.get('/api/threads', async ({ query, auth: who }) => {
+    needGithubToken(who);
+    const list = db.read().integrations.filter((i) => !i.simulate && i.repoCreated && i.owner && i.repoName);
+    const { value, fetchedAt, stale, error } = await threadsCache.get(`threads:${who.user.id}`, () => openThreads(ghFor(who.user.id), list), {
+      force: query.get('refresh') === '1',
+    });
+    return {
+      ...value,
+      owner: await resolveOwner(who.user.id),
+      fetchedAt: new Date(fetchedAt).toISOString(),
+      warning: stale ? `Liste de ${new Date(fetchedAt).toLocaleTimeString('fr-FR')} : ${error.message}` : null,
     };
   });
 
