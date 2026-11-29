@@ -389,7 +389,8 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       return { body: { enabled: Boolean(repo.security[rest.slice(1)]) } };
     }
     if (rest === '/actions/permissions/workflow' && method === 'GET') {
-      if (!repo.readable) return { status: 403, body: { message: 'Resource not accessible by personal access token' } };
+      // `readable`: another account's repository (the reference); ours are always readable.
+      if (!repo.readable && !repo.workflowPermissions) return { status: 403, body: { message: 'Resource not accessible by personal access token' } };
       return { body: repo.workflowPermissions ?? { default_workflow_permissions: 'read', can_approve_pull_request_reviews: false } };
     }
     if (rest === '/labels' && method === 'GET') return { body: [...repo.labels.values()] };

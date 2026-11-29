@@ -2090,12 +2090,12 @@ function applyClaudeBox() {
   const result = h('div');
   return h('div', { class: 'field' },
     h('span', { class: 'field-label' }, 'Dépôts déjà lancés'),
-    h('span', { class: 'muted small' }, 'Les réglages ci-dessus ne valent que pour les prochains dépôts. Ce bouton les écrit aussi dans le claude.yml de chaque dépôt déjà lancé (un commit par dépôt). Enregistrez d’abord.'),
+    h('span', { class: 'muted small' }, 'Les réglages ci-dessus ne valent que pour les prochains dépôts. Ce bouton les écrit aussi dans le claude.yml de chaque dépôt déjà lancé (un commit par dépôt), et autorise les Actions à ouvrir les pull requests de Claude là où c’était bloqué. Enregistrez d’abord.'),
     h('div', {}, h('button', {
       class: 'button small',
       type: 'button',
       onclick: async (e) => {
-        if (!confirm('Mettre à jour le nombre de tours, le modèle et l’effort de Claude dans tous les dépôts déjà lancés ?')) return;
+        if (!confirm('Mettre à jour le nombre de tours, le modèle et l’effort de Claude dans tous les dépôts déjà lancés, et autoriser les Actions à ouvrir ses pull requests ?')) return;
         const button = e.currentTarget;
         button.disabled = true;
         result.replaceChildren(loading('Mise à jour des dépôts…'));

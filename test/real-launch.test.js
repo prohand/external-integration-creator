@@ -489,6 +489,13 @@ test('« Appliquer aux dépôts déjà lancés »: claude.yml of each repository
 
     // Again: nothing to change.
     assert.deepEqual((await world.call('POST', 'settings/claude/apply')).body.results.map((r) => r.status), ['unchanged']);
+
+    // A repository where the Actions may not open pull requests (copied from a reference).
+    repo.workflowPermissions = { default_workflow_permissions: 'write', can_approve_pull_request_reviews: false };
+    const fixed = (await world.call('POST', 'settings/claude/apply')).body.results;
+    assert.deepEqual(fixed.map((r) => r.status), ['updated', 'unchanged']);
+    assert.match(fixed[0].message, /ouvrir les pull requests de Claude/);
+    assert.deepEqual(repo.workflowPermissions, { default_workflow_permissions: 'write', can_approve_pull_request_reviews: true });
   } finally {
     await world.close();
   }

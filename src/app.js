@@ -838,6 +838,21 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     };
   }
 
+  /** Turns on « Allow GitHub Actions to create and approve pull requests »; a result line, or null when already on. */
+  async function allowActionsPrs(gh, repo) {
+    try {
+      const current = await gh.get(`/repos/${repo}/actions/permissions/workflow`);
+      if (current?.can_approve_pull_request_reviews === true) return null;
+      await gh.put(`/repos/${repo}/actions/permissions/workflow`, {
+        default_workflow_permissions: current?.default_workflow_permissions ?? 'read',
+        can_approve_pull_request_reviews: true,
+      });
+      return { repo, status: 'updated', message: 'les Actions peuvent maintenant ouvrir les pull requests de Claude' };
+    } catch (err) {
+      return { repo, status: 'error', message: `pull requests de Claude toujours bloquées : ${err.message}` };
+    }
+  }
+
   // Réglages → « Appliquer aux dépôts déjà lancés »: their claude.yml gets the current
   // turns, model and effort (one commit per repository, with the launcher's token).
   router.post(
@@ -852,6 +867,10 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
         const gh = ghFor(integ.launchedBy?.id);
         try {
           const branch = integ.defaultBranch || 'main';
+          // Claude opens its pull requests itself: « Allow GitHub Actions to create and
+          // approve pull requests » on (it was copied off from some reference repositories).
+          const prs = await allowActionsPrs(gh, repo);
+          if (prs) results.push(prs);
           const { status, data } = await gh.request(
             'GET',
             `/repos/${repo}/contents/${path}?ref=${encodeURIComponent(branch)}`,

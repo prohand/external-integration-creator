@@ -223,6 +223,7 @@ Ce qui ne change pas :
 
 - `claude.yml` et `store-check.yml` sont toujours écrits par l'appli ;
 - `workflow_dispatch:` est ajouté à `ci.yml` (l'appli lance la CI) ;
+- « Allow GitHub Actions to create and approve pull requests » reste activé quand Claude est utilisé, même si le dépôt de référence l'a coupé : sinon Claude ne peut pas ouvrir ses pull requests. Pour les dépôts déjà lancés : **Réglages → Claude → Appliquer aux dépôts déjà lancés** ;
 - les topics, le type de release et les réglages de Claude restent ceux de `config/repo-settings.json` (les topics sont propres à chaque intégration).
 
 Droits du jeton GitHub : il doit pouvoir **lire** le dépôt de référence (Contents et Metadata en lecture). Pour copier aussi les options, la sécurité et les permissions des Actions, il faut en plus **Administration** en lecture sur ce dépôt. Ce qui n'est pas lisible reprend la valeur de `config/repo-settings.json`, et le journal du lancement l'indique. Le dépôt est vérifié à l'enregistrement et au lancement.
