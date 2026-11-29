@@ -109,7 +109,28 @@ test('calendar and AI integrations are told not to write scene triggers, scene a
   const before = sdkRules('^0.16.1').replace(/- Sauf pour une intégration de type `calendar`.*\n/, '');
   assert.doesNotMatch(before, /Sauf pour une intégration/);
   const next = claudeMdWithFeatures(`# CLAUDE.md\n\n${before}`);
-  assert.match(next, /widgets \(obligatoire\) :\n\n- Sauf pour une intégration de type `calendar` ou `ai`[^\n]*\n- Le modèle/);
+  assert.match(next, /widgets \(obligatoire\) :\n\n- Sauf pour une intégration de type `calendar` ou `ai`[^\n]*\n- Pour les autres types que `device`[^\n]*\n- Le modèle/);
+  assert.equal(claudeMdWithFeatures(next), null);
+});
+
+test('other types than device (communication…): scenes and widgets are optional, never missing', () => {
+  for (const type of ['communication', 'weather', 'provider', 'tts']) {
+    const manifest = JSON.parse(withFeatures(TEMPLATE_MANIFEST, { translate: true }));
+    manifest.type = type;
+    manifest.scene_triggers = [];
+    manifest.scene_actions = [];
+    manifest.widgets = [];
+    const f = manifestFeatures(JSON.stringify(manifest));
+    assert.equal(f.required, false, type);
+    assert.deepEqual(f.missing, [], type);
+  }
+  const device = JSON.parse(withFeatures(TEMPLATE_MANIFEST, { translate: true }));
+  device.widgets = [];
+  assert.ok(manifestFeatures(JSON.stringify(device)).missing.includes('widgets'), 'still required for a device');
+  // CLAUDE.md written before: the rule is added, once.
+  const before = sdkRules('^0.16.1').replace(/- Pour les autres types que `device`.*\n/, '');
+  const next = claudeMdWithFeatures(`# CLAUDE.md\n\n${before}`);
+  assert.match(next, /- Sauf pour une intégration de type `calendar`[^\n]*\n- Pour les autres types que `device`/);
   assert.equal(claudeMdWithFeatures(next), null);
 });
 

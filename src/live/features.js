@@ -21,6 +21,11 @@ const DEMO_KEYS = {
 // not offer them for calendar and AI integrations).
 export const NO_FEATURE_TYPES = { calendar: 'calendrier', ai: 'IA' };
 
+// Only a `device` integration must have them. For the other types of the store
+// schema (communication, weather, provider, tts…) they are capability fields:
+// optional, never reported as missing.
+export const FEATURES_REQUIRED_TYPE = 'device';
+
 const LANG_KEY = /^[a-z]{2}(-[A-Z]{2})?$/;
 const LANGS = ['en', 'fr', 'de', 'es'];
 
@@ -51,6 +56,7 @@ export function manifestFeatures(text) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
   const type = typeof manifest.type === 'string' ? manifest.type : 'device';
   const applies = !Object.hasOwn(NO_FEATURE_TYPES, type);
+  const required = type === FEATURES_REQUIRED_TYPE;
   const sections = {};
   for (const key of applies ? Object.keys(FEATURE_SECTIONS) : []) {
     const list = Array.isArray(manifest[key]) ? manifest[key] : [];
@@ -63,11 +69,12 @@ export function manifestFeatures(text) {
     ...sections,
     type,
     applies,
+    required,
     translations: { count: texts.length, paths: texts.slice(0, 20) },
     transports: Array.isArray(manifest.transports) ? manifest.transports : [],
     countries: Array.isArray(manifest.countries) ? manifest.countries : [],
     missing: [
-      ...Object.keys(sections).filter((key) => sections[key].count === 0),
+      ...(required ? Object.keys(sections).filter((key) => sections[key].count === 0) : []),
       ...(texts.length ? ['translations'] : []),
     ],
     demo: Object.values(sections).some((s) => s.demo > 0),

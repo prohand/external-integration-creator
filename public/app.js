@@ -1797,7 +1797,11 @@ function featCell(integ) {
   const keys = ['scene_triggers', 'scene_actions', 'widgets'];
   const lacking = keys.filter((k) => !(f[k]?.count > 0));
   const detail = keys.map((k) => `${FEATURE_LABELS[k][0]} : ${f[k]?.count ? f[k].keys.join(', ') : 'aucun'}`).join('\n');
-  if (lacking.length) {
+  // Not a device integration (communication, weather…): optional, never « missing ».
+  if (f.required === false && lacking.length === keys.length) {
+    return h('span', { class: 'muted small', title: `Intégration de type « ${f.type} » : déclencheurs, actions de scène et widgets facultatifs` }, 'Facultatif');
+  }
+  if (lacking.length && f.required !== false) {
     const names = lacking.map((k) => FEATURE_LABELS[k][0].toLowerCase());
     const text = lacking.length === 3 ? 'Aucun décl., action ni widget' : `${names.join(', ')} manquant${lacking.length > 1 ? 's' : ''}`;
     return h('span', { class: 'feat feat-missing', title: detail }, text.charAt(0).toUpperCase() + text.slice(1));
