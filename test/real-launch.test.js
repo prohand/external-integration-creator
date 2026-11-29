@@ -413,7 +413,7 @@ test('Claude model and effort chosen in Réglages go into claude.yml', async () 
     const done = await world.settle((await world.call('POST', 'launches', REAL)).body.id);
     assert.equal(done.claudeModel, 'sonnet');
     const yml = world.github.filesOf(world.github.repos.get('alice/gladys-oral-b'))['.github/workflows/claude.yml'];
-    assert.match(yml, /claude_args: >-\n {12}--max-turns 40\n {12}--model sonnet\n {12}--effort low\n {12}--allowedTools /);
+    assert.match(yml, /claude_args: >-\n {12}--max-turns 100\n {12}--model sonnet\n {12}--effort low\n {12}--allowedTools /);
 
     // Back to the defaults: no --model nor --effort.
     await world.call('PUT', 'settings', { claudeModel: '', claudeEffort: '' });
@@ -458,6 +458,37 @@ test('security alerts and fixes: unchecked by default, applied when checked', as
     ]);
     const status = (await world.call('GET', 'status')).body;
     assert.equal(status.options.find((o) => o.key === 'security').default, false);
+  } finally {
+    await world.close();
+  }
+});
+
+test('« Appliquer aux dépôts déjà lancés »: claude.yml of each repository gets the current turns, model and effort', async () => {
+  const { updateClaudeArgs } = await import('../src/launch/texts.js');
+  const yml = 'claude_args: >-\n            --max-turns 40\n            --model opus\n            --allowedTools "x"\n';
+  assert.equal(
+    updateClaudeArgs(yml, { maxTurns: 100, model: '', effort: 'low' }),
+    'claude_args: >-\n            --max-turns 100\n            --effort low\n            --allowedTools "x"\n',
+  );
+  assert.equal(updateClaudeArgs('no args here\n', { maxTurns: 100 }), null, 'edited by hand: left alone');
+
+  const world = await startWorld();
+  try {
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-real-secret-0123456789abcdefABCD', claudeMaxTurns: 40 });
+    const launched = await world.settle((await world.call('POST', 'launches', REAL)).body.id);
+    const repo = world.github.repos.get('alice/gladys-oral-b');
+    assert.match(world.github.filesOf(repo)['.github/workflows/claude.yml'], /--max-turns 40\n/);
+
+    await world.call('PUT', 'settings', { claudeMaxTurns: 120, claudeModel: 'sonnet' });
+    const { status, body } = await world.call('POST', 'settings/claude/apply');
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.deepEqual(body.results.map((r) => [r.repo, r.status]), [['alice/gladys-oral-b', 'updated']]);
+    const yml2 = world.github.filesOf(repo)['.github/workflows/claude.yml'];
+    assert.match(yml2, / {12}--max-turns 120\n {12}--model sonnet\n {12}--allowedTools /);
+    assert.equal((await world.call('GET', `launches/${launched.id}`)).body.maxTurns, 120);
+
+    // Again: nothing to change.
+    assert.deepEqual((await world.call('POST', 'settings/claude/apply')).body.results.map((r) => r.status), ['unchanged']);
   } finally {
     await world.close();
   }

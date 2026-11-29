@@ -43,6 +43,6 @@
     "topic_id": 10385
   },
   "claude": {
-    "max_turns": 40
+    "max_turns": 100
   }
 }

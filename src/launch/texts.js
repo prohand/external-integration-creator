@@ -295,6 +295,25 @@ console.log(\`\${output}: \${image.width}×\${image.height}, \${Math.round(png.l
 
 // --- workflows -----------------------------------------------------------------
 
+/**
+ * claude.yml of a repository already launched, with other Claude options
+ * (Réglages → « Appliquer aux dépôts déjà lancés »): --max-turns changed,
+ * --model and --effort set or removed. Null when the file has no --max-turns line.
+ */
+export function updateClaudeArgs(yml, { maxTurns, model, effort }) {
+  const text = String(yml ?? '');
+  const line = /^([ \t]*)--max-turns \d+[ \t]*$/m.exec(text);
+  if (!line) return null;
+  const indent = line[1];
+  const options = [`--max-turns ${maxTurns}`, model ? `--model ${model}` : null, effort ? `--effort ${effort}` : null]
+    .filter(Boolean)
+    .map((arg) => `${indent}${arg}`)
+    .join('\n');
+  return text
+    .replace(/^[ \t]*--(model|effort) \S+[ \t]*\n/gm, '')
+    .replace(/^[ \t]*--max-turns \d+[ \t]*$/m, options);
+}
+
 export function claudeWorkflow({ maxTurns, model, effort, checkout, setupNode }) {
   // Model and effort: Claude Code's defaults (those of the subscription) when not chosen.
   const extra = [model ? `--model ${model}` : null, effort ? `--effort ${effort}` : null]
