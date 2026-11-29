@@ -1181,6 +1181,33 @@ function composeCard() {
   return follow.compose;
 }
 
+// What the automatic end of development did last, and why it waits (Réglages → « Fin du développement »).
+const AUTOPILOT_TEXT = {
+  'claude-working': 'Claude travaille : la pull request sera ouverte, puis fusionnée, quand il aura fini.',
+  'claude-resumed': 'Claude s’était arrêté avant la fin : il a été relancé.',
+  'claude-resume-sent': 'Claude a été relancé : en attente de sa nouvelle exécution.',
+  'claude-stopped': 'Claude s’est arrêté plusieurs fois avant la fin : à vous de voir (« Relancer Claude », ou plus de tours dans Réglages). Rien n’est fusionné.',
+  'claude-limit': 'Limite de l’abonnement Claude : relance automatique après la remise à zéro.',
+  'pr-opened': 'Pull request de Claude ouverte, la CI va tourner.',
+  'ci-requested': 'CI lancée sur la pull request de Claude.',
+  'ci-running': 'CI en cours : la pull request sera fusionnée dès qu’elle sera verte.',
+  'fix-asked': 'CI en échec : correction demandée à Claude.',
+  'ci-failed': 'CI en échec, corrections déjà demandées à Claude : à vous de voir. Rien n’est fusionné.',
+  merged: 'CI verte : pull request fusionnée, publication lancée.',
+  publish: 'Pull request fusionnée : publication lancée.',
+  'already-published': 'Publication déjà lancée pour cette pull request.',
+  'wait-merge': 'En attente de votre fusion de la pull request (mode « publication dès la fusion »).',
+  nothing: 'Rien à faire pour l’instant : pas encore de branche ni de pull request de Claude.',
+  off: 'Fin du développement manuelle (Réglages).',
+};
+
+function autopilotLine(last) {
+  if (!last) return '';
+  const text = last.outcome === 'error' ? `Erreur : ${last.message}` : AUTOPILOT_TEXT[last.outcome] ?? last.outcome;
+  return h('p', { class: `alert ${last.outcome === 'error' ? 'alert-error' : 'alert-info'} small` },
+    h('strong', {}, 'Fin automatique : '), text, h('span', { class: 'muted' }, ` (vérifié à ${fmtTime(last.at)}, toutes les 5 minutes)`));
+}
+
 function renderDev() {
   follow.devEl ??= h('div', { class: 'dev' });
   const el = follow.devEl;
@@ -1359,6 +1386,7 @@ function renderDev() {
 
   el.replaceChildren(
     ...alerts,
+    autopilotLine(follow.integ?.autopilot?.last),
     ...(follow.devError ? [h('p', { class: 'alert alert-warn' }, `GitHub n’a pas répondu : ${follow.devError}`)] : []),
     h(
       'div',

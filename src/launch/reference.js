@@ -9,7 +9,8 @@
 //   - security: Dependabot alerts and fixes, private vulnerability reporting;
 //   - Actions: default workflow token permissions;
 //   - labels;
-//   - CI: every .github/workflows/*.yml (except the ones the app writes) and
+//   - CI: every .github/workflows/*.yml (except the ones the app writes), the
+//     .github/scripts/* files they run, and
 //     .github/dependabot.yml.
 // What cannot be read (missing permission) falls back to config/repo-settings.json,
 // and is listed in `notes`. Topics, release type and Claude settings always come
@@ -48,6 +49,9 @@ const REPO_FIELDS = [
   'web_commit_signoff_required',
 ];
 const SECRET_SCANNING = ['secret_scanning', 'secret_scanning_push_protection'];
+
+// A script of the repository run by a workflow.
+const SCRIPT_PATH = /\.github\/scripts\/[A-Za-z0-9._/-]+\.(?:mjs|cjs|js|sh|py)\b/g;
 
 // Workflows written by the app itself: never taken from the reference.
 export const APP_WORKFLOWS = ['.github/workflows/claude.yml', '.github/workflows/store-check.yml'];
@@ -123,6 +127,18 @@ export async function readReference(gh, fullName) {
     if (content !== null) files[file] = content;
   }
   if (!entries.length) notes.push('Aucun workflow dans .github/workflows : la CI du modèle est gardée');
+
+  // Scripts the copied workflows run (node .github/scripts/x.mjs…): copied too,
+  // or the workflow would call a file the new repository does not have.
+  const scripts = new Set();
+  for (const content of Object.values(files)) {
+    for (const match of content.matchAll(SCRIPT_PATH)) scripts.add(match[0]);
+  }
+  for (const script of [...scripts].sort()) {
+    const content = await gh.readFile(owner, name, script, branch);
+    if (content !== null) files[script] = content;
+    else notes.push(`${script} : utilisé par un workflow, mais absent du dépôt de référence`);
+  }
   const dependabot = await gh.readFile(owner, name, '.github/dependabot.yml', branch);
   if (dependabot !== null) files['.github/dependabot.yml'] = dependabot;
 

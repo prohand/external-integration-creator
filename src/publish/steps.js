@@ -92,7 +92,24 @@ async function stepReady(ctx) {
   const repo = repoPath(integ);
   const branch = integ.defaultBranch || 'main';
   const pulls = await gh.get(`${repo}/pulls?state=open&per_page=20`);
-  const open = pulls.find((p) => p.head?.ref?.startsWith('claude/')) ?? pulls.find((p) => !/dependabot/i.test(p.user?.login ?? ''));
+  let open = pulls.find((p) => p.head?.ref?.startsWith('claude/')) ?? pulls.find((p) => !/dependabot/i.test(p.user?.login ?? ''));
+  // « Tout automatique »: Claude's pull request is merged here when all its checks are green.
+  if (open && open.head?.ref?.startsWith('claude/') && (ctx.settings?.autoPublish ?? 'merge') === 'merge') {
+    const { check_runs: runs = [] } = await gh.get(`${repo}/commits/${open.head.sha}/check-runs?per_page=100`);
+    const pending = runs.filter((r) => r.status !== 'completed');
+    const failed = runs.filter((r) => r.status === 'completed' && !['success', 'skipped', 'neutral'].includes(r.conclusion));
+    if (!runs.length || pending.length || failed.length) {
+      const why = !runs.length
+        ? 'aucune vérification (CI) n’a encore tourné'
+        : pending.length
+          ? `CI en cours (${pending.map((r) => r.name).join(', ')})`
+          : `CI en échec (${failed.map((r) => r.name).join(', ')})`;
+      throw new Error(`La pull request #${open.number} n’est pas encore fusionnable : ${why}. Elle sera fusionnée automatiquement quand la CI sera verte (${open.html_url}).`);
+    }
+    await gh.put(`${repo}/pulls/${open.number}/merge`, { merge_method: 'squash', commit_title: `${open.title} (#${open.number})` });
+    ctx.log(`Pull request #${open.number} fusionnée (CI verte)`);
+    open = pulls.find((p) => p !== open && !p.head?.ref?.startsWith('claude/') && !/dependabot/i.test(p.user?.login ?? ''));
+  }
   if (open) {
     throw new Error(`La pull request #${open.number} n’est pas fusionnée : fusionnez-la d’abord (${open.html_url}).`);
   }

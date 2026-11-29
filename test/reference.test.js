@@ -18,6 +18,9 @@ function addReference(github, { readable = true } = {}) {
     'README.md': '# Reference\n',
     '.github/workflows/ci.yml': REF_CI,
     '.github/workflows/codeql.yml': 'name: CodeQL\non: push\njobs: {}\n',
+    '.github/workflows/release.yml': 'name: Release\non: workflow_dispatch\njobs:\n  r:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node .github/scripts/changelog-release.mjs "$v"\n      - run: node .github/scripts/missing.mjs\n',
+    '.github/scripts/changelog-release.mjs': 'console.log(1);\n',
+    '.github/scripts/unused.mjs': 'console.log(2);\n',
     '.github/workflows/claude.yml': 'name: their own claude\n',
     '.github/dependabot.yml': 'version: 2\nupdates: []\n',
   });
@@ -75,6 +78,10 @@ test('real launch with a reference repository: its CI and options are copied', a
     assert.match(files['.github/workflows/ci.yml'], /workflow_dispatch/);
     assert.equal(files['.github/workflows/codeql.yml'], 'name: CodeQL\non: push\njobs: {}\n');
     assert.equal(files['.github/dependabot.yml'], 'version: 2\nupdates: []\n');
+    // The scripts the copied workflows run come along (not the others).
+    assert.equal(files['.github/scripts/changelog-release.mjs'], 'console.log(1);\n');
+    assert.equal(files['.github/scripts/unused.mjs'], undefined);
+    assert.ok(steps.customize.log.some((l) => /missing\.mjs : utilisé par un workflow, mais absent du dépôt de référence/.test(l.message)));
     assert.match(files['.github/workflows/claude.yml'], /claude-code-action/, 'the app writes its own claude.yml');
     assert.doesNotMatch(files['.github/workflows/claude.yml'], /their own claude/);
     assert.ok(files['.github/workflows/store-check.yml']);

@@ -213,7 +213,7 @@ Ce qui est copié depuis le dépôt de référence :
 
 | Quoi | Détail |
 | --- | --- |
-| CI | tous les fichiers `.github/workflows/*.yml` (ils remplacent ceux du modèle qui ont le même nom) et `.github/dependabot.yml` |
+| CI | tous les fichiers `.github/workflows/*.yml` (ils remplacent ceux du modèle qui ont le même nom), les scripts `.github/scripts/*` qu'ils lancent, et `.github/dependabot.yml` |
 | Options du dépôt | issues, wiki, boutons de fusion (squash, merge, rebase), auto-merge, suppression des branches, détection des secrets |
 | Sécurité | alertes Dependabot, correctifs automatiques, signalement privé |
 | Actions | permissions du jeton des workflows, approbation des PR |
@@ -330,6 +330,7 @@ Bon à savoir :
 **Fin du développement automatique** (Réglages → Forum et publication → **Fin du développement**, vérifié toutes les 5 minutes) :
 
 - **Tout automatique** (par défaut) : si Claude s'arrête avant la fin (limite de tours, « Reached maximum number of turns », ou limite de l'abonnement), l'appli lui demande de reprendre là où il s'est arrêté (après la remise à zéro pour l'abonnement), 3 fois au plus ; elle n'ouvre jamais de pull request pour un travail inachevé. Quand Claude a fini et poussé sa branche, l'appli ouvre la pull request et lance la CI. Si la CI échoue, elle demande à Claude de corriger (une fois par commit, 3 fois au plus). Si la CI est verte, elle fusionne la pull request, puis lance la publication ci-dessous et l'annonce de la sortie sur le forum. Les pull requests de **Dependabot** dont les vérifications sont toutes vertes sont aussi fusionnées, sur tous les dépôts lancés.
+- En « tout automatique », le bouton **Publier** fusionne lui-même la pull request de Claude si sa CI est verte (sinon il dit pourquoi : CI en cours, en échec, ou pas encore lancée). L'onglet **Développement** affiche ce que la fin automatique a fait en dernier et pourquoi elle attend (Claude au travail, CI en cours, corrections demandées, erreur…).
 - **Publication automatique** : vous relisez et fusionnez vous-même la pull request ; la publication part dès qu'elle est fusionnée.
 - **Manuelle** : le bouton **Publier**.
 
