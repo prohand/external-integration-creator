@@ -835,3 +835,26 @@ test('import: the manifests of the repositories to offer are read together', asy
     await world.close();
   }
 });
+
+test('import: manifest and claude.yml of the whole batch are read in one call', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const manifest = withFeatures(TEMPLATE_MANIFEST, {});
+    gh.addRepo('alice/gladys-avec', { 'gladys-assistant-integration.json': manifest, '.github/workflows/claude.yml': 'name: Claude\n' });
+    gh.addRepo('alice/gladys-sans', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('alice/gladys-vide', {});
+    const before = gh.requests.length;
+    const { results } = (await world.call('POST', 'import', { repos: ['alice/gladys-avec', 'alice/gladys-sans', 'alice/gladys-vide'] })).body;
+    assert.deepEqual(results.map((r) => r.status), ['imported', 'imported', 'error']);
+    assert.match(results[2].message, /absent ou illisible/);
+    const sent = gh.requests.slice(before).map((r) => `${r.method} ${r.path}`);
+    assert.equal(sent.filter((p) => p === 'POST /graphql').length, 1);
+    assert.equal(sent.filter((p) => p.includes('/contents/')).length, 0, 'no file read one by one');
+    const integs = world.app.db.read().integrations;
+    assert.equal(integs.find((i) => i.repoName === 'gladys-avec').claude, true);
+    assert.equal(integs.find((i) => i.repoName === 'gladys-sans').claude, false);
+  } finally {
+    await world.close();
+  }
+});

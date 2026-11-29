@@ -40,9 +40,10 @@ import {
   reserveBatchMessage,
   updateClaudeArgs,
 } from './launch/texts.js';
+import { MISS_MS, claudeRunsOf } from './live/dev.js';
 import { FINISH_TEXT, MANIFEST as FEATURES_MANIFEST, featuresPending, finishFeatures, readFeatures } from './live/features.js';
 import { openThreads } from './live/inbox.js';
-import { MAX_PAGES, acceptInvitation, findCandidates, findShared, importFields, listInvitations } from './live/import.js';
+import { CLAUDE_WORKFLOW, MAX_PAGES, acceptInvitation, findCandidates, findShared, importFields, listInvitations } from './live/import.js';
 import { sealSecret } from './crypto.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
@@ -1141,7 +1142,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   }
   /** GitHub answers 404 for the repository of `integ`: deleted (or no longer reachable with the token). */
   const repoGone = async (integ) => {
-    const { status } = await ghFor(integ.launchedBy?.id).request('GET', `/repos/${integ.owner}/${integ.repoName}`, { allow: [404] });
+    // Remembered 10 minutes: a deleted repository is not asked again at each visit.
+    const { status } = await ghFor(integ.launchedBy?.id).request('GET', `/repos/${integ.owner}/${integ.repoName}`, { allow: [404], missFor: MISS_MS });
     return status === 404;
   };
 
@@ -1156,6 +1158,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const list = db.read().integrations.filter((i) => !i.simulate && i.repoCreated);
     const out = {};
     const queue = [...list];
+    // « Actualiser »: what was not found a moment ago is asked again.
+    if (force) for (const integ of list) ghFor(integ.launchedBy?.id).forgetMissing(`/repos/${integ.owner}/${integ.repoName}`);
     // Only those to read again (the others are still in the 15 minutes cache).
     const manifests = await withSource('Mes intégrations', () =>
       baseManifests(list.filter((i) => force || !featuresCache.fresh(`features:${i.id}`))),
@@ -1188,10 +1192,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const gh = ghFor(integ.launchedBy?.id);
     const repo = `/repos/${integ.owner}/${integ.repoName}`;
     // A second message while Claude works would start a second run on the same subscription.
-    const [lastRun] = await gh
-      .get(`${repo}/actions/workflows/claude.yml/runs?per_page=1`)
-      .then((d) => d.workflow_runs ?? [])
-      .catch(() => []);
+    const [lastRun] = await claudeRunsOf(gh, integ).catch(() => []);
     if (lastRun && lastRun.status !== 'completed') throw new ApiError(409, 'Claude travaille déjà sur ce dépôt : attendez la fin.');
     const { value } = await featuresOf(integ, { force: true });
     if (!value.missing.length) throw new ApiError(409, 'Rien ne manque : déclencheurs, actions de scène, widgets et traductions sont déjà là.');
@@ -1269,10 +1270,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const age = Date.now() - new Date(last.featuresRequest.at).getTime();
     if (age < config.featuresQueueGapMs) return true; // the run may not be listed yet
     if (age > 6 * 3600_000) return false;
-    const [run] = await ghFor(last.launchedBy?.id)
-      .get(`/repos/${last.owner}/${last.repoName}/actions/workflows/claude.yml/runs?per_page=1`)
-      .then((d) => d.workflow_runs ?? [])
-      .catch(() => []);
+    const [run] = await claudeRunsOf(ghFor(last.launchedBy?.id), last).catch(() => []);
     return Boolean(run && run.status !== 'completed');
   }
 
@@ -1402,6 +1400,15 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       const results = [];
       // GitHub limit reached (or known to be): the rest is not tried, every call would fail.
       let stopped = gh.exhausted()?.message ?? null;
+      // Manifest and claude.yml of every repository of the batch, read together
+      // (1 GraphQL call instead of 2 REST calls per repository).
+      const todo = stopped ? [] : repos.filter((full) => /^[^/]+\/[^/]+$/.test(full) && !knownRepos().has(full.toLowerCase()));
+      const files = todo.flatMap((full) => {
+        const [owner, repo] = full.split('/');
+        return [FEATURES_MANIFEST, CLAUDE_WORKFLOW].map((path) => ({ owner, repo, path, ref: 'HEAD' }));
+      });
+      const texts = files.length ? await gh.readFiles(files).catch(() => []) : [];
+      const knownFiles = new Map(todo.map((full, n) => [full, { manifest: texts[2 * n], claudeYml: texts[2 * n + 1] }]));
       for (const full of repos) {
         const [owner, repoName] = full.split('/');
         if (!owner || !repoName) {
@@ -1417,7 +1424,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
           continue;
         }
         try {
-          const fields = await importFields(gh, owner, repoName);
+          const fields = await importFields(gh, owner, repoName, { known: knownFiles.get(full) });
           const notes = [];
           // Claude's secret: only when asked (the repository may use someone else's subscription).
           if (fields.claude && body?.claudeSecret && token) {

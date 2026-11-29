@@ -257,6 +257,10 @@ Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 - le suivi **« Issues et pull requests »** demande à la recherche GitHub quels dépôts ont une nouvelle issue ou pull request (2 requêtes par compte propriétaire, toutes les 30 minutes) et ne lit que ceux-là. Première passe après un démarrage, ou recherche en échec : tous les dépôts sont lus ;
 - une même lecture demandée deux fois au même moment (deux boucles, deux pages) n'est envoyée qu'une fois ; la fin automatique ne relit pas les exécutions de Claude qu'elle vient de lire ;
 - un dépôt **sans Claude** (pas de `claude.yml`) n'est plus interrogé sur les exécutions de Claude : GitHub répondait 404, compté à chaque fois ;
+- les **404** de quelques lectures répétées (exécutions de Claude sans `claude.yml`, manifeste absent, dépôt supprimé) sont retenus 10 minutes : GitHub les compte à chaque fois. **Actualiser** dans Mes intégrations, ou une écriture de l'appli sur le dépôt, les fait redemander ;
+- les étapes (jobs) d'une exécution **en cours** sont relues une fois par minute au plus (elles changent sans arrêt, donc chaque lecture compte) ; l'état de l'exécution, lui, reste lu toutes les 20 secondes ;
+- la liste des pull requests est demandée à la même adresse par le suivi, Mes intégrations et « Terminer » : une seule réponse gardée ;
+- **import** : le manifeste et `claude.yml` de tout le lot sont lus en 1 appel GraphQL (2 appels de moins par dépôt) ;
 - les étapes d'une exécution terminée (jobs) et le journal d'une exécution de Claude arrêtée sont lus une seule fois ;
 - le compte GitHub du jeton est lu une seule fois (relu quand le jeton change) ;
 - la fin automatique ne relit une intégration publiée avec une demande à Claude en cours que toutes les 10 minutes, comme le suivi après « Terminer » ;

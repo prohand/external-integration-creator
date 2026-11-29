@@ -272,7 +272,7 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
             errors.push({ type: 'NOT_FOUND', path: [`r${n}`], message: 'Could not resolve to a Repository' });
             continue;
           }
-          const text = filesOf(repo, ref)?.[file.join(':')];
+          const text = filesOf(repo, ref === 'HEAD' ? repo.default_branch : ref)?.[file.join(':')];
           data[`r${n}`] = { object: text === undefined ? null : { text, isTruncated: false } };
         }
         return { body: { data, ...(errors.length ? { errors } : {}) } };

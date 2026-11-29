@@ -14,6 +14,7 @@ import { isGladysRepoName } from '../github.js';
 export const MAX_PAGES = 30; // 3000 repositories (beyond: `truncated`)
 const PARALLEL = 8; // manifests read at the same time
 export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Studio';
+export const CLAUDE_WORKFLOW = '.github/workflows/claude.yml';
 
 /** Name of the manifest: a string, or the French / English text. */
 function manifestName(manifest, fallback) {
@@ -248,13 +249,15 @@ export async function acceptInvitation(gh, id, { delays = ACCEPT_RETRY_DELAYS, s
  * the manifest, last GitHub release (already published: the next one is an
  * update), Claude when the repository has claude.yml, and a tracking issue
  * for the requests to Claude (created without @claude: nothing starts).
+ * `known`: { manifest, claudeYml } already read on the default branch with the
+ * other repositories of the batch (text, or null when absent): not read again.
  * @param {import('../github.js').GitHub} gh
  */
-export async function importFields(gh, owner, repoName, { createIssue = true } = {}) {
+export async function importFields(gh, owner, repoName, { createIssue = true, known = {} } = {}) {
   const repoPath = `/repos/${owner}/${repoName}`;
   const repo = await gh.get(repoPath);
   const branch = repo.default_branch || 'main';
-  const manifest = parseManifest(await gh.readFile(owner, repoName, MANIFEST, branch));
+  const manifest = parseManifest(known.manifest !== undefined ? known.manifest : await gh.readFile(owner, repoName, MANIFEST, branch));
   if (!manifest) throw new Error(`${MANIFEST} absent ou illisible sur ${branch}.`);
   const { status: relStatus, data: rel } = await gh.request('GET', `${repoPath}/releases/latest`, { allow: [404] });
   const release =
@@ -269,7 +272,7 @@ export async function importFields(gh, owner, repoName, { createIssue = true } =
           description: manifest.description && typeof manifest.description === 'object' ? manifest.description : null,
         }
       : null;
-  const claudeYml = await gh.readFile(owner, repoName, '.github/workflows/claude.yml', branch);
+  const claudeYml = known.claudeYml !== undefined ? known.claudeYml : await gh.readFile(owner, repoName, CLAUDE_WORKFLOW, branch);
   const claude = claudeYml !== null;
   let issue = null;
   if (claude) {

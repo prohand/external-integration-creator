@@ -232,6 +232,19 @@ export class GitHub {
     this.etags = etags ? new EtagStore() : null;
     // GETs being sent: the same one asked again meanwhile waits for the same answer.
     this.flights = new Map();
+    // 404 answers remembered a while, for the reads that ask it (`missFor`):
+    // GitHub gives no ETag on a 404, each one is counted in the quota.
+    this.missing = new Map(); // url -> until (ms)
+  }
+
+  /** Forgets the remembered 404 of a repository ("/repos/owner/name"), or all of them. */
+  forgetMissing(repoPath) {
+    if (!repoPath) return this.missing.clear();
+    const prefix = `${this.apiUrl}${repoPath}`.toLowerCase();
+    for (const url of [...this.missing.keys()]) {
+      const low = url.toLowerCase();
+      if (low === prefix || low.startsWith(`${prefix}/`) || low.startsWith(`${prefix}?`)) this.missing.delete(url);
+    }
   }
 
   get token() {
@@ -274,8 +287,10 @@ export class GitHub {
    * Sends a request. Returns { status, data, headers, simulated }.
    * `allow`: extra statuses accepted without throwing (e.g. [404]).
    * `simulate`: value (or function) returned instead of a write in DRY_RUN.
+   * `missFor`: a 404 of this GET is remembered this long (ms) and answered without
+   *   any call meanwhile; a write to the same repository forgets it.
    */
-  async request(method, path, { body, allow = [], simulate, accept, raw = false } = {}) {
+  async request(method, path, { body, allow = [], simulate, accept, raw = false, missFor = 0 } = {}) {
     this.guard(method, path);
     const write = !['GET', 'HEAD'].includes(method);
     if (write && this.dryRun) {
@@ -287,6 +302,16 @@ export class GitHub {
     const url = /^https?:\/\//.test(path) ? path : `${this.apiUrl}${path}`;
     const send = () => this.send(method, path, url, { body, accept });
     let pending;
+    if (write) {
+      const repo = /^\/repos\/[^/?#]+\/[^/?#]+/.exec(url.startsWith(this.apiUrl) ? url.slice(this.apiUrl.length) : '');
+      if (repo) this.forgetMissing(repo[0]);
+    }
+    const missed = method === 'GET' && missFor > 0 ? this.missing.get(url) : undefined;
+    if (missed && missed > Date.now()) {
+      const data = { message: 'Not Found' };
+      if (allow.includes(404)) return { status: 404, data, headers: new Headers(), simulated: false, remembered: true };
+      throw this.error(method, path, { status: 404, headers: new Headers() }, data);
+    }
     if (method === 'GET') {
       // Two loops (or two pages) asking the same thing at the same time: one call.
       const key = `${this.token}\n${accept ?? ''}\n${url}`;
@@ -301,6 +326,13 @@ export class GitHub {
       pending = send();
     }
     const { status, ok, headers, text, cached } = await pending;
+    if (method === 'GET' && missFor > 0) {
+      if (status === 404) {
+        this.missing.delete(url);
+        this.missing.set(url, Date.now() + missFor);
+        if (this.missing.size > 2000) this.missing.delete(this.missing.keys().next().value);
+      } else this.missing.delete(url);
+    }
     // Parsed for each caller: one changing its data changes nothing for the others.
     let data = text;
     if (!raw && text) {
@@ -492,12 +524,12 @@ export class GitHub {
   }
 
   /** Text content of a file, or null when it does not exist. */
-  async readFile(owner, repo, path, ref) {
+  async readFile(owner, repo, path, ref, { missFor = 0 } = {}) {
     const query = ref ? `?ref=${encodeURIComponent(ref)}` : '';
     const { status, data } = await this.request(
       'GET',
       `/repos/${owner}/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}${query}`,
-      { allow: [404] },
+      { allow: [404], missFor },
     );
     if (status === 404) return null;
     if (data?.encoding === 'base64') return Buffer.from(data.content, 'base64').toString('utf8');

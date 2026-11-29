@@ -80,8 +80,15 @@ test('the development tab shows the plan, the run, the commits and starts the CI
     assert.equal(snap.ci.status, 'requested');
     const repo = gh.repos.get(REPO);
     assert.deepEqual(repo.dispatches, [{ workflow: 'ci.yml', ref: BRANCH }]);
+    let before = gh.requests.length;
     await world.app.monitor.poll(id);
     assert.equal(repo.dispatches.length, 1, 'not twice for the same commit');
+    // The steps of the run in progress change all the time (each read is counted): once a minute at most.
+    assert.equal(gh.requests.slice(before).filter((r) => /\/actions\/runs\/\d+\/jobs$/.test(r.path)).length, 0);
+    world.app.monitor.memo.get(id).liveJobs.at -= 60_000;
+    before = gh.requests.length;
+    await world.app.monitor.poll(id);
+    assert.equal(gh.requests.slice(before).filter((r) => /\/actions\/runs\/\d+\/jobs$/.test(r.path)).length, 1, 'read again after a minute');
 
     // The CI result shows up, failing tests raise an alert.
     gh.addRun(REPO, {

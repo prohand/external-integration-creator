@@ -292,3 +292,30 @@ test('one file of many repositories is read in one GraphQL call; what it does no
     await fake.close();
   }
 });
+
+test('a 404 is remembered a while when asked (missFor): no call meanwhile, forgotten by a write to the repository', async () => {
+  const fake = await startFakeGitHub();
+  fake.addRepo('alice/gladys-miss', { 'a.txt': 'hello' });
+  const gh = new GitHub({ apiUrl: fake.url, token: 'test-token' });
+  try {
+    const opts = { missFor: 60_000 };
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'nope.md', 'main', opts), null);
+    const before = fake.calls;
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'nope.md', 'main', opts), null);
+    await assert.rejects(gh.get('/repos/alice/gladys-miss/contents/nope.md?ref=main', opts), (err) => err.status === 404);
+    assert.equal(fake.calls, before, 'answered without any call');
+    // Without missFor: asked for real.
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'nope.md', 'main'), null);
+    assert.equal(fake.calls, before + 1);
+    // A write to the repository: asked again.
+    await gh.put('/repos/alice/gladys-miss/topics', { names: ['x'] });
+    await gh.readFile('alice', 'gladys-miss', 'nope.md', 'main', opts);
+    assert.equal(fake.calls, before + 3);
+    // What exists is never remembered as missing.
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'a.txt', 'main', opts), 'hello');
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'a.txt', 'main', opts), 'hello');
+    assert.equal(fake.notModified, 1);
+  } finally {
+    await fake.close();
+  }
+});
