@@ -388,6 +388,10 @@ La page **Issues et PR** (menu de gauche) liste les issues et pull requests **ou
 
 La liste est lue avec la **recherche GitHub** (une requête par compte propriétaire de dépôts), qui a son propre quota (30 appels par minute) : la limite de 5 000 appels par heure n'est pas entamée. Elle est gardée 5 minutes ; **Actualiser** la relit.
 
+### Installer l'appli (PWA)
+
+L'appli s'installe comme une application (PWA) : sur Android et sur ordinateur (Chrome, Edge), menu du navigateur → **Installer l'application** ; sur iPhone, Safari → Partager → **Sur l'écran d'accueil**. Fichier : `manifest.webmanifest` ; icônes : `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` et `apple-touch-icon.png` (iPhone), à la racine de l'appli (ou sous `BASE_PATH`). L'installation demande HTTPS (ou `localhost`).
+
 ## Publier dans le store
 
 **Fin du développement automatique** (Réglages → Forum et publication → **Fin du développement**, vérifié toutes les 5 minutes) :

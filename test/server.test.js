@@ -187,3 +187,27 @@ test('after an update the browser never keeps the old screen: HTML, JS and CSS a
     await app.close();
   }
 });
+
+test('PWA: the web manifest and its icons are served, also under BASE_PATH', async () => {
+  for (const basePath of ['', '/gladys-creator']) {
+    const app = await startApp(basePath ? { BASE_PATH: basePath } : {});
+    try {
+      const page = await (await fetch(`${app.base}${basePath}/`)).text();
+      assert.match(page, /<link rel="manifest" href="manifest.webmanifest" \/>/);
+      const res = await fetch(`${app.base}${basePath}/manifest.webmanifest`);
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type'), /^application\/manifest\+json/);
+      const manifest = await res.json();
+      assert.equal(manifest.display, 'standalone');
+      assert.equal(manifest.start_url, './', 'relative: works under BASE_PATH');
+      assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));
+      for (const icon of manifest.icons) {
+        const file = await fetch(`${app.base}${basePath}/${icon.src}`);
+        assert.equal(file.status, 200, icon.src);
+        assert.equal(file.headers.get('content-type'), icon.type);
+      }
+    } finally {
+      await app.close();
+    }
+  }
+});
