@@ -8,7 +8,7 @@ import { redact, registerSecret } from '../src/log.js';
 import { startFakeTracker } from './fakes/tracker.js';
 import { startApp } from './helpers.js';
 
-const POST = { method: 'POST', headers: { 'x-requested-with': 'integration-creator' } };
+const POST = { method: 'POST', headers: { 'x-requested-with': 'integration-studio' } };
 
 test('BASE_PATH is normalized', () => {
   assert.equal(normalizeBasePath(''), '');
@@ -76,7 +76,7 @@ test('changing requests need the app header (no cross-site POST)', async () => {
     assert.equal((await fetch(`${app.base}/api/refresh`, { method: 'POST' })).status, 403);
     const cross = await fetch(`${app.base}/api/refresh`, {
       method: 'POST',
-      headers: { 'x-requested-with': 'integration-creator', 'sec-fetch-site': 'cross-site' },
+      headers: { 'x-requested-with': 'integration-studio', 'sec-fetch-site': 'cross-site' },
     });
     assert.equal(cross.status, 403);
     assert.equal((await fetch(`${app.base}/api/nope`)).status, 404);

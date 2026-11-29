@@ -60,11 +60,17 @@ export function guessPermission(path) {
   return GUESSED.find(([re]) => re.test(clean))?.[1] ?? null;
 }
 
+/** Security rule of the app: only repositories named gladys-… are ever reached. */
+export function isGladysRepoName(name) {
+  return /^gladys-/i.test(String(name ?? ''));
+}
+
 export class GitHubError extends Error {
-  constructor(message, { status, method, path, permission, data } = {}) {
+  constructor(message, { status, method, path, permission, data, retryAfter } = {}) {
     super(message);
     this.name = 'GitHubError';
     this.status = status;
+    this.retryAfter = retryAfter ?? null; // seconds, on a secondary rate limit
     this.method = method;
     this.path = path;
     this.permission = permission;
@@ -73,8 +79,12 @@ export class GitHubError extends Error {
 }
 
 export class GitHub {
-  constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = false } = {}) {
+  constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = false, onlyGladys = false, allowRepos = [] } = {}) {
     this.apiUrl = apiUrl;
+    // onlyGladys: every /repos/{owner}/{repo} call is refused unless the name starts
+    // with gladys- (or is in allowRepos, e.g. the official template).
+    this.onlyGladys = onlyGladys;
+    this.allowRepos = new Set(allowRepos.map((r) => String(r).toLowerCase()));
     // A string, or a function (the token can be changed from the web page).
     this.tokenSource = token;
     this.dryRun = dryRun;
@@ -94,6 +104,7 @@ export class GitHub {
    * `simulate`: value (or function) returned instead of a write in DRY_RUN.
    */
   async request(method, path, { body, allow = [], simulate, accept, raw = false } = {}) {
+    this.guard(method, path);
     const write = !['GET', 'HEAD'].includes(method);
     if (write && this.dryRun) {
       this.onSimulated?.({ method, path, body });
@@ -149,6 +160,26 @@ export class GitHub {
     throw this.error(method, path, response, data);
   }
 
+  /** Refuses a call to a repository not named gladys-… (when onlyGladys is on). */
+  guard(method, path) {
+    if (!this.onlyGladys) return;
+    let local = String(path);
+    if (/^https?:\/\//.test(local)) {
+      if (!this.apiUrl || !local.startsWith(this.apiUrl)) return; // another host (download links)
+      local = local.slice(this.apiUrl.length);
+    }
+    if (/^\/repositories\//.test(local)) {
+      throw new GitHubError('Accès refusé par l’appli : appel par identifiant de dépôt non autorisé.', { status: 403, method, path });
+    }
+    const match = /^\/repos\/([^/?#]+)\/([^/?#]+)/.exec(local);
+    if (!match) return;
+    const [, owner, repo] = match.map(decodeURIComponent);
+    if (isGladysRepoName(repo) || this.allowRepos.has(`${owner}/${repo}`.toLowerCase())) return;
+    const err = new GitHubError(`Accès refusé par l’appli : seuls les dépôts gladys-… sont autorisés (${owner}/${repo}).`, { status: 403, method, path });
+    err.blocked = true;
+    throw err;
+  }
+
   error(method, path, response, data) {
     const status = response.status;
     const apiMessage = typeof data === 'object' && data?.message ? data.message : '';
@@ -165,6 +196,11 @@ export class GitHub {
     ) {
       const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
       message = `Limite d'appels GitHub atteinte${reset ? `, réessayez après ${new Date(reset).toLocaleTimeString('fr-FR')}` : ''}.`;
+    } else if ((status === 403 || status === 429) && (/secondary rate limit/i.test(apiMessage) || response.headers.get('retry-after'))) {
+      // Too many writes close together (« secondary rate limit »): GitHub says how long to wait.
+      const wait = Number(response.headers.get('retry-after')) || 60;
+      message = `Limite secondaire de GitHub atteinte (trop d'actions rapprochées) : réessayez dans ${wait} s.`;
+      return new GitHubError(message, { status, method, path, data, retryAfter: wait });
     } else if ((status === 403 || status === 404) && permission) {
       message = permission;
     } else {

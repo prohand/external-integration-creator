@@ -21,7 +21,7 @@ import {
   verifyRegistration,
 } from './webauthn.js';
 
-const ISSUER = 'Gladys Integration Creator';
+const ISSUER = 'External Integration Studio';
 const FRESH_MS = 10 * 60_000; // "recent login": no password asked again
 const IP_HOST = /^(\d{1,3}(\.\d{1,3}){3}|\[.*\])$/;
 

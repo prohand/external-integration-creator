@@ -99,7 +99,7 @@ function client(app) {
     const res = await fetch(`${app.base}/api/${path}`, {
       method,
       headers: {
-        ...(method === 'GET' ? {} : { 'x-requested-with': 'integration-creator', 'content-type': 'application/json' }),
+        ...(method === 'GET' ? {} : { 'x-requested-with': 'integration-studio', 'content-type': 'application/json' }),
         ...(cookie ? { cookie } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -123,7 +123,7 @@ async function setupAdmin(app, c = client(app)) {
 
 async function enableTotp(c) {
   const { body } = await c.call('POST', 'account/totp/setup', {});
-  assert.match(body.uri, /^otpauth:\/\/totp\/Gladys%20Integration%20Creator%3Aalice\?secret=/);
+  assert.match(body.uri, /^otpauth:\/\/totp\/External%20Integration%20Studio%3Aalice\?secret=/);
   const code = totpNow(body.secret);
   const done = await c.call('POST', 'account/totp/enable', { code });
   assert.equal(done.status, 200, JSON.stringify(done.body));

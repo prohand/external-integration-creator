@@ -248,10 +248,15 @@ export const FEATURE_SECTIONS = {
 const NO_FEATURES_RULE =
   "- Sauf pour une intégration de type `calendar` ou `ai` (champ `type` du manifeste) : Gladys n'a ni déclencheurs, ni actions de scène, ni widgets pour ces types. Ne pas en écrire, retirer les exemples du modèle (entrées du manifeste, code, tests, documentation) et ignorer le reste de cette section.";
 
+// Other types than device (communication, weather, provider, tts…): optional (store schema).
+const OPTIONAL_FEATURES_RULE =
+  "- Pour les autres types que `device` (`communication`, `weather`, `provider`, `tts`…) : ces entrées sont facultatives. En écrire seulement si elles sont vraiment utiles (un `provider` doit en déclarer au moins une) ; sinon retirer les exemples du modèle (entrées du manifeste, code, tests, documentation).";
+
 export function featuresRules() {
   return `Déclencheurs, actions de scène et widgets (obligatoire) :
 
 ${NO_FEATURES_RULE}
+${OPTIONAL_FEATURES_RULE}
 - Le modèle n'en a que des exemples (\`motion_detected\`, \`identify_device\`, \`demo_status\`) : les **remplacer** par ceux de cette intégration, jamais les supprimer sans rien mettre à la place.
 - \`scene_triggers\` : au moins un déclencheur pour chaque événement utile du service ou des appareils (alerte, changement d'état, nouvelle donnée, appareil hors ligne…), avec des \`fields\` pour filtrer et des \`variables\` pour la scène.
 - \`scene_actions\` : une action pour chaque commande utile du service (rafraîchir, envoyer, activer…), avec ses \`fields\` et \`outputs\`.
@@ -290,6 +295,10 @@ export function claudeMdWithFeatures(text) {
   if (current.includes(FEATURES_MARK) && !current.includes(NO_FEATURES_RULE)) {
     // Rules written before the calendar and AI exception.
     current = current.replace(`${FEATURES_MARK} :\n\n`, `${FEATURES_MARK} :\n\n${NO_FEATURES_RULE}\n`);
+  }
+  if (current.includes(NO_FEATURES_RULE) && !current.includes(OPTIONAL_FEATURES_RULE)) {
+    // Rules written before the other types were made optional.
+    current = current.replace(`${NO_FEATURES_RULE}\n`, `${NO_FEATURES_RULE}\n${OPTIONAL_FEATURES_RULE}\n`);
   }
   if (!current.includes(FEATURES_MARK)) {
     const rules = featuresRules().trimEnd();
@@ -522,7 +531,7 @@ jobs:
 
 export function storeCheckWorkflow({ checkout, setupNode }) {
   return `# -----------------------------------------------------------------------------
-# Gladys store admission checks, started by External Integration Creator before a
+# Gladys store admission checks, started by External Integration Studio before a
 # release (the image check is skipped: the image does not exist yet).
 # -----------------------------------------------------------------------------
 name: Store check
@@ -576,9 +585,9 @@ export const ISSUE_CHECKLIST = [
   'SDK `@gladysassistant/integration-sdk` à sa dernière version',
   'Code de l’intégration (appareils, configuration) basé sur le SDK',
   'Code d’exemple du modèle retiré',
-  'Déclencheurs de scène (`scene_triggers`) propres à l’intégration, émis et testés (sauf type `calendar` ou `ai`)',
-  'Actions de scène (`scene_actions`) propres à l’intégration, testées (sauf type `calendar` ou `ai`)',
-  'Widget(s) de tableau de bord (`widgets`) propres à l’intégration, testés (sauf type `calendar` ou `ai`)',
+  'Déclencheurs de scène (`scene_triggers`) propres à l’intégration, émis et testés (sauf type `calendar` ou `ai` ; facultatif hors type `device`)',
+  'Actions de scène (`scene_actions`) propres à l’intégration, testées (sauf type `calendar` ou `ai` ; facultatif hors type `device`)',
+  'Widget(s) de tableau de bord (`widgets`) propres à l’intégration, testés (sauf type `calendar` ou `ai` ; facultatif hors type `device`)',
   '`transports` (`local` et/ou `cloud`) vérifiés',
   '`countries` déclarés si le service est limité à certains pays (sinon expliqué dans la PR)',
   'Tous les textes du manifeste en `en`, `fr`, `de` et `es`',
@@ -619,7 +628,7 @@ ${String(spec ?? '').trim() || '_Pas de cahier des charges détaillé._'}
 ${checklist.map((item) => `- [ ] ${item}`).join('\n')}
 
 ---
-_Issue créée par External Integration Creator._
+_Issue créée par External Integration Studio._
 `;
 }
 

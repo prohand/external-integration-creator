@@ -7,11 +7,13 @@
 // -----------------------------------------------------------------------------
 
 import { MANIFEST } from './features.js';
+import { isGladysRepoName } from '../github.js';
 
-const TOPICS = ['gladys-assistant-integration', 'gladys-integration-wip'];
+// Security rule: only repositories named gladys-… are looked at. GitHub lists
+// return every repository: the others are dropped at once, never shown nor read.
 const MAX_PAGES = 10; // 1000 repositories
 const PARALLEL = 8; // manifests read at the same time
-export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Creator';
+export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Studio';
 
 /** Name of the manifest: a string, or the French / English text. */
 function manifestName(manifest, fallback) {
@@ -73,17 +75,35 @@ export async function findCandidates(gh, owner, known) {
  * @param {string} owner - the target account, listed by findCandidates
  */
 export async function findShared(gh, owner, known) {
-  const repos = (await allPages(gh, '/user/repos?affiliation=collaborator,organization_member&sort=full_name'))
-    .filter((r) => String(r.owner?.login ?? '').toLowerCase() !== String(owner ?? '').toLowerCase())
-    .filter((r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain);
-  return gladysOf(gh, repos, known);
+  const all = (await allPages(gh, '/user/repos?affiliation=collaborator,organization_member&sort=full_name'))
+    .filter((r) => isGladysRepoName(r.name));
+  const target = String(owner ?? '').toLowerCase();
+  const canPush = (r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain;
+  // Every gladys-… repository seen is either offered or listed with the reason: never dropped silently.
+  const why = (r) => {
+    if (String(r.owner?.login ?? '').toLowerCase() === target) return 'du compte cible : voir l’onglet « Mon compte »';
+    if (known.has(String(r.full_name).toLowerCase())) return 'déjà dans Mes intégrations';
+    if (r.archived) return 'archivé';
+    if (r.fork) return 'fork';
+    if (!canPush(r)) return 'lecture seule : il faut le droit d’écriture (demandez-le au propriétaire)';
+    return null;
+  };
+  const notOffered = [];
+  const rest = [];
+  for (const r of all) {
+    const reason = why(r);
+    if (reason) notOffered.push({ repo: `${r.owner.login}/${r.name}`, reason });
+    else rest.push(r);
+  }
+  const found = await gladysOf(gh, rest, known);
+  return { ...found, seen: all.length, skipped: [...found.skipped, ...notOffered] };
 }
 
-/** gladys-… repositories (or with a Gladys topic) that have a manifest; `skipped`: the others, with the reason. */
+/** gladys-… repositories that have a manifest; `skipped`: the others, with the reason. */
 async function gladysOf(gh, list, known) {
   const repos = list
-    .filter((r) => !r.archived && !r.fork && !known.has(String(r.full_name).toLowerCase()))
-    .filter((r) => /^gladys-/i.test(r.name) || (r.topics ?? []).some((t) => TOPICS.includes(t)));
+    .filter((r) => isGladysRepoName(r.name))
+    .filter((r) => !r.archived && !r.fork && !known.has(String(r.full_name).toLowerCase()));
   // Every repository is checked (no limit), a few at a time.
   const read = new Array(repos.length);
   let next = 0;
@@ -131,7 +151,7 @@ async function gladysOf(gh, list, known) {
  * @param {import('../github.js').GitHub} gh
  */
 export async function listInvitations(gh) {
-  const list = await allPages(gh, '/user/repository_invitations');
+  const list = (await allPages(gh, '/user/repository_invitations')).filter((inv) => isGladysRepoName(inv.repository?.name));
   return list
     .map((inv) => ({
       id: inv.id,
@@ -149,9 +169,35 @@ export async function listInvitations(gh) {
     .sort((a, b) => Number(b.gladys) - Number(a.gladys) || a.repo.localeCompare(b.repo));
 }
 
-/** Accepts the invitation `id` of the user of the token. */
-export async function acceptInvitation(gh, id) {
-  await gh.request('PATCH', `/user/repository_invitations/${encodeURIComponent(id)}`);
+// Waits before a new try (seconds): GitHub sometimes answers 502/503 or a
+// « secondary rate limit » when several invitations are accepted in a row.
+// The request stays open meanwhile: no long wait, or a reverse proxy may cut it (502/504).
+export const ACCEPT_RETRY_DELAYS = [3, 10];
+const MAX_WAIT_SECONDS = 15;
+
+/** A temporary GitHub failure, worth a new try: 5xx, network, secondary rate limit. */
+function temporary(err) {
+  return !err.status || err.status >= 500 || Boolean(err.retryAfter);
+}
+
+/**
+ * Accepts the invitation `id` of the user of the token. A temporary failure is
+ * tried again after a pause; a 404 on a new try means the first one went
+ * through (GitHub accepted it, then failed to answer).
+ */
+export async function acceptInvitation(gh, id, { delays = ACCEPT_RETRY_DELAYS, sleep = (s) => new Promise((r) => setTimeout(r, s * 1000)) } = {}) {
+  const path = `/user/repository_invitations/${encodeURIComponent(id)}`;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await gh.request('PATCH', path, { allow: attempt ? [404] : [] });
+      return;
+    } catch (err) {
+      if (attempt >= delays.length || !temporary(err)) throw err;
+      const wait = err.retryAfter ?? delays[attempt];
+      if (wait > MAX_WAIT_SECONDS) throw err; // « réessayez dans N s »: the person tries again later
+      await sleep(wait);
+    }
+  }
 }
 
 /**
@@ -192,8 +238,8 @@ export async function importFields(gh, owner, repoName, { createIssue = true } =
       const { data } = await gh.post(`${repoPath}/issues`, {
         title: IMPORT_ISSUE_TITLE,
         body:
-          'Issue de suivi des demandes à Claude envoyées depuis External Integration Creator ' +
-          '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Creator._\n',
+          'Issue de suivi des demandes à Claude envoyées depuis External Integration Studio ' +
+          '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Studio._\n',
       });
       issue = { number: data.number, url: data.html_url };
     }

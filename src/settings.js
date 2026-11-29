@@ -116,7 +116,7 @@ export function validateSettingsUpdate(body) {
   }
   if (body.referenceRepo !== undefined) {
     const repo = parseReferenceRepo(body.referenceRepo);
-    if (repo === null) throw new ApiError(400, 'Dépôt de référence invalide : écrivez propriétaire/dépôt (ex. mon-compte/gladys-mon-integration).');
+    if (repo === null) throw new ApiError(400, 'Dépôt de référence invalide : écrivez propriétaire/dépôt d’un dépôt gladys-… (ex. mon-compte/gladys-mon-integration).');
     settings.referenceRepo = repo;
   }
   if (body.claudeModel !== undefined) {

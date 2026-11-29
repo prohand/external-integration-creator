@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// External Integration Creator — browser side. Plain JavaScript, no build step.
+// External Integration Studio — browser side. Plain JavaScript, no build step.
 // Every text coming from the tracker, the forum or GitHub is inserted with
 // textContent (see `h()`), never with innerHTML.
 // -----------------------------------------------------------------------------
@@ -915,7 +915,7 @@ async function showLaunch(key) {
         h('legend', {}, 'Nom'),
         field('Nom affiché dans Gladys', nameInput, { error: errorEl('displayName') }),
         field('Nom du dépôt GitHub', repoInput, {
-          hint: 'Préfixe gladys- + nom, modifiable.',
+          hint: 'Commence obligatoirement par gladys- (l’appli ne travaille que sur ces dépôts).',
           error: errorEl('repoName'),
         }),
         preview,
@@ -1674,7 +1674,8 @@ async function showBatch(id) {
 }
 
 // « Mes intégrations »: filters kept while moving between pages.
-const mine = { search: '', phase: '', list: [], features: {}, featuresError: null, todo: {} };
+// scope 'own': my repositories by default, the ones in collaboration one choice away.
+const mine = { search: '', phase: '', scope: 'own', list: [], features: {}, featuresError: null, todo: {} };
 
 const PHASES = {
   running: 'Lancement ou publication en cours',
@@ -1796,7 +1797,11 @@ function featCell(integ) {
   const keys = ['scene_triggers', 'scene_actions', 'widgets'];
   const lacking = keys.filter((k) => !(f[k]?.count > 0));
   const detail = keys.map((k) => `${FEATURE_LABELS[k][0]} : ${f[k]?.count ? f[k].keys.join(', ') : 'aucun'}`).join('\n');
-  if (lacking.length) {
+  // Not a device integration (communication, weather…): optional, never « missing ».
+  if (f.required === false && lacking.length === keys.length) {
+    return h('span', { class: 'muted small', title: `Intégration de type « ${f.type} » : déclencheurs, actions de scène et widgets facultatifs` }, 'Facultatif');
+  }
+  if (lacking.length && f.required !== false) {
     const names = lacking.map((k) => FEATURE_LABELS[k][0].toLowerCase());
     const text = lacking.length === 3 ? 'Aucun décl., action ni widget' : `${names.join(', ')} manquant${lacking.length > 1 ? 's' : ''}`;
     return h('span', { class: 'feat feat-missing', title: detail }, text.charAt(0).toUpperCase() + text.slice(1));
@@ -2245,7 +2250,12 @@ function invitationsView(invitations, reload) {
   all?.addEventListener('click', async () => {
     all.disabled = true;
     let ok = 0;
-    for (const r of open) if (await accept(r.inv, r.button)) ok += 1;
+    for (const [i, r] of open.entries()) {
+      // A short pause between two accepts: GitHub limits writes close together.
+      if (i) await new Promise((resolve) => setTimeout(resolve, 1500));
+      all.textContent = `Acceptation ${i + 1} / ${open.length}…`;
+      if (await accept(r.inv, r.button)) ok += 1;
+    }
     notify(`${ok} invitation(s) acceptée(s) sur ${open.length}.`, { tone: ok === open.length ? 'ok' : 'warn' });
     reload();
     loadInvitations();
@@ -2258,16 +2268,20 @@ function importChooser(found) {
   // gladys-… repositories not offered (no manifest, read error): listed, never silently dropped.
   const skipped = found.skipped?.length
     ? h('details', { class: 'small import-skipped' },
-        h('summary', {}, `${found.skipped.length} dépôt${found.skipped.length > 1 ? 's' : ''} gladys-… non proposé${found.skipped.length > 1 ? 's' : ''}`),
+        h('summary', {}, `${found.skipped.length} dépôt${found.skipped.length > 1 ? 's' : ''} non proposé${found.skipped.length > 1 ? 's' : ''} : voir pourquoi`),
         h('ul', {}, found.skipped.map((s) => h('li', {}, h('strong', {}, s.repo), ` : ${s.reason}`))))
     : null;
   const shared = found.scope === 'shared';
   const intro = h('p', { class: 'muted small' },
     shared
-      ? `Dépôts d’autres comptes que ${found.owner} sur lesquels votre jeton GitHub peut pousser (collaborateur, membre d’une organisation). Ils seront marqués « Collaborateur » dans la liste.`
+      ? `Dépôts d’autres comptes que ${found.owner} sur lesquels votre jeton GitHub peut pousser (collaborateur, membre d’une organisation). Ils seront marqués « Collaborateur » dans la liste. Votre jeton voit ${found.seen ?? 0} dépôt${found.seen > 1 ? 's' : ''} où vous êtes collaborateur ou membre.`
       : `Dépôts de ${found.owner} pas encore suivis ici. Une intégration déjà publiée sera annoncée comme mise à jour.`);
+  const fineGrained = shared && found.fineGrained
+    ? h('div', { class: 'alert alert-warn small' },
+        'Votre jeton GitHub est fine-grained : GitHub ne lui montre que les dépôts de son propriétaire, jamais ceux d’autres comptes. Pour voir les dépôts en collaboration, utilisez un jeton classique (ghp_…) avec les scopes repo et workflow (voir le README, « Accepter les invitations »).')
+    : null;
   if (!found.candidates.length) {
-    return h('div', {}, intro,
+    return h('div', {}, intro, fineGrained,
       emptyState('inbox', 'Rien à importer', shared ? 'Aucune autre intégration Gladys avec vos droits : voyez aussi l’onglet « Invitations ».' : `Toutes les intégrations Gladys de ${found.owner} sont déjà dans la liste.`),
       skipped);
   }
@@ -2333,6 +2347,7 @@ function importChooser(found) {
     'div',
     {},
     intro,
+    fineGrained,
     boxes.length > 8 ? filter : null,
     h('div', { class: 'import-tools' },
       counter,
@@ -2915,7 +2930,8 @@ async function showSettings() {
     }
   };
   const sections = [
-    ['reglages-github', 'GitHub'],
+    ['reglages-jetons', 'Jetons communs'],
+    ['reglages-depots', 'Nouveaux dépôts'],
     ['reglages-claude', 'Claude'],
     ['reglages-auto', 'Automatisation'],
     ['reglages-forum', 'Forum'],
@@ -2954,23 +2970,45 @@ async function showSettings() {
     h(
       'form',
       { class: 'launch-form settings-form', onsubmit: onSubmit, oninput: changed, onchange: changed, onclick: () => setTimeout(changed), inert: !admin },
+      // Shared tokens apart: the settings below them count for every launch, whatever the token.
       h(
         'fieldset',
-        { id: 'reglages-github' },
-        h('legend', {}, 'GitHub'),
-        authDisabled()
-          ? null
-          : h('p', { class: 'muted small' }, 'Chacun peut mettre son propre jeton GitHub et son compte cible dans « Mon compte » : ses lancements les utilisent. Les réglages ci-dessous servent aux personnes qui n’en ont pas.'),
+        { id: 'reglages-jetons' },
+        h('legend', {}, 'Jetons communs'),
+        h('p', { class: 'muted small' },
+          authDisabled()
+            ? 'Les jetons utilisés par l’appli.'
+            : 'Seulement pour les personnes qui n’ont pas mis leurs jetons dans « Mon compte ». De préférence, chacun met les siens : ses lancements utilisent alors son compte GitHub et son abonnement Claude.'),
+        h('h3', { class: 'settings-sub' }, 'GitHub'),
         secretField(
-          'Jeton GitHub commun (fine-grained)',
+          'Jeton GitHub commun',
           'githubToken',
           settings.githubTokenSet,
-          `github_pat_… Les droits nécessaires sont listés dans le README. Jamais réaffiché.${settings.githubTokenHint ? ` Enregistré : ${settings.githubTokenHint}.` : ''}`,
+          `github_pat_… (fine-grained) ou ghp_… (classique : nécessaire pour accepter les invitations et voir les dépôts en collaboration). Les droits sont listés dans le README. Jamais réaffiché.${settings.githubTokenHint ? ` Enregistré : ${settings.githubTokenHint}.` : ''}`,
           values,
         ),
         field('Compte ou organisation cible (commun)', text('owner', { placeholder: 'ex. mon-compte' }), {
           hint: 'Vide = le compte du jeton GitHub utilisé.',
         }),
+        h('h3', { class: 'settings-sub' }, 'Claude (abonnement Pro, Max, Team ou Enterprise)'),
+        secretField(
+          'Jeton Claude commun',
+          'claudeToken',
+          settings.claudeTokenSet,
+          `Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token », la ligne qui commence par sk-ant-oat01-). Jamais réaffiché.${settings.claudeTokenHint ? ` Enregistré : ${settings.claudeTokenHint}.` : ''}`,
+          values,
+        ),
+        settings.claudeTokenBadFormat
+          ? h('div', { class: 'alert alert-error' }, `Le jeton commun enregistré (${settings.claudeTokenHint}) n’a pas le format d’un jeton Claude (sk-ant-oat01-…) : remplacez-le.`)
+          : null,
+        admin && settings.claudeTokenSet ? claudeTester({ target: 'shared' }) : null,
+        admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
+      ),
+      h(
+        'fieldset',
+        { id: 'reglages-depots' },
+        h('legend', {}, 'Nouveaux dépôts'),
+        h('p', { class: 'muted small' }, 'Pour tous les lancements, quel que soit le jeton GitHub utilisé.'),
         field('Dépôt de référence (CI et options du dépôt)', text('referenceRepo', { placeholder: 'ex. mon-compte/gladys-mon-integration', spellcheck: 'false' }), {
           hint: 'Facultatif. Vide = CI du modèle et config/repo-settings.json. Sinon, chaque nouveau dépôt reprend de ce dépôt : workflows (.github/workflows), Dependabot, options de fusion, sécurité, permissions des Actions et étiquettes. Le jeton GitHub doit pouvoir le lire. Modifiable à chaque lancement.',
         }),
@@ -3001,22 +3039,8 @@ async function showSettings() {
       h(
         'fieldset',
         { id: 'reglages-claude' },
-        h('legend', {}, 'Claude : jeton commun (abonnement Pro, Max, Team ou Enterprise)'),
-        authDisabled()
-          ? null
-          : h('p', { class: 'muted small' }, 'De préférence, chacun met son propre jeton dans « Mon compte » : ses lancements utilisent alors son abonnement. Le jeton commun ne sert qu’aux personnes qui n’en ont pas.'),
-        secretField(
-          'Jeton Claude commun',
-          'claudeToken',
-          settings.claudeTokenSet,
-          `Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token », la ligne qui commence par sk-ant-oat01-). Jamais réaffiché.${settings.claudeTokenHint ? ` Enregistré : ${settings.claudeTokenHint}.` : ''}`,
-          values,
-        ),
-        settings.claudeTokenBadFormat
-          ? h('div', { class: 'alert alert-error' }, `Le jeton commun enregistré (${settings.claudeTokenHint}) n’a pas le format d’un jeton Claude (sk-ant-oat01-…) : remplacez-le.`)
-          : null,
-        admin && settings.claudeTokenSet ? claudeTester({ target: 'shared' }) : null,
-        admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
+        h('legend', {}, 'Claude'),
+        h('p', { class: 'muted small' }, 'Pour toutes les intégrations, quel que soit le jeton Claude utilisé (le vôtre ou le commun).'),
         field(
           'Nombre de tours maximum par exécution',
           h('input', {

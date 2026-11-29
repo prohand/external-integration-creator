@@ -85,6 +85,9 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     addRepo,
     shared: new Map(), // "owner/repo" (lower case) -> permissions of the token's user (collaborator)
     invitations: [], // { id, full, inviter, permissions } waiting for the token's user
+    // Answers to the next invitation accepts, before the normal one:
+    // { status, accept?: true (GitHub accepted it anyway), headers?, message? }
+    inviteFailures: [],
     tokens: {}, // other tokens accepted: token -> login
     authors: [], // every write: { method, path, login }
   };
@@ -271,6 +274,14 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     let inv = /^\/user\/repository_invitations\/(\d+)$/.exec(path);
     if (inv && method === 'PATCH') {
       const found = fake.invitations.find((i) => i.id === Number(inv[1]));
+      const failure = fake.inviteFailures.shift();
+      if (failure) {
+        if (failure.accept && found) {
+          fake.invitations = fake.invitations.filter((i) => i !== found);
+          fake.shared.set(found.full.toLowerCase(), { push: true, admin: false });
+        }
+        return { status: failure.status, headers: failure.headers, body: { message: failure.message ?? 'Server Error' } };
+      }
       if (!found) return { status: 404, body: { message: 'Not Found' } };
       fake.invitations = fake.invitations.filter((i) => i !== found);
       fake.shared.set(found.full.toLowerCase(), { push: true, admin: false });

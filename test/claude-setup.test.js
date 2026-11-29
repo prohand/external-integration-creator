@@ -28,7 +28,7 @@ function client(app) {
   return async (method, path, body) => {
     const res = await fetch(`${app.base}/api/${path}`, {
       method,
-      headers: { 'x-requested-with': 'integration-creator', 'content-type': 'application/json', cookie },
+      headers: { 'x-requested-with': 'integration-studio', 'content-type': 'application/json', cookie },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const set = res.headers.get('set-cookie');

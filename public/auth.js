@@ -128,7 +128,7 @@ async function withPassword(fn) {
 
 /** Shows the recovery codes once, with copy and download buttons. */
 function recoveryBox(codes, { onDone, doneLabel = 'J’ai mis mes codes en lieu sûr' } = {}) {
-  const text = `Codes de secours — External Integration Creator (${currentUser()?.username ?? ''})\n` +
+  const text = `Codes de secours — External Integration Studio (${currentUser()?.username ?? ''})\n` +
     'Chaque code ne sert qu’une fois.\n\n' + codes.join('\n') + '\n';
   const download = h('a', { class: 'button small', download: 'codes-de-secours.txt' }, 'Télécharger (.txt)');
   download.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
@@ -366,7 +366,7 @@ function showSetup() {
   authCard(
     'Première installation',
     h('p', {}, 'Créez le compte administrateur. Le code d’installation est affiché dans les journaux du conteneur :'),
-    h('pre', { class: 'cmd' }, 'docker compose logs external-integration-creator | grep installation'),
+    h('pre', { class: 'cmd' }, 'docker compose logs external-integration-studio | grep installation'),
     h(
       'form',
       {

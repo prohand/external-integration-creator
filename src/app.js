@@ -109,6 +109,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const githubSource = (userId) =>
     userId && auth.findUser(userId)?.githubToken ? 'personal' : githubToken() ? 'shared' : null;
   const ownerSettingFor = (userId) => (userId && auth.findUser(userId)?.githubOwner) || db.state.settings?.owner || '';
+  // Security: the app only ever reaches repositories named gladys-… (and the official template).
+  const gladysOnly = { onlyGladys: true, allowRepos: [`${config.template.owner}/${config.template.repo}`] };
   const ghClients = new Map();
   /** GitHub client with the token of a person (null = the shared token). */
   function ghFor(userId, { etags = false } = {}) {
@@ -116,7 +118,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!ghClients.has(key)) {
       ghClients.set(
         key,
-        new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, etags }),
+        new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, etags, ...gladysOnly }),
       );
     }
     return ghClients.get(key);
@@ -219,6 +221,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
           timeoutMs: config.httpTimeoutMs,
           dryRun: Boolean(integ.simulate),
           onSimulated: ({ method, path }) => addLine(`Simulation : ${method} ${path}`),
+          ...gladysOnly,
         }),
         config,
         settings: { ...state.settings },
@@ -1034,7 +1037,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       title,
       head: snap.branch,
       base: integ.defaultBranch || 'main',
-      body: `${integ.issueNumber ? `Closes #${integ.issueNumber}\n\n` : ''}Pull request ouverte par External Integration Creator.`,
+      body: `${integ.issueNumber ? `Closes #${integ.issueNumber}\n\n` : ''}Pull request ouverte par External Integration Studio.`,
     });
     monitor.soon(integ.id, 1000);
     return { url: data.html_url, number: data.number };
@@ -1204,8 +1207,15 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     needGithubToken(who);
     const owner = await resolveOwner(who.user.id);
     if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
-    const find = query.get('scope') === 'shared' ? findShared : findCandidates;
-    return { owner, scope: query.get('scope') === 'shared' ? 'shared' : 'owner', ...(await find(ghFor(who.user.id), owner, knownRepos())) };
+    const shared = query.get('scope') === 'shared';
+    const find = shared ? findShared : findCandidates;
+    return {
+      owner,
+      scope: shared ? 'shared' : 'owner',
+      // A fine-grained token only sees the repositories of its own resource owner: never those of other accounts.
+      fineGrained: githubTokenFor(who.user.id).startsWith('github_pat_'),
+      ...(await find(ghFor(who.user.id), owner, knownRepos())),
+    };
   });
 
   // Invitations to collaborate waiting for the token's user (« Invitations » tab).
@@ -1215,7 +1225,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       return { invitations: await listInvitations(ghFor(who.user.id)) };
     } catch (err) {
       if (err.status === 403 || err.status === 404) {
-        throw new ApiError(400, `GitHub refuse la lecture des invitations avec ce jeton (${err.message}). Il faut un jeton « classic » avec le droit repo.`);
+        throw new ApiError(400, `GitHub refuse la lecture des invitations avec ce jeton (${err.message}). Utilisez un jeton classique (ghp_…) avec le scope repo : voir le README, « Accepter les invitations ».`);
       }
       throw err;
     }
@@ -1225,7 +1235,18 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     needGithubToken(who);
     if (!/^\d+$/.test(params.id)) throw new ApiError(400, 'Invitation invalide.');
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est accepté.');
-    await acceptInvitation(ghFor(who.user.id), params.id);
+    // Security: only an invitation to a gladys-… repository (the list only has those).
+    const invitation = (await listInvitations(ghFor(who.user.id))).find((i) => String(i.id) === params.id);
+    if (!invitation) throw new ApiError(404, 'Invitation introuvable : seules les invitations à un dépôt gladys-… sont prises en compte.');
+    try {
+      await acceptInvitation(ghFor(who.user.id), params.id);
+    } catch (err) {
+      // GitHub does not let a fine-grained token accept an invitation, whatever its permissions.
+      if ((err.status === 403 || err.status === 404) && githubTokenFor(who.user.id).startsWith('github_pat_')) {
+        throw new ApiError(400, 'GitHub ne permet pas d’accepter une invitation avec un jeton fine-grained (github_pat_…) : il faut un jeton classique (ghp_…) avec le scope repo. Voir le README, « Accepter les invitations ». Ou acceptez-la sur GitHub (lien « Voir »).');
+      }
+      throw err;
+    }
     return { ok: true };
   });
 
@@ -1556,7 +1577,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       // (custom header = no cross-site form, no simple CORS request).
       if (!['GET', 'HEAD'].includes(req.method)) {
         const site = req.headers['sec-fetch-site'];
-        if (req.headers['x-requested-with'] !== 'integration-creator' || site === 'cross-site') {
+        if (req.headers['x-requested-with'] !== 'integration-studio' || site === 'cross-site') {
           return send(req, res, 403, { error: 'Requête refusée.' });
         }
       }

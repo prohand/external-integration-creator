@@ -1,8 +1,8 @@
 // -----------------------------------------------------------------------------
 // Emergency commands, run with the app STOPPED (both write state.json):
 //   docker compose stop
-//   docker compose run --rm external-integration-creator node src/cli.js users
-//   docker compose run --rm external-integration-creator node src/cli.js reset <name>
+//   docker compose run --rm external-integration-studio node src/cli.js users
+//   docker compose run --rm external-integration-studio node src/cli.js reset <name>
 //   docker compose start
 // "reset": new temporary password, 2nd factors removed, account re-enabled,
 // sessions closed. The person then sets a new password and a 2nd factor.
