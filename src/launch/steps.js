@@ -369,7 +369,7 @@ async function stepWatch(ctx) {
     await ctx.gh.delete(path, { allow: [404] });
     ctx.integ.watchedUpTo ??= 0;
     return {
-      message: `${sim(ctx)}Suivi : issues et pull requests seulement (abonnement à chacune, vérifié toutes les 10 minutes). Les alertes de sécurité s’activent à la main : rappel dans « Mes intégrations ».`,
+      message: `${sim(ctx)}Suivi : issues et pull requests seulement (abonnement à chacune, vérifié toutes les 30 minutes). Les alertes de sécurité s’activent à la main : rappel dans « Mes intégrations ».`,
     };
   }
   if (mode === 'participating') {

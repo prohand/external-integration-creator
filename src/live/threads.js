@@ -4,12 +4,12 @@
 // participation and @mentions), and the account of the GitHub token is
 // subscribed to each issue and pull request of the repository, as they come
 // (tracking issue, Claude's pull request, Dependabot security updates,
-// contributions…). Checked every 10 minutes, one request per repository.
+// contributions…). Checked every 30 minutes, one request per repository.
 // -----------------------------------------------------------------------------
 
 import { log } from '../log.js';
 
-export const THREADS_POLL_MS = 10 * 60_000;
+export const THREADS_POLL_MS = 30 * 60_000;
 
 const SUBSCRIBE = `mutation($id: ID!) {
   updateSubscription(input: { subscribableId: $id, state: SUBSCRIBED }) { subscribable { viewerSubscription } }
@@ -56,7 +56,9 @@ export class ThreadWatcher {
     if (this.running) return this.running;
     this.running = (async () => {
       for (const integ of this.targets()) {
-        if (!this.ghFor(integ).token) continue;
+        const gh = this.ghFor(integ);
+        // Few GitHub calls left: wait for the reset (what a person clicks goes first).
+        if (!gh.token || gh.lowQuota?.()) continue;
         try {
           await this.check(integ);
         } catch (err) {

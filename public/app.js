@@ -330,8 +330,9 @@ function renderDashboard() {
     ),
     data.warning ? h('div', { class: 'alert alert-warn' }, data.warning) : null,
     totals,
-    h('div', { id: 'columns', class: 'columns' }),
+    // Above the columns, stuck to the top while scrolling: always in sight.
     h('div', { id: 'batch-bar' }),
+    h('div', { id: 'columns', class: 'columns' }),
   );
   renderColumns();
   renderBatchBar();
@@ -1366,7 +1367,7 @@ function featuresRequestLine(integ) {
   const state = published
     ? `nouvelle version v${integ.release.version} publiée.`
     : last
-      ? `${last.text ?? last.outcome}${integ.featuresFinish.follow ? ' Suivi automatique toutes les 2 minutes.' : ''} (vérifié à ${fmtTime(last.at)})`
+      ? `${last.text ?? last.outcome}${integ.featuresFinish.follow ? ' Suivi automatique toutes les 10 minutes.' : ''} (vérifié à ${fmtTime(last.at)})`
       : integ.release
         ? 'en attente de Claude. « Terminer » dans « Mes intégrations » ouvre sa pull request, fusionne et publie.'
         : 'en attente de Claude.';
@@ -1740,7 +1741,7 @@ async function finishOne(integ) {
   const done = await api(`launches/${integ.id}/features/finish`, { method: 'POST' });
   if (done.simulated) return 'mode simulation, rien n’a été fait';
   mine.features[integ.id] = { ...mine.features[integ.id], finish: done, follow: done.follow };
-  return `${done.text}${done.follow ? ' Suivi automatique jusqu’à la publication (toutes les 2 minutes).' : ''}`;
+  return `${done.text}${done.follow ? ' Suivi automatique jusqu’à la publication (toutes les 10 minutes).' : ''}`;
 }
 
 /** « Terminer » for a whole batch (one forum message once they are all out): one line per integration. */
@@ -1811,6 +1812,7 @@ function featCell(integ) {
   const f = mine.features[integ.id];
   if (!f) return h('span', { class: 'muted small' }, mine.featuresError ? '?' : 'lecture…');
   if (f.gone) return h('span', { class: 'feat feat-missing', title: f.error }, 'Dépôt supprimé');
+  if (f.error && /^Limite (d'appels|secondaire)|injoignable/.test(f.error)) return h('span', { class: 'muted small', title: f.error }, 'GitHub indisponible');
   if (f.error) return h('span', { class: 'muted small', title: f.error }, 'Manifeste illisible');
   if (f.applies === false) {
     return h('span', { class: 'muted small', title: `Intégration de type « ${f.type} » : Gladys n’a ni déclencheurs, ni actions de scène, ni widgets pour ce type` }, 'Sans objet');
@@ -2449,7 +2451,8 @@ async function showMine() {
     setView(head(), errorBox(err.message));
     return;
   }
-  if (state.status?.owner === undefined) state.status = await api('status').catch(() => state.status);
+  // Owner unknown (GitHub did not answer at login): asked again, or the « Les miens » filter would keep everything.
+  if (!state.status?.owner) state.status = await api('status').catch(() => state.status);
   mine.owner = state.status?.owner ?? null;
   const batches = await api('batches').catch(() => []);
   const batchList = batches.length
@@ -2987,6 +2990,13 @@ async function showSettings() {
       { label: 'Jeton GitHub commun', value: settings.githubTokenSet ? 'Réglé' : 'Non réglé', tone: settings.githubTokenSet ? 'ok' : undefined },
       { label: 'Jeton Claude commun', value: settings.claudeTokenSet ? 'Réglé' : 'Non réglé', tone: settings.claudeTokenSet ? 'ok' : undefined },
       { label: 'Mode simulation', value: s.dryRun ? 'Oui (DRY_RUN)' : 'Non', tone: s.dryRun ? 'warn' : undefined },
+      s.githubQuota
+        ? {
+            label: 'Appels GitHub restants',
+            value: `${s.githubQuota.remaining}${s.githubQuota.limit ? ` / ${s.githubQuota.limit}` : ''}${s.githubQuota.resetAt ? ` · remis à zéro à ${fmtTime(new Date(s.githubQuota.resetAt).toISOString())}` : ''}`,
+            tone: s.githubQuota.remaining < 500 ? 'warn' : 'ok',
+          }
+        : null,
       { label: 'Cache des sources', value: `${s.cacheMinutes} min` },
       { label: 'Version', value: s.version },
     ]),

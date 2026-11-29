@@ -69,3 +69,42 @@ test('a 403 without the permission header names the usual permission of the call
   assert.equal(guessPermission('/repos/a/b/contents/x'), null);
   assert.match(describePermissions(guessPermission('/repos/a/b/subscription')), /Watching \(dans « Account permissions » du jeton\) \(écriture\)/);
 });
+
+test('the GitHub quota of a token is followed: background work waits below the reserve', async () => {
+  const { createServer } = await import('node:http');
+  const { RESERVE_CALLS } = await import('../src/github.js');
+  let remaining = 4200;
+  const reset = Math.floor(Date.now() / 1000) + 600;
+  const server = createServer((req, res) => {
+    const headers = { 'content-type': 'application/json', 'x-ratelimit-limit': '5000', 'x-ratelimit-reset': String(reset), 'x-ratelimit-resource': 'core' };
+    if (remaining <= 0) {
+      res.writeHead(403, { ...headers, 'x-ratelimit-remaining': '0' });
+      return res.end(JSON.stringify({ message: 'API rate limit exceeded' }));
+    }
+    res.writeHead(200, { ...headers, 'x-ratelimit-remaining': String(remaining) });
+    res.end(JSON.stringify({ login: 'alice' }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const a = new GitHub({ apiUrl: url, token: 'quota-token' });
+    const b = new GitHub({ apiUrl: url, token: 'quota-token', etags: true }); // same token, another client
+    const other = new GitHub({ apiUrl: url, token: 'other-token' });
+    assert.equal(a.quota(), null, 'nothing known before the first call');
+    await a.get('/user');
+    assert.deepEqual(b.quota(), { remaining: 4200, limit: 5000, resetAt: reset * 1000 }, 'shared by the clients of one token');
+    assert.equal(b.lowQuota(), false);
+    remaining = RESERVE_CALLS - 1;
+    await a.get('/user');
+    assert.equal(b.lowQuota(), true, 'below the reserve');
+    assert.equal(other.lowQuota(), false, 'another token is not concerned');
+    remaining = 0;
+    await assert.rejects(a.get('/user'), (err) => {
+      assert.match(err.message, /^Limite d'appels GitHub atteinte \(5000 par heure pour ce jeton\), réessayez après /);
+      return true;
+    });
+    assert.equal(a.quota().remaining, 0);
+  } finally {
+    server.close();
+  }
+});

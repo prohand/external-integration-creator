@@ -604,3 +604,18 @@ test('an integration whose repository was deleted on GitHub is shown as such and
     await world.close();
   }
 });
+
+test('import: when the GitHub account of the token cannot be read, the reason is said (not « réglez le compte »)', async () => {
+  const world = await startWorld();
+  try {
+    world.github.deny['GET /user'] = 'metadata=read';
+    for (const path of ['import/candidates', 'import/candidates?scope=shared']) {
+      const res = await world.call('GET', path);
+      assert.equal(res.status, 502, path);
+      assert.match(res.body.error, /^Compte GitHub du jeton illisible : /);
+      assert.doesNotMatch(res.body.error, /Réglez le compte/);
+    }
+  } finally {
+    await world.close();
+  }
+});
