@@ -2,9 +2,12 @@
 # runtime dependency (libsodium-wrappers, added with the GitHub launch steps).
 FROM node:22-alpine
 
+# TZ: the times written by the server (« réessayez après 21:58 »…) are in this
+# time zone; set TZ in .env for another one (e.g. Europe/Brussels, America/Montreal).
 ENV NODE_ENV=production \
     PORT=3000 \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    TZ=Europe/Paris
 
 WORKDIR /app
 
