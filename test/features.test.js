@@ -422,6 +422,39 @@ test('every Gladys repository is offered for import, even more than 100, and the
   }
 });
 
+test('Gladys repositories of other accounts where I can push, and invitations to accept, can be imported', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const manifest = withFeatures(TEMPLATE_MANIFEST, {});
+    gh.addRepo('bob/gladys-pool', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('bob/gladys-readonly', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('carol/gladys-garden', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('carol/website', { 'README.md': '# site\n' });
+    gh.shared.set('bob/gladys-pool', { push: true, admin: false });
+    gh.shared.set('bob/gladys-readonly', { push: false, pull: true });
+    gh.invitations.push({ id: 7, full: 'carol/gladys-garden', inviter: 'carol', permissions: 'write' }, { id: 8, full: 'carol/website', inviter: 'carol', permissions: 'read' });
+
+    const shared = (await world.call('GET', 'import/candidates?scope=shared')).body;
+    assert.equal(shared.scope, 'shared');
+    assert.deepEqual(shared.candidates.map((c) => `${c.owner}/${c.repoName}`), ['bob/gladys-pool'], 'only where I can push');
+
+    const { invitations } = (await world.call('GET', 'import/invitations')).body;
+    assert.deepEqual(invitations.map((i) => [i.repo, i.gladys]), [['carol/gladys-garden', true], ['carol/website', false]]);
+    assert.equal((await world.call('POST', 'import/invitations/7/accept')).status, 200);
+    assert.equal((await world.call('GET', 'import/invitations')).body.invitations.length, 1);
+    const after = (await world.call('GET', 'import/candidates?scope=shared')).body;
+    assert.deepEqual(after.candidates.map((c) => c.repoName).sort(), ['gladys-garden', 'gladys-pool']);
+    assert.equal((await world.call('POST', 'import/invitations/abc/accept')).status, 400);
+
+    const imported = await world.call('POST', 'import', { repos: ['bob/gladys-pool'] });
+    assert.equal(imported.body.results[0].status, 'imported', imported.body.results[0].message);
+    assert.deepEqual((await world.call('GET', 'import/candidates?scope=shared')).body.candidates.map((c) => c.repoName), ['gladys-garden']);
+  } finally {
+    await world.close();
+  }
+});
+
 test('existing Gladys repositories not launched here are imported, then updated and announced as an update', async () => {
   const world = await startWorld();
   try {
