@@ -1,3 +1,4 @@
+import { GitHub } from '../src/github.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -248,7 +249,14 @@ test('published integration: Claude’s branch without pull request is read, the
     assert.deepEqual(list.missing, []);
     assert.equal(list.request.pending, true);
 
-    // Automatic end of development (every 5 minutes): the pull request is opened.
+    // Automatic end of development (every 5 minutes), at the pace of the follow-up
+    // after « Terminer » (10 minutes): nothing just after the click above…
+    await world.app.autopilot.checkAll();
+    assert.equal(world.app.db.read().integrations.find((i) => i.id === id).featuresFinish.last.outcome, 'nothing');
+    // …the pull request is opened once 10 minutes are past.
+    await world.app.db.update((s) => {
+      s.integrations.find((i) => i.id === id).featuresFinish.last.at = new Date(Date.now() - 11 * 60_000).toISOString();
+    });
     await world.app.autopilot.checkAll();
     assert.equal(world.app.db.read().integrations.find((i) => i.id === id).featuresFinish.last.outcome, 'pr-opened');
     // « Terminer » (button): CI, merge, new version.
@@ -572,6 +580,40 @@ test('updates asked in batch: one forum message for the whole batch, once they a
     assert.equal(last.length, 1, last.join('\n----\n'));
     assert.match(last[0], /^Mises à jour de 2 intégrations 🔄\n\n- \*\*Oral-B\*\* v.*\n- \*\*Velux\*\* v/);
   } finally {
+    await world.close();
+  }
+});
+
+test('import: the GitHub hourly limit stops the import, the rest is not tried (no call wasted)', async () => {
+  const world = await startWorld();
+  const gh = world.github;
+  try {
+    const manifest = withFeatures(TEMPLATE_MANIFEST, {});
+    for (const name of ['gladys-alpha', 'gladys-beta', 'gladys-gamma']) gh.addRepo(`alice/${name}`, { 'gladys-assistant-integration.json': manifest });
+    gh.rateLimited = (method, path) => path.startsWith('/repos/alice/gladys-beta');
+    const first = (await world.call('POST', 'import', { repos: ['alice/gladys-alpha', 'alice/gladys-beta', 'alice/gladys-gamma'] })).body;
+    assert.deepEqual(first.results.map((r) => r.status), ['imported', 'error', 'error']);
+    assert.match(first.results[1].message, /^Limite d'appels GitHub atteinte/);
+    assert.ok(!first.results[1].notTried);
+    assert.equal(first.results[2].notTried, true);
+    assert.match(first.results[2].message, /^non tenté : Limite d'appels GitHub atteinte/);
+    assert.match(first.stopped, /^Limite d'appels GitHub atteinte/);
+
+    // Next batch: the limit is known, nothing is sent to GitHub.
+    const calls = gh.calls;
+    const next = (await world.call('POST', 'import', { repos: ['alice/gladys-gamma'] })).body;
+    assert.equal(next.results[0].notTried, true);
+    assert.equal(gh.calls, calls, 'no GitHub call');
+
+    // Who spent the quota: shown in the status (the import counted under its name).
+    const { githubCalls } = (await world.call('GET', 'status')).body;
+    assert.ok(githubCalls.find((c) => c.source === 'import')?.count > 0, JSON.stringify(githubCalls));
+  } finally {
+    // The quota is shared by the clients of a token: given back for the next tests.
+    gh.rateLimited = null;
+    gh.quotaHeaders = { 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '4999', 'x-ratelimit-resource': 'core', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 3600) };
+    await new GitHub({ apiUrl: gh.url, token: 'test-token' }).get('/user');
+    gh.quotaHeaders = null;
     await world.close();
   }
 });

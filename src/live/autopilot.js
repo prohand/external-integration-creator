@@ -14,6 +14,7 @@
 // Checked every 5 minutes.
 // -----------------------------------------------------------------------------
 
+import { withSource } from '../github.js';
 import { log } from '../log.js';
 import { devSnapshot, ensureBranchCi } from './dev.js';
 
@@ -61,7 +62,7 @@ export class AutoPilot {
 
   checkAll() {
     if (this.running) return this.running;
-    this.running = (async () => {
+    this.running = withSource('fin automatique', async () => {
       if (this.mode() === 'off') return;
       for (const integ of this.db.read().integrations) {
         if (integ.simulate || !integ.repoCreated || !this.ghFor(integ).token) continue;
@@ -82,7 +83,7 @@ export class AutoPilot {
           await this.note(integ.id, { outcome: 'error', message: err.message }).catch(() => {});
         }
       }
-    })().finally(() => {
+    }).finally(() => {
       this.running = null;
     });
     return this.running;

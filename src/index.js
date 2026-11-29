@@ -5,6 +5,7 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { Db } from './db.js';
+import { callsLastHour } from './github.js';
 import { log, registerSecret, setLogLevel } from './log.js';
 
 try {
@@ -39,6 +40,13 @@ await app.resumeBatches(); // batches stopped by a restart go on
 app.threads.start(); // watch mode « Issues et pull requests »
 app.autopilot.start(); // automatic merge and publication (Réglages)
 app.featuresLoop.start(); // « Demander à Claude » queue and « Terminer » follow-up
+// Once an hour: who spent the GitHub quota (all tokens), to find what eats the 5 000 calls.
+setInterval(() => {
+  const calls = callsLastHour();
+  if (!calls.length) return;
+  const total = calls.reduce((n, c) => n + c.count, 0);
+  log.info(`Appels GitHub de la dernière heure : ${total} (${calls.map((c) => `${c.source} ${c.count}`).join(', ')})`);
+}, 3600_000).unref();
 // Downloads the community topic in the background: the first name check is then quick.
 app.sources.claims().catch((err) => log.warn(`Sujet du forum non lu : ${err.message}`));
 

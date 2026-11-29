@@ -2549,6 +2549,11 @@ function importChooser(found) {
       try {
         const done = await api('import', { method: 'POST', body: { repos: batch, claudeSecret: secret.checked } });
         results.push(...done.results);
+        // GitHub limit reached: the next batches are not sent (every call would fail).
+        if (done.stopped) {
+          results.push(...repos.slice(i + 10).map((repo) => ({ repo, status: 'error', notTried: true, message: `non tenté : ${done.stopped}` })));
+          break;
+        }
       } catch (err) {
         results.push(...batch.map((repo) => ({ repo, status: 'error', message: err.message })));
       }
@@ -2556,9 +2561,10 @@ function importChooser(found) {
     }
     const count = (status) => results.filter((r) => r.status === status).length;
     const errors = count('error');
+    const notTried = results.filter((r) => r.notTried).length;
     notify(
       [
-        `${count('imported')} importé(s), ${count('skipped')} déjà présent(s), ${errors} en erreur.`,
+        `${count('imported')} importé(s), ${count('skipped')} déjà présent(s), ${errors} en erreur${notTried ? ` (dont ${notTried} non tenté${notTried > 1 ? 's' : ''} : relancez l’import après la remise à zéro, les dépôts déjà importés seront ignorés)` : ''}.`,
         ...results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${r.repo} : ${r.message}`),
       ].join('\n'),
       { title: 'Import', tone: errors ? 'warn' : 'ok' },
@@ -3191,6 +3197,12 @@ async function showSettings() {
             label: 'Appels GitHub restants',
             value: `${s.githubQuota.remaining}${s.githubQuota.limit ? ` / ${s.githubQuota.limit}` : ''}${s.githubQuota.resetAt ? ` · remis à zéro à ${fmtTime(new Date(s.githubQuota.resetAt).toISOString())}` : ''}`,
             tone: s.githubQuota.remaining < 500 ? 'warn' : 'ok',
+          }
+        : null,
+      s.githubCalls?.length
+        ? {
+            label: 'Appels GitHub (dernière heure)',
+            value: s.githubCalls.map((c) => `${c.source} : ${c.count}`).join(' · '),
           }
         : null,
       { label: 'Cache des sources', value: `${s.cacheMinutes} min` },

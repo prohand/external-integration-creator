@@ -104,6 +104,43 @@ test('the GitHub quota of a token is followed: background work waits below the r
       return true;
     });
     assert.equal(a.quota().remaining, 0);
+    // Known to be spent: the error is given without a call (the import stops on it).
+    const known = b.exhausted();
+    assert.match(known.message, /^Limite d'appels GitHub atteinte/);
+    assert.ok(known.rateLimit.resetAt);
+    await assert.rejects(a.get('/user'), (err) => Boolean(err.rateLimit));
+    assert.equal(other.exhausted(), null);
+  } finally {
+    server.close();
+  }
+});
+
+test('calls counted in the quota are noted by source; a 304 (conditional GET) is not', async () => {
+  const { createServer } = await import('node:http');
+  const { callsLastHour, withSource, OTHER_SOURCE } = await import('../src/github.js');
+  const server = createServer((req, res) => {
+    if (req.headers['if-none-match'] === '"v1"') {
+      res.writeHead(304, { 'x-ratelimit-resource': 'core' });
+      return res.end();
+    }
+    res.writeHead(200, { 'content-type': 'application/json', etag: '"v1"', 'x-ratelimit-resource': req.url === '/graphql' ? 'graphql' : 'core' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const gh = new GitHub({ apiUrl: url, token: 'count-token', etags: true });
+    await withSource('fin automatique', async () => {
+      await gh.get('/repos/a/gladys-x/pulls');
+      await gh.get('/repos/a/gladys-x/pulls'); // 304: free
+      await gh.request('POST', '/graphql', { body: {} }); // GraphQL: another quota
+    });
+    await gh.get('/user');
+    assert.deepEqual(callsLastHour('count-token'), [
+      { source: 'fin automatique', count: 1 },
+      { source: OTHER_SOURCE, count: 1 },
+    ]);
+    assert.deepEqual(callsLastHour('another-token'), []);
   } finally {
     server.close();
   }

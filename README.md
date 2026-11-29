@@ -237,6 +237,17 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
 - **Dépôt en collaboration absent de « Avec mes droits »** : il faut un nom en `gladys-…`, le droit d'**écriture** sur le dépôt (une invitation en lecture seule ne suffit pas) et un fichier `gladys-assistant-integration.json`. Sous la liste, **« N dépôts non proposés : voir pourquoi »** donne la raison pour chaque dépôt `gladys-…` écarté (déjà dans Mes intégrations, lecture seule, du compte cible, pas de manifeste…).
 - **Dans Mes intégrations**, le filtre **Dépôts** montre **Les miens** par défaut ; choisissez **En collaboration** ou **Tous** pour voir les autres.
 - **Erreurs pendant l'acceptation** : GitHub limite les actions trop rapprochées (« limite secondaire ») et répond parfois 502. L'appli réessaie seule deux fois (après 3 puis 10 secondes), et **Accepter les N invitations** fait une pause d'une seconde et demie entre deux invitations. Si GitHub demande d'attendre plus longtemps, le message dit combien de secondes : réessayez ensuite.
+- **Limite d'appels GitHub atteinte pendant un import** : l'import s'arrête au premier dépôt refusé ; les suivants sont marqués « non tenté » (aucun appel gaspillé). Relancez l'import après l'heure indiquée : les dépôts déjà importés sont ignorés.
+
+### Limite de 5 000 appels GitHub par heure
+
+Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
+
+- les boucles automatiques (fin du développement toutes les 5 minutes, suivi après « Terminer », suivi des issues et PR, onglet Développement ouvert) et **Mes intégrations** font des lectures conditionnelles : un dépôt qui n'a pas changé répond 304, qui ne compte pas ;
+- la fin automatique ne relit une intégration publiée avec une demande à Claude en cours que toutes les 10 minutes, comme le suivi après « Terminer » ;
+- sous 500 appels restants, les boucles automatiques attendent la remise à zéro : les clics passent d'abord.
+
+**Qui consomme ?** **Réglages** affiche **Appels GitHub (dernière heure)**, par origine (fin automatique, Mes intégrations, import, clics et lancements…), pour votre jeton. Les journaux donnent le même total une fois par heure, tous jetons confondus (« Appels GitHub de la dernière heure : … »).
 
 ---
 

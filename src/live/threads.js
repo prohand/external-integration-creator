@@ -7,6 +7,7 @@
 // contributions…). Checked every 30 minutes, one request per repository.
 // -----------------------------------------------------------------------------
 
+import { withSource } from '../github.js';
 import { log } from '../log.js';
 
 export const THREADS_POLL_MS = 30 * 60_000;
@@ -54,7 +55,7 @@ export class ThreadWatcher {
   /** One pass over every repository (one pass at a time). */
   checkAll() {
     if (this.running) return this.running;
-    this.running = (async () => {
+    this.running = withSource('suivi des issues et PR', async () => {
       for (const integ of this.targets()) {
         const gh = this.ghFor(integ);
         // Few GitHub calls left: wait for the reset (what a person clicks goes first).
@@ -66,7 +67,7 @@ export class ThreadWatcher {
           if (err.status === 404) await this.save(integ.id, { watchStopped: 'Dépôt introuvable' });
         }
       }
-    })().finally(() => {
+    }).finally(() => {
       this.running = null;
     });
     return this.running;
