@@ -806,6 +806,25 @@ select {
   padding: 0.4rem 1rem;
 }
 
+.card-actions .button.small {
+  padding: 0.3rem 0.7rem;
+}
+
+/* Put aside with « Masquer », shown with « Masquées (N) ». */
+.card-hidden {
+  opacity: 0.6;
+}
+
+.hidden-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.hidden-tools:empty {
+  display: none;
+}
+
 .facts {
   display: grid;
   grid-template-columns: max-content 1fr;

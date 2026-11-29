@@ -179,7 +179,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     return { result, board: buildBoard(result.value, db.read().reservations) };
   }
 
-  async function dashboard({ force = false } = {}) {
+  async function dashboard(who, { force = false } = {}) {
     const { result, board: b } = await board({ force });
     if (force) sources.store({ force: true }).catch(() => {});
     const columns = {};
@@ -190,8 +190,14 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       warning: result.error ? `Données en cache : ${result.error.message}` : null,
       counts: b.counts,
       columns,
+      hidden: hiddenIdeasOf(who),
     };
   }
+
+  // Ideas a person put aside (« Masquer »: Bluetooth, WebRTC… not for now). Per
+  // account, kept in the state: the same list on the phone and on the computer.
+  const HIDDEN_MAX = 5000;
+  const hiddenIdeasOf = (who) => db.state.hiddenIdeas?.[who.user.id] ?? [];
 
   /** Target account of a person: their setting, the shared one, else the owner of their token. */
   // `strict`: a GitHub failure (rate limit, token refused…) is thrown with its
@@ -337,9 +343,33 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     };
   });
 
-  router.get('/api/dashboard', () => dashboard());
+  router.get('/api/dashboard', ({ auth: who }) => dashboard(who));
   // Forces a new download; the previous data stays available if it fails.
-  router.post('/api/refresh', () => dashboard({ force: true }));
+  router.post('/api/refresh', ({ auth: who }) => dashboard(who, { force: true }));
+
+  // « Masquer » / « Réafficher » ideas of the dashboard: a personal view, open to viewers too.
+  router.put(
+    '/api/ideas/hidden',
+    async ({ body, auth: who }) => {
+      const keys = Array.isArray(body?.keys) ? [...new Set(body.keys.map(String).filter((k) => k && k.length <= 300))] : [];
+      if (!keys.length) throw new ApiError(400, 'Aucune idée choisie.');
+      const hide = body.hidden !== false;
+      return db.update((state) => {
+        const all = { ...state.hiddenIdeas };
+        const mine = new Set(all[who.user.id] ?? []);
+        for (const k of keys) {
+          if (hide) mine.add(k);
+          else mine.delete(k);
+        }
+        if (mine.size > HIDDEN_MAX) throw new ApiError(400, `${HIDDEN_MAX} idées masquées au plus.`);
+        if (mine.size) all[who.user.id] = [...mine];
+        else delete all[who.user.id];
+        state.hiddenIdeas = all;
+        return { hidden: [...mine] };
+      });
+    },
+    { role: 'viewer' },
+  );
 
   router.get('/api/settings', () => publicSettings(db.read()));
 
@@ -1265,7 +1295,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     );
     // Imported since: no longer offered.
     const known = knownRepos();
-    const candidates = value.candidates.filter((c) => !known.has(`${c.owner}/${c.repoName}`.toLowerCase()));
+    // Removed from the list on purpose: still offered, but not checked.
+    const removed = new Set(db.read().removedRepos ?? []);
+    const candidates = value.candidates
+      .filter((c) => !known.has(`${c.owner}/${c.repoName}`.toLowerCase()))
+      .map((c) => (removed.has(`${c.owner}/${c.repoName}`.toLowerCase()) ? { ...c, removed: true } : c));
     return {
       owner,
       scope,
@@ -1377,6 +1411,10 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
           });
           await patchInteg(created.id, (target) => {
             for (const step of STEPS) target.steps[step.id] = { status: 'done', message };
+          });
+          // Imported again on purpose: no longer « removed ».
+          await db.update((state) => {
+            if (state.removedRepos) state.removedRepos = state.removedRepos.filter((r) => r !== full.toLowerCase());
           });
           if (!fields.claude) notes.push('pas de claude.yml : « Demander à Claude » indisponible');
           if (fields.release) notes.push(`publiée en v${fields.release.version}`);
@@ -1547,21 +1585,31 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       Boolean(integ.release) && featuresPending(integ) && !runner.active.has(integ.id) && !publisher.active.has(integ.id),
   });
 
-  // A real integration is forgotten only once its repository is gone from GitHub (404).
+  // « Oublier » / « Retirer de la liste »: nothing is done on GitHub. A repository
+  // still there is remembered as removed: the import no longer checks it (a
+  // duplicate does not come back by mistake), an explicit import takes it back.
   router.delete('/api/launches/:id', async ({ params, auth: who }) => {
     const integ = runner.find(params.id);
     if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
+    if (publisher.active.has(integ.id)) throw new ApiError(409, 'Publication en cours : attendez la fin.');
     const real = !integ.simulate && integ.repoCreated;
-    if (real && !(await repoGone(integ))) {
-      throw new ApiError(409, 'Le dépôt existe sur GitHub : cette intégration ne peut pas être oubliée ici.');
-    }
+    // GitHub out of reach (limit…): taken as still there, remembered as removed (harmless).
+    const kept = real && !(await repoGone(integ).catch(() => false));
+    const full = `${integ.owner}/${integ.repoName}`;
     await db.update((state) => {
       state.integrations = state.integrations.filter((i) => i.id !== integ.id);
       state.reservations = state.reservations.filter((r) => r.integrationId !== integ.id);
+      if (kept) state.removedRepos = [...new Set([...(state.removedRepos ?? []), full.toLowerCase()])];
     });
     featuresCache.clear(`features:${integ.id}`);
-    if (real && !who.virtual) await auth.audit(`Intégration oubliée (dépôt ${integ.owner}/${integ.repoName} supprimé)`, { actor: who.user.username });
-    return { ok: true };
+    threadsCache.clear();
+    importCache.clear();
+    if (real && !who.virtual) {
+      await auth.audit(kept ? `Intégration retirée de la liste (dépôt ${full} gardé sur GitHub)` : `Intégration oubliée (dépôt ${full} supprimé)`, {
+        actor: who.user.username,
+      });
+    }
+    return { ok: true, kept };
   });
 
   registerAuthRoutes(router, {

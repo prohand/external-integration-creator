@@ -1,8 +1,9 @@
 // -----------------------------------------------------------------------------
 // « Issues et PR » page: the open issues and pull requests of the integrations
 // (own repositories and those in collaboration), read with GitHub's search:
-// one query per owner of repositories. The search has its own quota (30 calls
-// a minute), apart from the 5 000 calls an hour of the rest of the API.
+// one query per owner of repositories and per kind (GitHub now refuses a query
+// without « is:issue » or « is:pr » : 422). The search has its own quota (30
+// calls a minute), apart from the 5 000 calls an hour of the rest of the API.
 // Security rule: only the repositories of the integrations (named gladys-…)
 // are kept; the other results of an owner are dropped at once.
 // -----------------------------------------------------------------------------
@@ -31,7 +32,8 @@ export async function searchOpen(gh, owner, page, filter = '') {
   }
 }
 
-const search = (gh, owner, page) => searchOpen(gh, owner, page);
+// GitHub asks for one kind per query (« Query must include 'is:issue' or 'is:pull-request' »).
+const KINDS = ['is:issue', 'is:pr'];
 
 /** "owner/repo" (lower case) of the repositories of `owner` with an open pull request of Dependabot. */
 export async function dependabotRepos(gh, owner) {
@@ -61,8 +63,8 @@ export async function openThreads(gh, integrations) {
   let partial = false;
   let hiddenTracking = 0;
   for (const owner of owners) {
-    for (let page = 1; page <= MAX_PAGES; page += 1) {
-      const res = await search(gh, owner, page);
+    for (const kind of KINDS) for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const res = await searchOpen(gh, owner, page, kind);
       const list = Array.isArray(res?.items) ? res.items : [];
       if (res?.incomplete_results) partial = true;
       for (const it of list) {
