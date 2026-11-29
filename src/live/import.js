@@ -13,6 +13,7 @@ import { isGladysRepoName } from '../github.js';
 // return every repository: the others are dropped at once, never shown nor read.
 const MAX_PAGES = 10; // 1000 repositories
 const PARALLEL = 8; // manifests read at the same time
+// Old name of the app, kept on purpose: the tracking issues already created are found by this title.
 export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Creator';
 
 /** Name of the manifest: a string, or the French / English text. */
@@ -238,8 +239,8 @@ export async function importFields(gh, owner, repoName, { createIssue = true } =
       const { data } = await gh.post(`${repoPath}/issues`, {
         title: IMPORT_ISSUE_TITLE,
         body:
-          'Issue de suivi des demandes à Claude envoyées depuis External Integration Creator ' +
-          '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Creator._\n',
+          'Issue de suivi des demandes à Claude envoyées depuis External Integration Studio ' +
+          '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Studio._\n',
       });
       issue = { number: data.number, url: data.html_url };
     }

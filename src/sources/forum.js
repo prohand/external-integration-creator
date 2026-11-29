@@ -12,7 +12,7 @@ import { constants, createPrivateKey, generateKeyPairSync, privateDecrypt, rando
 import { USER_AGENT, fetchJson, httpRequest } from '../http.js';
 
 export const TOPIC_PREFIX = 'Intégration externe - ';
-export const APPLICATION_NAME = 'External Integration Creator';
+export const APPLICATION_NAME = 'External Integration Studio';
 export const SCOPES = 'read,write';
 const TITLE = /^\s*int[ée]gration\s+externe\s*[-–—:]\s*(.+?)\s*$/i;
 

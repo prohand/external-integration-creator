@@ -120,7 +120,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=v${{ steps.version.outputs.version }}
             type=raw,value=latest
           labels: |
-            org.opencontainers.image.title=External Integration Creator
+            org.opencontainers.image.title=External Integration Studio
             org.opencontainers.image.description=Find, launch and follow external integrations for Gladys Assistant.
             org.opencontainers.image.licenses=Apache-2.0
             org.opencontainers.image.version=${{ steps.version.outputs.version }}

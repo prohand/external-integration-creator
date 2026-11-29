@@ -1037,7 +1037,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       title,
       head: snap.branch,
       base: integ.defaultBranch || 'main',
-      body: `${integ.issueNumber ? `Closes #${integ.issueNumber}\n\n` : ''}Pull request ouverte par External Integration Creator.`,
+      body: `${integ.issueNumber ? `Closes #${integ.issueNumber}\n\n` : ''}Pull request ouverte par External Integration Studio.`,
     });
     monitor.soon(integ.id, 1000);
     return { url: data.html_url, number: data.number };

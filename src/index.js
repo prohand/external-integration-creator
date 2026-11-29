@@ -44,7 +44,7 @@ app.sources.claims().catch((err) => log.warn(`Sujet du forum non lu : ${err.mess
 
 app.server.listen(config.port, config.host, () => {
   log.info(
-    `External Integration Creator à l'écoute sur ${config.host}:${config.port}${config.basePath || ''}/` +
+    `External Integration Studio à l'écoute sur ${config.host}:${config.port}${config.basePath || ''}/` +
       `${config.dryRun ? ' (mode simulation)' : ''}${config.noPassword ? ' (comptes désactivés : NO_PASSWORD=true)' : ' (comptes actifs)'}`,
   );
 });

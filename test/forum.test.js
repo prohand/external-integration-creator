@@ -9,7 +9,7 @@ test('connecting the forum: open, approve, paste the code (OAEP)', async () => {
     const { body: start } = await world.call('POST', 'forum/connect');
     const url = new URL(start.url);
     assert.equal(url.origin + url.pathname, `${world.forum.url}/user-api-key/new`);
-    assert.equal(url.searchParams.get('application_name'), 'External Integration Creator');
+    assert.equal(url.searchParams.get('application_name'), 'External Integration Studio');
     assert.equal(url.searchParams.get('scopes'), 'read,write');
     assert.equal(url.searchParams.get('padding'), 'oaep');
     assert.equal(url.searchParams.get('auth_redirect'), null, 'no callback: nothing exposed on the Internet');

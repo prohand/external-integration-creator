@@ -1,4 +1,6 @@
-# External Integration Creator pour Gladys Assistant
+# External Integration Studio pour Gladys Assistant
+
+> Anciennement **External Integration Creator**. Seul le nom affiché change : le dépôt `prohand/external-integration-creator` et l'image `ghcr.io/prohand/external-integration-creator` gardent leur nom, les instances installées se mettent à jour comme avant.
 
 Petite application web, à héberger chez soi, pour la communauté [Gladys Assistant](https://gladysassistant.com) :
 
