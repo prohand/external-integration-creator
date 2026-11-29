@@ -142,3 +142,28 @@ test('Claude stopped by the turn limit: resumed automatically (3 times at most),
     await world.close();
   }
 });
+
+test('an old error of the automatic end (rate limit…) is forgotten once a later pass goes through', async () => {
+  const world = await startWorld();
+  try {
+    const integ = await launched(world);
+    // Published, nothing asked to Claude: only Dependabot's pull requests are looked at.
+    await world.app.db.update((state) => {
+      const target = state.integrations.find((i) => i.id === integ.id);
+      target.release = { version: '1.2.0', at: new Date().toISOString() };
+      target.autopilot = { last: { at: new Date().toISOString(), outcome: 'error', message: "Limite d'appels GitHub atteinte, réessayez après 19:57:50." } };
+    });
+    await world.call('PUT', 'settings', { autoPublish: 'merge' });
+    await world.app.autopilot.checkAll();
+    const after = world.app.db.read().integrations.find((i) => i.id === integ.id);
+    assert.equal(after.autopilot.last, undefined, 'the banner of the Développement tab is gone');
+
+    // Still failing: the error stays (it is true).
+    world.github.deny[`GET /repos/${REPO}/pulls`] = 'pull_requests=read';
+    await world.app.autopilot.checkAll();
+    const failing = world.app.db.read().integrations.find((i) => i.id === integ.id);
+    assert.equal(failing.autopilot.last.outcome, 'error');
+  } finally {
+    await world.close();
+  }
+});

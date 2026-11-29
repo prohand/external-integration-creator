@@ -70,8 +70,13 @@ export class AutoPilot {
         try {
           if (this.mode() === 'merge') await this.mergeDependabot(integ);
           if (this.eligible(integ)) await this.note(integ.id, { outcome: await this.check(integ) });
-          // Already published, « Demander à Claude » sent: pull request, merge, new version.
-          else if (this.featuresEligible(integ) && this.actions.finishFeatures) await this.actions.finishFeatures(integ);
+          else {
+            // Already published, « Demander à Claude » sent: pull request, merge, new version.
+            if (this.featuresEligible(integ) && this.actions.finishFeatures) await this.actions.finishFeatures(integ);
+            // A pass without error: an old error (GitHub rate limit…) is not true any more.
+            // Without this, a published integration would show it for good (nothing else notes it).
+            if (integ.autopilot?.last?.outcome === 'error') await this.clearError(integ.id);
+          }
         } catch (err) {
           log.warn(`Fin du développement automatique (${integ.owner}/${integ.repoName}) : ${err.message}`);
           await this.note(integ.id, { outcome: 'error', message: err.message }).catch(() => {});
@@ -191,6 +196,14 @@ export class AutoPilot {
     return this.db.update((state) => {
       const integ = state.integrations.find((i) => i.id === id);
       if (integ) integ.autopilot = { ...integ.autopilot, last: { at: new Date().toISOString(), ...last } };
+    });
+  }
+
+  /** Forgets the last error (a later pass went through). */
+  clearError(id) {
+    return this.db.update((state) => {
+      const integ = state.integrations.find((i) => i.id === id);
+      if (integ?.autopilot?.last?.outcome === 'error') delete integ.autopilot.last;
     });
   }
 

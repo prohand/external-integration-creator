@@ -85,6 +85,7 @@ Les réglages se trouvent dans `.env` (chaque ligne est commentée dans `.env.ex
 | `TRUST_PROXY` | `true` seulement derrière un reverse proxy | `false` |
 | `DRY_RUN` | mode simulation : rien n'est créé | `false` |
 | `CACHE_TTL_MINUTES` | durée du cache des sources | `15` |
+| `TZ` | fuseau horaire des heures écrites par le serveur (« réessayez après 21:58 »…), par ex. `Europe/Brussels`, `America/Montreal` | `Europe/Paris` |
 
 Mise à jour :
 
