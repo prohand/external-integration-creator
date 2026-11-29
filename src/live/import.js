@@ -32,21 +32,47 @@ function parseManifest(text) {
   }
 }
 
-/** Every page of a GitHub list (MAX_PAGES at most). */
-async function allPages(gh, path, all = []) {
+/**
+ * Fields of a repository kept from GitHub lists. A full repository object is
+ * about 6 KB (dozens of URLs): kept whole, 1000 of them overflow the small heap
+ * of the app (Dockerfile) and crash it.
+ */
+function slimRepo(r) {
+  return {
+    name: r.name,
+    full_name: r.full_name,
+    owner: { login: r.owner?.login },
+    private: r.private,
+    archived: r.archived,
+    fork: r.fork,
+    default_branch: r.default_branch,
+    html_url: r.html_url,
+    pushed_at: r.pushed_at,
+    permissions: r.permissions,
+  };
+}
+
+/** Every page of a GitHub list (MAX_PAGES at most); `keep` filters and slims each item. */
+async function allPages(gh, path, all = [], keep = (x) => x) {
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const list = await gh.get(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
     if (!Array.isArray(list) || !list.length) break;
-    all.push(...list);
+    for (const item of list) {
+      const kept = keep(item);
+      if (kept) all.push(kept);
+    }
     if (list.length < 100) break;
   }
   return all;
 }
 
+/** Security rule and memory: only gladys-… repositories are kept, slimmed. */
+const keepGladysRepo = (r) => (isGladysRepoName(r?.name) ? slimRepo(r) : null);
+
 /** Repositories of `owner` (organization, else the user of the token). */
 async function listRepos(gh, owner) {
   const all = [];
-  const pages = (path) => allPages(gh, path, all);
+  const pages = (path) => allPages(gh, path, all, keepGladysRepo);
   try {
     await pages(`/orgs/${encodeURIComponent(owner)}/repos?type=all`);
   } catch (err) {
@@ -75,8 +101,7 @@ export async function findCandidates(gh, owner, known) {
  * @param {string} owner - the target account, listed by findCandidates
  */
 export async function findShared(gh, owner, known) {
-  const all = (await allPages(gh, '/user/repos?affiliation=collaborator,organization_member&sort=full_name'))
-    .filter((r) => isGladysRepoName(r.name));
+  const all = await allPages(gh, '/user/repos?affiliation=collaborator,organization_member&sort=full_name', [], keepGladysRepo);
   const target = String(owner ?? '').toLowerCase();
   const canPush = (r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain;
   // Every gladys-… repository seen is either offered or listed with the reason: never dropped silently.

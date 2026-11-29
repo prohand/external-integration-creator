@@ -29,5 +29,7 @@ EXPOSE 3000
 HEALTHCHECK --interval=60s --timeout=5s --start-period=10s \
   CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/healthz" || exit 1
 
-# Small heap: the app keeps little in memory (target: < 64 MB RSS at rest).
-CMD ["node", "--max-old-space-size=48", "--max-semi-space-size=1", "--optimize-for-size", "src/index.js"]
+# Heap: about 45 MB at rest with a big tracker; 48 MB was too tight (the
+# imports crashed the app: « heap out of memory »). 192 MB stays well under
+# the 512 MB of docker-compose.yml.
+CMD ["node", "--max-old-space-size=192", "--max-semi-space-size=1", "--optimize-for-size", "src/index.js"]

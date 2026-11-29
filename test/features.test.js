@@ -575,3 +575,32 @@ test('updates asked in batch: one forum message for the whole batch, once they a
     await world.close();
   }
 });
+
+test('an integration whose repository was deleted on GitHub is shown as such and can be forgotten', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const manifest = withFeatures(TEMPLATE_MANIFEST, {});
+    gh.addRepo('alice/gladys-ultenic', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('alice/gladys-kept', { 'gladys-assistant-integration.json': manifest });
+    const { results } = (await world.call('POST', 'import', { repos: ['alice/gladys-ultenic', 'alice/gladys-kept'] })).body;
+    const [deleted, kept] = results.map((r) => r.id);
+
+    // The repository still exists: it cannot be forgotten.
+    assert.equal((await world.call('DELETE', `launches/${deleted}`)).status, 409);
+
+    gh.repos.delete('alice/gladys-ultenic');
+    const features = (await world.call('GET', 'features?force=1')).body;
+    assert.equal(features[deleted].gone, true);
+    assert.match(features[deleted].error, /introuvable/);
+    assert.ok(!features[kept].gone);
+
+    assert.equal((await world.call('DELETE', `launches/${kept}`)).status, 409, 'existing repository: kept');
+    assert.equal((await world.call('DELETE', `launches/${deleted}`)).status, 200);
+    const ids = (await world.call('GET', 'launches')).body.map((i) => i.id);
+    assert.ok(!ids.includes(deleted));
+    assert.ok(ids.includes(kept));
+  } finally {
+    await world.close();
+  }
+});

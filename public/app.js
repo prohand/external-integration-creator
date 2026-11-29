@@ -1790,6 +1790,7 @@ function featCell(integ) {
   if (integ.simulate || !integ.repoCreated) return h('span', { class: 'muted small' }, '—');
   const f = mine.features[integ.id];
   if (!f) return h('span', { class: 'muted small' }, mine.featuresError ? '?' : 'lecture…');
+  if (f.gone) return h('span', { class: 'feat feat-missing', title: f.error }, 'Dépôt supprimé');
   if (f.error) return h('span', { class: 'muted small', title: f.error }, 'Manifeste illisible');
   if (f.applies === false) {
     return h('span', { class: 'muted small', title: `Intégration de type « ${f.type} » : Gladys n’a ni déclencheurs, ni actions de scène, ni widgets pour ce type` }, 'Sans objet');
@@ -1906,14 +1907,19 @@ function mineRow(integ) {
         'Terminer',
       )
     : null;
-  const forget = integ.simulate
+  // A simulation, or a repository deleted on GitHub: removed from the list (nothing on GitHub).
+  const gone = !integ.simulate && Boolean(mine.features[integ.id]?.gone);
+  const forget = integ.simulate || gone
     ? h(
         'button',
         {
           class: 'button small button-ghost',
           type: 'button',
           onclick: async () => {
-            if (!(await ask(`Oublier la simulation « ${integ.displayName} » ?`, { ok: 'Oublier', danger: true }))) return;
+            const question = gone
+              ? `Le dépôt ${integ.owner}/${integ.repoName} n’existe plus sur GitHub. Retirer « ${integ.displayName} » de la liste ?`
+              : `Oublier la simulation « ${integ.displayName} » ?`;
+            if (!(await ask(question, { ok: 'Oublier', danger: true }))) return;
             try {
               await api(`launches/${integ.id}`, { method: 'DELETE' });
               showMine();
