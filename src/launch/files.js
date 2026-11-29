@@ -16,6 +16,7 @@ import {
   docText,
   readmeText,
   sdkVersion,
+  securityText,
   storeCheckWorkflow,
 } from './texts.js';
 
@@ -106,6 +107,7 @@ export function buildFiles(integ, sources, branch) {
   for (const lang of DOC_LANGS) {
     files[`docs/${lang}.md`] = docText(lang, { ...integ, repoUrl });
   }
+  files['SECURITY.md'] = securityText({ ...integ, repoUrl });
   files['CHANGELOG.md'] = changelogText(sources['CHANGELOG.md'], { ...integ, repoUrl, branch });
   files['CLAUDE.md'] = claudeMdText(sources['CLAUDE.md'], { ...integ, sdk });
   // Claude draws docs/cover.svg; this script turns it into cover.png.

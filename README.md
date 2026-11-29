@@ -325,21 +325,21 @@ Bon à savoir :
 - GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte** (`DEV_POLL_SECONDS`). Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
 - les commits poussés par Claude (avec le jeton du workflow) ne déclenchent pas la CI tout seuls : l'appli lance la CI (`ci.yml`) sur chaque nouveau commit de la branche de Claude.
 
-### Mes intégrations : déclencheurs, actions de scène et widgets
+### Mes intégrations : déclencheurs, widgets, langues
 
 La page **Mes intégrations** montre :
 
 - des **compteurs cliquables** (en développement, publiées, en erreur, sans déclencheurs ou widgets) qui filtrent la liste ;
 - une **recherche** (nom, dépôt, personne) et un filtre par état ;
-- pour chaque dépôt, ce que contient son manifeste : **déclencheurs** (`scene_triggers`), **actions de scène** (`scene_actions`) et **widgets** (`widgets`). Les exemples du modèle ne comptent pas. Si Claude a une pull request ouverte, c'est son manifeste qui est lu ;
+- pour chaque dépôt, ce que contient son manifeste : **déclencheurs** (`scene_triggers`), **actions de scène** (`scene_actions`), **widgets** (`widgets`), textes traduits en **allemand et espagnol**, `transports` (local / cloud) et `countries`. Les exemples du modèle ne comptent pas. Si Claude a une pull request ouverte, c'est son manifeste qui est lu ;
 - les liens **Suivi** et **Dépôt**.
 
-Avant la version 0.13, les règles données à Claude lui faisaient retirer les scènes et widgets d'exemple, sans en écrire d'autres. Pour ces dépôts, le bouton **Demander à Claude** (ou **Demander à Claude pour les N**) :
+Avant la version 0.13, les règles données à Claude lui faisaient retirer les scènes et widgets d'exemple, sans en écrire d'autres, et ne parlaient ni de `transports`, ni de `countries`, ni des langues `de` / `es` du manifeste. Pour ces dépôts, le bouton **Demander à Claude** (ou **Demander à Claude pour les N**) :
 
 1. ajoute les nouvelles règles dans `CLAUDE.md` du dépôt ;
-2. écrit à Claude dans l'issue de suivi, en listant ce qui manque.
+2. écrit à Claude dans l'issue de suivi, en listant ce qui manque (et lui demande de vérifier `transports` et `countries`).
 
-Quand sa pull request est fusionnée : **Publier une nouvelle version** sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active). Les nouveaux lancements ont déjà ces règles.
+Quand sa pull request est fusionnée : **Publier une nouvelle version** sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active). Les nouveaux lancements ont déjà ces règles, et un `SECURITY.md` au nom de l'intégration.
 
 ## Publier dans le store
 

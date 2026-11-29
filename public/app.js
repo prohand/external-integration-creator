@@ -1562,6 +1562,7 @@ const FEATURE_LABELS = {
   scene_triggers: ['Déclencheurs', 'déclencheurs de scène'],
   scene_actions: ['Actions', 'actions de scène'],
   widgets: ['Widgets', 'widgets'],
+  translations: ['Langues DE/ES', 'traductions allemand et espagnol'],
 };
 
 /** An integration Claude can complete: real repository, Claude on, something missing. */
@@ -1585,9 +1586,10 @@ function mineMatches(integ) {
 function featuresLine(integ) {
   if (integ.simulate || !integ.repoCreated) return null;
   const f = mine.features[integ.id];
-  if (!f) return h('div', { class: 'mine-features muted small' }, mine.featuresError ? '' : 'Déclencheurs et widgets : lecture…');
-  if (f.error) return h('div', { class: 'mine-features muted small', title: f.error }, 'Déclencheurs et widgets : manifeste illisible');
-  const chips = Object.entries(FEATURE_LABELS).map(([key, [label, long]]) => {
+  if (!f) return h('div', { class: 'mine-features muted small' }, mine.featuresError ? '' : 'Manifeste : lecture…');
+  if (f.error) return h('div', { class: 'mine-features muted small', title: f.error }, 'Manifeste illisible');
+  const chips = ['scene_triggers', 'scene_actions', 'widgets'].map((key) => {
+    const [label, long] = FEATURE_LABELS[key];
     const section = f[key] ?? { count: 0, keys: [] };
     const ok = section.count > 0;
     return h(
@@ -1600,6 +1602,28 @@ function featuresLine(integ) {
       ` ${label} ${section.count}`,
     );
   });
+  const missingTexts = f.translations?.count ?? 0;
+  chips.push(
+    h(
+      'span',
+      {
+        class: `feat ${missingTexts ? 'feat-missing' : 'feat-ok'}`,
+        title: missingTexts ? `${missingTexts} texte${missingTexts > 1 ? 's' : ''} sans allemand ou espagnol : ${f.translations.paths.join(', ')}` : 'Tous les textes du manifeste en en, fr, de et es',
+      },
+      h('span', { 'aria-hidden': 'true' }, missingTexts ? '✗' : '✓'),
+      missingTexts ? ` Langues DE/ES (${missingTexts} manquant${missingTexts > 1 ? 's' : ''})` : ' Langues DE/ES',
+    ),
+  );
+  if (f.transports?.length) {
+    chips.push(h('span', { class: 'feat feat-info', title: 'transports du manifeste' }, f.transports.join(' + ')));
+  }
+  chips.push(
+    h(
+      'span',
+      { class: 'feat feat-info', title: f.countries?.length ? 'countries du manifeste' : 'Pas de countries : visible dans tous les pays' },
+      f.countries?.length ? f.countries.join(', ') : 'Tous pays',
+    ),
+  );
   const where = f.where === 'pr' && f.pr ? h('span', { class: 'muted small' }, ' · ', extLink(f.pr.url, `PR #${f.pr.number} en cours`)) : null;
   const asked = f.request
     ? h('span', { class: 'muted small' }, ' · ', f.request.url ? extLink(f.request.url, `demandé à Claude le ${formatDate(f.request.at)}`) : `demandé à Claude le ${formatDate(f.request.at)}`)
@@ -1633,7 +1657,7 @@ function mineRow(integ) {
         {
           class: `button small${mine.features[integ.id].request ? '' : ' button-primary'}`,
           type: 'button',
-          title: 'Met à jour CLAUDE.md et demande à Claude, dans l’issue de suivi, d’ajouter ce qui manque',
+          title: 'Met à jour CLAUDE.md et demande à Claude, dans l’issue de suivi, d’ajouter ce qui manque (et de vérifier transports et countries)',
           onclick: async (e) => {
             const missing = mine.features[integ.id].missing.map((k) => FEATURE_LABELS[k][1]).join(', ');
             if (!confirm(`Demander à Claude d’ajouter à « ${integ.displayName} » : ${missing} ?`)) return;
@@ -1720,17 +1744,17 @@ function renderMineList() {
     tile('En développement', count('dev'), 'warn', 'dev'),
     tile('Publiées', count('published'), 'ok', 'published'),
     tile('En erreur', count('error'), count('error') ? 'error' : null, 'error'),
-    tile('Sans déclencheurs ou widgets', Object.keys(mine.features).length ? missing.length : '…', missing.length ? 'error' : 'ok', 'missing'),
+    tile('À compléter', Object.keys(mine.features).length ? missing.length : '…', missing.length ? 'error' : 'ok', 'missing'),
   );
   const panel = missing.length
     ? h(
         'section',
         { class: 'panel panel-warn' },
-        h('h2', {}, `${missing.length} intégration${missing.length > 1 ? 's' : ''} sans déclencheurs, actions de scène ou widgets`),
+        h('h2', {}, `${missing.length} intégration${missing.length > 1 ? 's' : ''} à compléter : déclencheurs, actions de scène, widgets ou langues DE/ES`),
         h(
           'p',
           { class: 'muted small' },
-          'Elles ne servent ni dans les scènes ni sur les tableaux de bord : les anciennes règles faisaient retirer les exemples du modèle sans les remplacer. ',
+          'Sans déclencheurs ni widgets, elles ne servent ni dans les scènes ni sur les tableaux de bord : les anciennes règles faisaient retirer les exemples du modèle sans les remplacer. Les textes du manifeste doivent aussi exister en allemand et en espagnol. ',
           '« Demander à Claude » met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Quand sa pull request est fusionnée : « Publier une nouvelle version » sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active).',
         ),
         askable.length
@@ -1770,7 +1794,7 @@ function renderMineList() {
   host.replaceChildren(
     tiles,
     panel ?? '',
-    mine.featuresError ? h('div', { class: 'alert alert-warn' }, `Déclencheurs et widgets non lus : ${mine.featuresError}`) : '',
+    mine.featuresError ? h('div', { class: 'alert alert-warn' }, `Manifestes non lus : ${mine.featuresError}`) : '',
     list.length && !shown.length ? h('p', { class: 'muted' }, 'Aucune intégration ne correspond à ces filtres.') : '',
     shown.length ? h('ul', { class: 'mine' }, shown.map(mineRow)) : '',
   );
@@ -1836,7 +1860,7 @@ async function showMine() {
     },
     h('option', { value: '' }, 'Tous les états'),
     Object.entries(PHASES).map(([key, label]) => h('option', { value: key, selected: mine.phase === key }, label)),
-    h('option', { value: 'missing', selected: mine.phase === 'missing' }, 'Sans déclencheurs ou widgets'),
+    h('option', { value: 'missing', selected: mine.phase === 'missing' }, 'À compléter (déclencheurs, widgets, langues)'),
   );
   const refresh = h(
     'button',

@@ -181,6 +181,43 @@ The Docker image is published by the **Release** workflow as \`${image}\`. SDK r
 `;
 }
 
+/** SECURITY.md of the new repository: private reporting through its Security tab. */
+export function securityText({ displayName, repoUrl }) {
+  const n = mdInline(displayName);
+  return `# Security policy
+
+## Supported versions
+
+Only the latest release of the ${n} integration receives security fixes. Update
+the integration from Gladys before reporting a problem.
+
+## Reporting a vulnerability
+
+Please do **not** report a security problem in a public issue, pull request or
+forum post.
+
+Report it privately through GitHub: open the [Security tab](${repoUrl}/security)
+of this repository, then **Report a vulnerability**.
+
+Include, when you can:
+
+- the version of the integration and of Gladys;
+- what an attacker can do, and the steps to reproduce it;
+- the log lines that help (remove tokens, passwords and addresses first).
+
+The fix ships as a new version of the integration, and the advisory is published
+once users can update.
+
+## Scope
+
+In scope: the code of this repository and the Docker image it publishes.
+
+Out of scope: Gladys Assistant itself (report to
+[GladysAssistant/Gladys](https://github.com/GladysAssistant/Gladys/security)) and
+the third-party services and APIs this integration talks to.
+`;
+}
+
 /** Keeps the template intro, starts a fresh `## [Unreleased]` section. */
 export function changelogText(templateChangelog, { displayName, repoUrl, branch }) {
   const intro = String(templateChangelog ?? '').split(/^## /m)[0].trim() || '# Changelog';
@@ -220,6 +257,20 @@ export function featuresRules() {
 `;
 }
 
+/** Transports, countries, languages and SECURITY.md: what the store and Gladys read. */
+export function manifestRules() {
+  return `Manifeste : transports, pays et langues (obligatoire) :
+
+- \`transports\` : \`["local"]\`, \`["cloud"]\` ou les deux, selon ce que l'intégration utilise vraiment (local = réseau de la maison, cloud = service en ligne). Ne jamais garder la valeur du modèle sans vérifier. Avec les deux, Gladys affiche le choix « préférer la connexion locale » (clé \`GLADYS_PREFER_LOCAL\`) : le code doit le lire.
+- \`countries\` : codes pays ISO à 2 lettres (\`["FR", "BE"]\`) quand le service ne marche que dans certains pays (fournisseur d'énergie, opérateur, service national…). Sinon pas de champ (= monde entier) et le dire dans la pull request. Avec \`countries\`, \`gladys_version\` doit valoir au moins \`>=5.3.0\`.
+- Langues : chaque texte multilingue du manifeste (\`description\`, \`label\`, \`placeholder\`, options, sections, déclencheurs, actions, widgets…) en \`en\`, \`fr\`, \`de\` et \`es\`. Pareil pour les textes montrés par le code (contenu des widgets, messages), quand le SDK le permet.
+- \`SECURITY.md\` : le garder juste pour cette intégration (nom, lien vers l'onglet Security du dépôt).
+`;
+}
+
+const MANIFEST_MARK = 'Manifeste : transports, pays et langues (obligatoire)';
+const FEATURES_MARK = 'Déclencheurs, actions de scène et widgets (obligatoire)';
+
 // Rule of the repositories launched before 0.13: Claude removed the demo scenes
 // and widgets and wrote none.
 const OLD_DEMO_RULE = /, scènes et widgets d'exemple\)(, avec ses entrées du manifeste, ses tests et sa documentation\.)\n/;
@@ -229,22 +280,40 @@ const OLD_DEMO_RULE = /, scènes et widgets d'exemple\)(, avec ses entrées du m
  * triggers, scene actions and widgets. Null when it already has them.
  */
 export function claudeMdWithFeatures(text) {
-  const current = String(text ?? '');
-  if (current.includes('Déclencheurs, actions de scène et widgets (obligatoire)')) return null;
-  const rules = featuresRules().trimEnd();
-  if (OLD_DEMO_RULE.test(current)) return current.replace(OLD_DEMO_RULE, `)$1\n\n${rules}\n`);
-  return `${current.trimEnd()}\n\n${rules}\n`;
+  let current = String(text ?? '');
+  const before = current;
+  if (!current.includes(FEATURES_MARK)) {
+    const rules = featuresRules().trimEnd();
+    current = OLD_DEMO_RULE.test(current)
+      ? current.replace(OLD_DEMO_RULE, `)$1\n\n${rules}\n`)
+      : `${current.trimEnd()}\n\n${rules}\n`;
+  }
+  if (!current.includes(MANIFEST_MARK)) {
+    const rules = manifestRules().trimEnd();
+    const at = current.indexOf(FEATURES_MARK);
+    const end = current.indexOf('\n\n', current.indexOf('\n- ', at));
+    current =
+      end === -1
+        ? `${current.trimEnd()}\n\n${rules}\n`
+        : `${current.slice(0, end)}\n\n${rules}${current.slice(end)}`;
+  }
+  return current === before ? null : current;
 }
 
-/** @claude message: add what the manifest lacks (keys of FEATURE_SECTIONS). */
+/** @claude message: add what the manifest lacks (keys of FEATURE_SECTIONS, or 'translations'). */
 export function featuresRequestText(missing) {
-  const names = missing.map((key) => FEATURE_SECTIONS[key]).filter(Boolean);
+  const names = missing.map((key) => FEATURE_SECTIONS[key] ?? (key === 'translations' ? 'traductions allemand (de) et espagnol (es)' : null)).filter(Boolean);
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names[0];
-  return `@claude Il manque à cette intégration : ${list}. Ajoute-les pour qu'elle soit vraiment utilisable dans les scènes et les tableaux de bord de Gladys.
+  const body = (rules) => rules().split('\n').slice(2).join('\n').trimEnd();
+  return `@claude Il manque à cette intégration : ${list}. Ajoute-les pour qu'elle soit vraiment utilisable dans les scènes et les tableaux de bord de Gladys, dans toutes les langues.
 
 Pars de la branche principale à jour, sur une nouvelle branche. Règles à suivre (aussi dans \`CLAUDE.md\`, elles remplacent l'ancienne règle qui demandait de retirer les scènes et widgets d'exemple) :
 
-${featuresRules().split('\n').slice(2).join('\n').trimEnd()}
+${body(featuresRules)}
+
+Vérifie aussi le manifeste :
+
+${body(manifestRules)}
 
 Mets à jour en même temps \`gladys-assistant-integration.json\`, le code, les tests, les 4 fichiers \`docs/*.md\` et la section \`## [Unreleased]\` de \`CHANGELOG.md\`. Lance \`npm run format\`, \`npm run lint\` et \`npm test\`, puis ouvre une pull request.
 `;
@@ -263,6 +332,8 @@ export function sdkRules(sdk) {
 - Retirer le code d'exemple du modèle qui ne sert pas à cette intégration (appareils de démonstration, \`src/weather.js\`), avec ses entrées du manifeste, ses tests et sa documentation.
 
 ${featuresRules().trimEnd()}
+
+${manifestRules().trimEnd()}
 
 Image de couverture (obligatoire, ne pas garder celle du modèle) :
 
@@ -499,6 +570,10 @@ export const ISSUE_CHECKLIST = [
   'Déclencheurs de scène (`scene_triggers`) propres à l’intégration, émis et testés',
   'Actions de scène (`scene_actions`) propres à l’intégration, testées',
   'Widget(s) de tableau de bord (`widgets`) propres à l’intégration, testés',
+  '`transports` (`local` et/ou `cloud`) vérifiés',
+  '`countries` déclarés si le service est limité à certains pays (sinon expliqué dans la PR)',
+  'Tous les textes du manifeste en `en`, `fr`, `de` et `es`',
+  '`SECURITY.md` propre à l’intégration',
   'Tests à jour (`npm test`)',
   '`npm run lint` et `npm run format:check` passent',
   'Documentation `docs/fr.md`, `docs/en.md`, `docs/de.md`, `docs/es.md`',

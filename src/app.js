@@ -989,7 +989,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
     if (publisher.active.has(integ.id)) throw new ApiError(409, 'Publication en cours : attendez la fin.');
     const { value } = await featuresOf(integ, { force: true });
-    if (!value.missing.length) throw new ApiError(409, 'Rien ne manque : déclencheurs, actions de scène et widgets sont déjà là.');
+    if (!value.missing.length) throw new ApiError(409, 'Rien ne manque : déclencheurs, actions de scène, widgets et traductions sont déjà là.');
     if (config.dryRun) return { simulated: true, missing: value.missing };
     const gh = ghFor(integ.launchedBy?.id);
     const repo = `/repos/${integ.owner}/${integ.repoName}`;

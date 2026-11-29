@@ -16,9 +16,23 @@ const DEMO_KEYS = {
   widgets: ['demo_status'],
 };
 
+const LANG_KEY = /^[a-z]{2}(-[A-Z]{2})?$/;
+const LANGS = ['en', 'fr', 'de', 'es'];
+
+/** Multi-language texts of the manifest without one of LANGS: their paths. */
+export function untranslated(value, path = '') {
+  if (Array.isArray(value)) return value.flatMap((v, i) => untranslated(v, `${path}[${i}]`));
+  if (!value || typeof value !== 'object') return [];
+  const entries = Object.entries(value);
+  const isText = typeof value.en === 'string' && entries.every(([k, v]) => LANG_KEY.test(k) && typeof v === 'string');
+  if (isText) return LANGS.every((l) => typeof value[l] === 'string' && value[l].trim()) ? [] : [path];
+  return entries.flatMap(([k, v]) => untranslated(v, path ? `${path}.${k}` : k));
+}
+
 /**
  * What a manifest offers: for each section, its own entries (demo ones apart).
- * `missing`: sections without any entry of the integration's own.
+ * `missing`: sections without any entry of the integration's own, and
+ * 'translations' when a text lacks de or es.
  * Null when the text is not a manifest.
  */
 export function manifestFeatures(text) {
@@ -36,9 +50,16 @@ export function manifestFeatures(text) {
     const own = keys.filter((k) => !DEMO_KEYS[key].includes(k));
     sections[key] = { count: own.length, keys: own, demo: keys.length - own.length };
   }
+  const texts = untranslated(manifest);
   return {
     ...sections,
-    missing: Object.keys(FEATURE_SECTIONS).filter((key) => sections[key].count === 0),
+    translations: { count: texts.length, paths: texts.slice(0, 20) },
+    transports: Array.isArray(manifest.transports) ? manifest.transports : [],
+    countries: Array.isArray(manifest.countries) ? manifest.countries : [],
+    missing: [
+      ...Object.keys(FEATURE_SECTIONS).filter((key) => sections[key].count === 0),
+      ...(texts.length ? ['translations'] : []),
+    ],
     demo: Object.values(sections).some((s) => s.demo > 0),
   };
 }

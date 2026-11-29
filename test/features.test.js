@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { manifestFeatures } from '../src/live/features.js';
-import { ISSUE_CHECKLIST, claudeMdWithFeatures, featuresRequestText, sdkRules } from '../src/launch/texts.js';
+import { manifestFeatures, untranslated } from '../src/live/features.js';
+import { ISSUE_CHECKLIST, claudeMdWithFeatures, featuresRequestText, sdkRules, securityText } from '../src/launch/texts.js';
 import { FORM, startWorld } from './world.js';
 
 const REPO = 'alice/gladys-oral-b';
@@ -10,11 +10,21 @@ const TEMPLATE_MANIFEST = readFileSync(new URL('./fixtures/template/gladys-assis
 const OLD_RULE =
   "- Retirer le code d'exemple du modèle qui ne sert pas à cette intégration (appareils de démonstration, `src/weather.js`, scènes et widgets d'exemple), avec ses entrées du manifeste, ses tests et sa documentation.\n";
 
-function withFeatures(manifestText, { triggers = [], actions = [], widgets = [] }) {
-  const manifest = JSON.parse(manifestText);
-  manifest.scene_triggers = triggers.map((key) => ({ key, label: { en: key } }));
-  manifest.scene_actions = actions.map((key) => ({ key, label: { en: key } }));
-  manifest.widgets = widgets.map((key) => ({ key, label: { en: key } }));
+const ALL = (text) => ({ en: text, fr: text, de: text, es: text });
+
+/** Every multi-language text of the manifest in en, fr, de and es. */
+function translated(value) {
+  if (Array.isArray(value)) return value.map(translated);
+  if (!value || typeof value !== 'object') return value;
+  if (typeof value.en === 'string' && Object.values(value).every((v) => typeof v === 'string')) return { ...ALL(value.en), ...value };
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, translated(v)]));
+}
+
+function withFeatures(manifestText, { triggers = [], actions = [], widgets = [], translate = false }) {
+  const manifest = translate ? translated(JSON.parse(manifestText)) : JSON.parse(manifestText);
+  manifest.scene_triggers = triggers.map((key) => ({ key, label: ALL(key) }));
+  manifest.scene_actions = actions.map((key) => ({ key, label: ALL(key) }));
+  manifest.widgets = widgets.map((key) => ({ key, label: ALL(key) }));
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
@@ -29,17 +39,36 @@ test('Claude must write scene triggers, scene actions and widgets, not only dele
   }
 });
 
+test('every new repository gets the manifest rules and its own SECURITY.md', () => {
+  const rules = sdkRules('^0.16.1');
+  for (const word of ['`transports`', '`countries`', '`de`', '`es`', '`SECURITY.md`']) assert.ok(rules.includes(word), word);
+  assert.ok(ISSUE_CHECKLIST.some((item) => item.includes('`countries`')));
+  const security = securityText({ displayName: 'Oral-B', repoUrl: 'https://github.com/alice/gladys-oral-b' });
+  assert.match(security, /latest release of the Oral-B integration/);
+  assert.match(security, /\(https:\/\/github.com\/alice\/gladys-oral-b\/security\)/);
+  assert.doesNotMatch(security, /\n\n\n/);
+});
+
 test('the manifest tells which triggers, scene actions and widgets are missing', () => {
   const demo = manifestFeatures(TEMPLATE_MANIFEST);
-  assert.deepEqual(demo.missing, ['scene_triggers', 'scene_actions', 'widgets'], 'demo entries do not count');
+  assert.deepEqual(demo.missing, ['scene_triggers', 'scene_actions', 'widgets', 'translations'], 'demo entries do not count');
   assert.equal(demo.demo, true);
-  const none = manifestFeatures(withFeatures(TEMPLATE_MANIFEST, {}));
+  assert.ok(demo.translations.count > 0, 'the template is in en and fr only');
+  assert.deepEqual(demo.transports, ['local', 'cloud']);
+  assert.deepEqual(demo.countries, []);
+  const none = manifestFeatures(withFeatures(TEMPLATE_MANIFEST, { translate: true }));
   assert.deepEqual(none.missing, ['scene_triggers', 'scene_actions', 'widgets']);
   assert.equal(none.demo, false);
-  const some = manifestFeatures(withFeatures(TEMPLATE_MANIFEST, { triggers: ['brushing_done', 'motion_detected'], widgets: ['brush'] }));
+  const some = manifestFeatures(
+    withFeatures(TEMPLATE_MANIFEST, { triggers: ['brushing_done', 'motion_detected'], widgets: ['brush'], translate: true }),
+  );
   assert.deepEqual(some.missing, ['scene_actions']);
   assert.deepEqual(some.scene_triggers, { count: 1, keys: ['brushing_done'], demo: 1 });
   assert.equal(manifestFeatures('not json'), null);
+  assert.deepEqual(untranslated({ description: { en: 'a', fr: 'b' }, config_schema: [{ key: 'x', label: ALL('x') }, { label: { en: 'y', de: 'y' } }] }), [
+    'description',
+    'config_schema[1].label',
+  ]);
   assert.equal(manifestFeatures('[]'), null);
 });
 
@@ -49,6 +78,7 @@ test('CLAUDE.md of an older repository gets the new rules, once', () => {
   assert.doesNotMatch(next, /scènes et widgets d'exemple/);
   assert.match(next, /`src\/weather.js`\), avec ses entrées du manifeste, ses tests et sa documentation\.\n\nDéclencheurs, actions de scène et widgets \(obligatoire\) :/);
   assert.match(next, /\n\nImage de couverture/);
+  assert.match(next, /widgets \(obligatoire\) :\n\n[\s\S]*\n\nManifeste : transports, pays et langues \(obligatoire\) :\n\n- `transports`[\s\S]*\n\nImage de couverture/);
   assert.doesNotMatch(next, /\n\n\n/);
   assert.equal(claudeMdWithFeatures(next), null);
   assert.match(claudeMdWithFeatures('# CLAUDE.md\n\nAutre chose.\n'), /Autre chose\.\n\nDéclencheurs, actions de scène et widgets/);
@@ -59,7 +89,12 @@ test('the message to Claude names only what is missing', () => {
   assert.match(text, /^@claude Il manque à cette intégration : déclencheurs de scène et widgets\./);
   assert.match(text, /nouvelle branche/);
   assert.ok(text.length < 5000);
-  assert.match(featuresRequestText(['scene_triggers', 'scene_actions', 'widgets']), /déclencheurs de scène, actions de scène et widgets/);
+  assert.match(featuresRequestText(['scene_triggers', 'scene_actions', 'widgets']), /déclencheurs de scène, actions de scène et widgets\./);
+  const langs = featuresRequestText(['widgets', 'translations']);
+  assert.match(langs, /widgets et traductions allemand \(de\) et espagnol \(es\)\./);
+  assert.match(langs, /`countries`/);
+  assert.match(langs, /`transports`/);
+  assert.ok(langs.length < 5000);
 });
 
 async function launched(world) {
@@ -82,7 +117,7 @@ test('« Mes intégrations » lists what each repository lacks and asks Claude t
     });
 
     const list = (await world.call('GET', 'features')).body;
-    assert.deepEqual(list[id].missing, ['scene_triggers', 'scene_actions', 'widgets']);
+    assert.deepEqual(list[id].missing, ['scene_triggers', 'scene_actions', 'widgets', 'translations']);
     assert.equal(list[id].where, 'main');
     assert.equal(list[id].request, null);
 
@@ -91,13 +126,18 @@ test('« Mes intégrations » lists what each repository lacks and asks Claude t
     assert.equal(asked.body.claudeMd, 'CLAUDE.md mis à jour');
     assert.match(gh.fileAt(REPO, 'CLAUDE.md'), /Déclencheurs, actions de scène et widgets \(obligatoire\)/);
     assert.doesNotMatch(gh.fileAt(REPO, 'CLAUDE.md'), /scènes et widgets d'exemple/);
-    assert.match(gh.repos.get(REPO).comments.at(-1).body, /^@claude Il manque à cette intégration : déclencheurs de scène, actions de scène et widgets\./);
+    assert.match(gh.repos.get(REPO).comments.at(-1).body, /^@claude Il manque à cette intégration : déclencheurs de scène, actions de scène, widgets et traductions/);
     assert.ok((await world.call('GET', 'features')).body[id].request.at, 'the request is remembered');
 
     // Claude's pull request adds them: read from its branch, nothing left to ask.
     const branch = 'claude/issue-1-features';
     gh.commitTo(REPO, branch, {
-      'gladys-assistant-integration.json': withFeatures(manifest, { triggers: ['brushing_done'], actions: ['refresh'], widgets: ['brush'] }),
+      'gladys-assistant-integration.json': withFeatures(manifest, {
+        triggers: ['brushing_done'],
+        actions: ['refresh'],
+        widgets: ['brush'],
+        translate: true,
+      }),
     });
     gh.repos.get(REPO).pulls.push({
       number: 9, state: 'open', head: { ref: branch }, base: { ref: 'main' }, html_url: `https://github.com/${REPO}/pull/9`,
