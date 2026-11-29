@@ -31,6 +31,7 @@ const CLAIM_ALL = new RegExp(CLAIM.source, 'gi');
 // "Je me lance sur celle-ci" under a quote: the quote names it.
 const THIS_ONE = /^(?:celle|celui|ça|cela|elle|this one|it)(?:-ci|-là)?\b/i;
 const BATCH = 20; // post ids per request (Discourse limit)
+const RECENT = 20; // last posts read again each time (edits)
 
 /**
  * HTML of a post -> plain text. Items of a top-level list on their own lines
@@ -199,7 +200,10 @@ export async function fetchTopicPosts(config, topicId, known = new Map()) {
   const topic = await fetchJson(`${config.forumUrl}/t/${topicId}.json`, opts);
   for (const p of topic?.post_stream?.posts ?? []) known.set(p.id, toPost(p));
   const ids = topic?.post_stream?.stream ?? [];
-  const missing = ids.filter((id) => !known.has(id));
+  // New posts, plus the last ones again: a reply edited later (a « Je prends »
+  // added to it, or our own announcement appended to our last reply) is read again.
+  const recent = new Set(ids.slice(-RECENT));
+  const missing = ids.filter((id) => !known.has(id) || recent.has(id));
   for (let i = 0; i < missing.length; i += BATCH) {
     const query = missing
       .slice(i, i + BATCH)

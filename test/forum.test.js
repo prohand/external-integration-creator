@@ -270,3 +270,41 @@ test('with accounts, the forum account is personal; the old shared one goes to t
     await world.close();
   }
 });
+
+test('a 4th reply in a row is refused by the forum: the message is added to my last reply', async () => {
+  const world = await startWorld({ forumAnnounce: 'auto' });
+  try {
+    await world.connectForum(); // alice
+    world.forum.maxConsecutive = 3;
+    for (const n of [2, 3, 4]) world.forum.posts.push({ topic_id: 10385, post_number: n, raw: `Message ${n}`, username: 'alice' });
+    const { body } = await world.call('POST', 'launches', { ...FORM, simulate: false });
+    const done = await world.settle(body.id);
+    assert.equal(done.status, 'done', JSON.stringify(done.stepList.map((s) => [s.id, s.status, s.message])));
+    const topic = world.forum.posts.filter((p) => p.topic_id === 10385);
+    assert.equal(topic.length, 3, 'no new reply');
+    assert.equal(world.forum.edits, 1);
+    const last = topic.find((p) => p.post_number === 4);
+    assert.match(last.raw, /^Message 4\n\n---\n\nJe prends :\n\n- \*\*Oral-B\*\*/);
+    assert.equal(done.forum.announced.postNumber, 4);
+    assert.equal(done.forum.announced.edited, true);
+    assert.match(done.stepList.find((s) => s.id === 'forum').message, /Déjà annoncée/);
+  } finally {
+    await world.close();
+  }
+});
+
+test('a 4th reply in a row, after someone else’s last post: nothing to edit, the message waits', async () => {
+  const world = await startWorld({ forumAnnounce: 'auto' });
+  try {
+    await world.connectForum();
+    world.forum.posts.push({ topic_id: 10385, post_number: 2, raw: 'Mon message', username: 'alice' });
+    world.forum.posts.push({ topic_id: 10385, post_number: 3, raw: 'Autre', username: 'bob' });
+    world.forum.refuseConsecutive = true; // the forum refuses, but the last post is bob's
+    const { body } = await world.call('POST', 'launches', { ...FORM, simulate: false });
+    const done = await world.settle(body.id);
+    assert.equal(done.stepList.find((s) => s.id === 'forum').status, 'warning');
+    assert.equal(world.forum.edits ?? 0, 0, 'someone else’s post is never edited');
+  } finally {
+    await world.close();
+  }
+});
