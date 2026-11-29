@@ -72,6 +72,21 @@ test('the manifest tells which triggers, scene actions and widgets are missing',
   assert.equal(manifestFeatures('[]'), null);
 });
 
+test('calendar and AI integrations have no scene triggers, scene actions or widgets to ask for', () => {
+  for (const type of ['calendar', 'ai']) {
+    const manifest = JSON.parse(withFeatures(TEMPLATE_MANIFEST, { translate: true }));
+    manifest.type = type;
+    const f = manifestFeatures(JSON.stringify(manifest));
+    assert.equal(f.applies, false, type);
+    assert.equal(f.type, type);
+    assert.deepEqual(f.missing, [], type);
+    assert.equal(f.scene_triggers, undefined);
+  }
+  const device = manifestFeatures(TEMPLATE_MANIFEST);
+  assert.equal(device.applies, true);
+  assert.equal(device.type, 'device');
+});
+
 test('CLAUDE.md of an older repository gets the new rules, once', () => {
   const old = `# CLAUDE.md\n\n## Objectif\n\nRègles :\n\n${OLD_RULE}\nImage de couverture (obligatoire) :\n`;
   const next = claudeMdWithFeatures(old);

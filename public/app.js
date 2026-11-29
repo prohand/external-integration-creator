@@ -1763,7 +1763,9 @@ function featuresLine(integ) {
   const f = mine.features[integ.id];
   if (!f) return h('div', { class: 'mine-features muted small' }, mine.featuresError ? '' : 'Manifeste : lecture…');
   if (f.error) return h('div', { class: 'mine-features muted small', title: f.error }, 'Manifeste illisible');
-  const chips = ['scene_triggers', 'scene_actions', 'widgets'].map((key) => {
+  // Calendar and AI integrations: Gladys has no scene triggers, scene actions or widgets for them.
+  const noFeatures = f.applies === false;
+  const chips = (noFeatures ? [] : ['scene_triggers', 'scene_actions', 'widgets']).map((key) => {
     const [label, long] = FEATURE_LABELS[key];
     const section = f[key] ?? { count: 0, keys: [] };
     const ok = section.count > 0;
@@ -1777,6 +1779,16 @@ function featuresLine(integ) {
       ` ${label} ${section.count}`,
     );
   });
+  if (noFeatures) {
+    const kind = { calendar: 'Calendrier', ai: 'IA' }[f.type] ?? f.type;
+    chips.push(
+      h(
+        'span',
+        { class: 'feat feat-info', title: `Intégration de type « ${f.type} » : pas de déclencheurs, d’actions de scène ni de widgets dans Gladys` },
+        kind,
+      ),
+    );
+  }
   const missingTexts = f.translations?.count ?? 0;
   chips.push(
     h(
