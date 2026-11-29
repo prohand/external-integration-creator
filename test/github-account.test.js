@@ -91,3 +91,42 @@ test('my own GitHub token and target account, else the shared ones', async () =>
     await world.close();
   }
 });
+
+test('the account of the token is kept across a restart: GitHub limit reached, « En collaboration » still right', async () => {
+  const { createApp } = await import('../src/app.js');
+  const world = await startWorld();
+  let again = null;
+  try {
+    assert.equal((await world.call('GET', 'status')).body.owner, 'alice');
+    const saved = world.app.db.read().githubLogins.shared;
+    assert.equal(saved.login, 'alice');
+    assert.ok(!JSON.stringify(saved).includes('test-token'), 'a fingerprint, never the token');
+
+    // Restart (update of the app) while every GitHub call is refused.
+    world.github.rateLimited = () => true;
+    again = createApp({ config: world.app.config, db: world.app.db });
+    await again.auth.init();
+    await new Promise((resolve) => again.server.listen(0, '127.0.0.1', resolve));
+    const res = await fetch(`http://127.0.0.1:${again.server.address().port}/api/status`);
+    assert.equal((await res.json()).owner, 'alice');
+
+    // Another token (fingerprint different): the saved account is not taken for it.
+    await world.app.db.update((s) => {
+      s.githubLogins.shared.token = 'another-token-fingerprint';
+    });
+    const other = createApp({ config: world.app.config, db: world.app.db });
+    await other.auth.init();
+    await new Promise((resolve) => other.server.listen(0, '127.0.0.1', resolve));
+    const res2 = await fetch(`http://127.0.0.1:${other.server.address().port}/api/status`);
+    assert.equal((await res2.json()).owner, null, 'not read, not guessed');
+    other.server.closeAllConnections();
+    await new Promise((resolve) => other.server.close(resolve));
+  } finally {
+    world.github.rateLimited = null;
+    if (again) {
+      again.server.closeAllConnections();
+      await new Promise((resolve) => again.server.close(resolve));
+    }
+    await world.close();
+  }
+});
