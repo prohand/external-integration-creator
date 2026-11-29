@@ -9,8 +9,8 @@
 import { MANIFEST } from './features.js';
 
 const TOPICS = ['gladys-assistant-integration', 'gladys-integration-wip'];
-const MAX_PAGES = 5;
-const MAX_CANDIDATES = 80;
+const MAX_PAGES = 10; // 1000 repositories
+const PARALLEL = 8; // manifests read at the same time
 export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Creator';
 
 /** Name of the manifest: a string, or the French / English text. */
@@ -30,17 +30,21 @@ function parseManifest(text) {
   }
 }
 
+/** Every page of a GitHub list (MAX_PAGES at most). */
+async function allPages(gh, path, all = []) {
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const list = await gh.get(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
+    if (!Array.isArray(list) || !list.length) break;
+    all.push(...list);
+    if (list.length < 100) break;
+  }
+  return all;
+}
+
 /** Repositories of `owner` (organization, else the user of the token). */
 async function listRepos(gh, owner) {
   const all = [];
-  const pages = async (path) => {
-    for (let page = 1; page <= MAX_PAGES; page += 1) {
-      const list = await gh.get(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
-      if (!Array.isArray(list) || !list.length) break;
-      all.push(...list);
-      if (list.length < 100) break;
-    }
-  };
+  const pages = (path) => allPages(gh, path, all);
   try {
     await pages(`/orgs/${encodeURIComponent(owner)}/repos?type=all`);
   } catch (err) {
@@ -54,18 +58,60 @@ async function listRepos(gh, owner) {
 /**
  * Gladys integrations of `owner` not in « Mes intégrations » yet: name in
  * gladys-…, or a Gladys topic, and a manifest on the default branch.
+ * `skipped`: the other gladys-… repositories, with the reason.
  * @param {import('../github.js').GitHub} gh
  * @param {Set<string>} known - "owner/repo" in lower case, already in the app
  */
 export async function findCandidates(gh, owner, known) {
-  const repos = (await listRepos(gh, owner))
+  return gladysOf(gh, await listRepos(gh, owner), known);
+}
+
+/**
+ * Gladys integrations of other accounts on which the user of the token can
+ * push (collaborator, member of the organization), not in the app yet.
+ * @param {import('../github.js').GitHub} gh
+ * @param {string} owner - the target account, listed by findCandidates
+ */
+export async function findShared(gh, owner, known) {
+  const repos = (await allPages(gh, '/user/repos?affiliation=collaborator,organization_member&sort=full_name'))
+    .filter((r) => String(r.owner?.login ?? '').toLowerCase() !== String(owner ?? '').toLowerCase())
+    .filter((r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain);
+  return gladysOf(gh, repos, known);
+}
+
+/** gladys-… repositories (or with a Gladys topic) that have a manifest; `skipped`: the others, with the reason. */
+async function gladysOf(gh, list, known) {
+  const repos = list
     .filter((r) => !r.archived && !r.fork && !known.has(String(r.full_name).toLowerCase()))
-    .filter((r) => /^gladys-/i.test(r.name) || (r.topics ?? []).some((t) => TOPICS.includes(t)))
-    .slice(0, MAX_CANDIDATES);
+    .filter((r) => /^gladys-/i.test(r.name) || (r.topics ?? []).some((t) => TOPICS.includes(t)));
+  // Every repository is checked (no limit), a few at a time.
+  const read = new Array(repos.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < repos.length) {
+      const i = next++;
+      const repo = repos[i];
+      read[i] = await gh
+        .readFile(repo.owner.login, repo.name, MANIFEST, repo.default_branch)
+        .then((text) => ({ text }))
+        .catch((err) => ({ error: err.message }));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, repos.length) }, worker));
   const out = [];
-  for (const repo of repos) {
-    const manifest = parseManifest(await gh.readFile(repo.owner.login, repo.name, MANIFEST, repo.default_branch).catch(() => null));
-    if (!manifest) continue;
+  const skipped = [];
+  for (const [i, repo] of repos.entries()) {
+    const { text, error } = read[i];
+    const full = `${repo.owner.login}/${repo.name}`;
+    if (error) {
+      skipped.push({ repo: full, reason: `lecture du manifeste impossible : ${error}` });
+      continue;
+    }
+    const manifest = parseManifest(text);
+    if (!manifest) {
+      skipped.push({ repo: full, reason: text === null ? `pas de ${MANIFEST}` : `${MANIFEST} illisible` });
+      continue;
+    }
     out.push({
       owner: repo.owner.login,
       repoName: repo.name,
@@ -76,7 +122,36 @@ export async function findCandidates(gh, owner, known) {
       pushedAt: repo.pushed_at ?? null,
     });
   }
-  return out;
+  return { candidates: out, skipped };
+}
+
+/**
+ * Invitations to collaborate waiting for the user of the token, Gladys
+ * repositories (gladys-… name) first.
+ * @param {import('../github.js').GitHub} gh
+ */
+export async function listInvitations(gh) {
+  const list = await allPages(gh, '/user/repository_invitations');
+  return list
+    .map((inv) => ({
+      id: inv.id,
+      repo: inv.repository?.full_name ?? '',
+      repoName: inv.repository?.name ?? '',
+      owner: inv.repository?.owner?.login ?? '',
+      private: Boolean(inv.repository?.private),
+      inviter: inv.inviter?.login ?? null,
+      permissions: inv.permissions ?? null,
+      createdAt: inv.created_at ?? null,
+      expired: Boolean(inv.expired),
+      url: inv.html_url ?? (inv.repository?.html_url ? `${inv.repository.html_url}/invitations` : null),
+      gladys: /^gladys-/i.test(inv.repository?.name ?? ''),
+    }))
+    .sort((a, b) => Number(b.gladys) - Number(a.gladys) || a.repo.localeCompare(b.repo));
+}
+
+/** Accepts the invitation `id` of the user of the token. */
+export async function acceptInvitation(gh, id) {
+  await gh.request('PATCH', `/user/repository_invitations/${encodeURIComponent(id)}`);
 }
 
 /**

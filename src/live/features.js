@@ -17,6 +17,10 @@ const DEMO_KEYS = {
   widgets: ['demo_status'],
 };
 
+// Manifest types without scene triggers, scene actions or widgets (Gladys does
+// not offer them for calendar and AI integrations).
+export const NO_FEATURE_TYPES = { calendar: 'calendrier', ai: 'IA' };
+
 const LANG_KEY = /^[a-z]{2}(-[A-Z]{2})?$/;
 const LANGS = ['en', 'fr', 'de', 'es'];
 
@@ -33,7 +37,8 @@ export function untranslated(value, path = '') {
 /**
  * What a manifest offers: for each section, its own entries (demo ones apart).
  * `missing`: sections without any entry of the integration's own, and
- * 'translations' when a text lacks de or es.
+ * 'translations' when a text lacks de or es. Calendar and AI integrations
+ * (NO_FEATURE_TYPES) have no such sections: `applies` is false, never missing.
  * Null when the text is not a manifest.
  */
 export function manifestFeatures(text) {
@@ -44,8 +49,10 @@ export function manifestFeatures(text) {
     return null;
   }
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
+  const type = typeof manifest.type === 'string' ? manifest.type : 'device';
+  const applies = !Object.hasOwn(NO_FEATURE_TYPES, type);
   const sections = {};
-  for (const key of Object.keys(FEATURE_SECTIONS)) {
+  for (const key of applies ? Object.keys(FEATURE_SECTIONS) : []) {
     const list = Array.isArray(manifest[key]) ? manifest[key] : [];
     const keys = list.map((entry) => (typeof entry?.key === 'string' ? entry.key : '')).filter(Boolean);
     const own = keys.filter((k) => !DEMO_KEYS[key].includes(k));
@@ -54,11 +61,13 @@ export function manifestFeatures(text) {
   const texts = untranslated(manifest);
   return {
     ...sections,
+    type,
+    applies,
     translations: { count: texts.length, paths: texts.slice(0, 20) },
     transports: Array.isArray(manifest.transports) ? manifest.transports : [],
     countries: Array.isArray(manifest.countries) ? manifest.countries : [],
     missing: [
-      ...Object.keys(FEATURE_SECTIONS).filter((key) => sections[key].count === 0),
+      ...Object.keys(sections).filter((key) => sections[key].count === 0),
       ...(texts.length ? ['translations'] : []),
     ],
     demo: Object.values(sections).some((s) => s.demo > 0),

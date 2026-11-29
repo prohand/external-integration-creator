@@ -2455,12 +2455,156 @@ fieldset > p {
   color: var(--error-text);
 }
 
-.import-list {
+.import-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.import-head h2 {
+  margin: 0;
+}
+
+.import-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  border-bottom: 1px solid var(--border);
+  margin: 12px 0;
+}
+
+.import-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 0.5rem 0;
+  font: inherit;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.import-tab:hover {
+  color: var(--text);
+}
+
+.import-tab[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--primary);
+}
+
+.tab-count:empty {
+  display: none;
+}
+
+.tab-count {
+  font-size: 0.75rem;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.invite-list {
   list-style: none;
   padding: 0;
-  margin: 12px 0;
+  margin: 8px 0 12px;
   display: grid;
   gap: 6px;
+}
+
+.invite {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.invite .badge {
+  margin-left: 8px;
+}
+
+.invite-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.import-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 12px;
+}
+
+.import-tools > :first-child {
+  margin-right: auto;
+}
+
+/* Scrolls inside the panel: an account can have more than a hundred integrations. */
+.import-list {
+  list-style: none;
+  padding: 4px;
+  margin: 8px 0 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 2px 12px;
+  max-height: 22rem;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.import-list label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.import-list label:hover {
+  background: var(--surface);
+}
+
+.import-list label .muted {
+  grid-column: 2;
+  overflow-wrap: anywhere;
+}
+
+.import-skipped {
+  margin-bottom: 12px;
+}
+
+.import-secret {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.import-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.import-progress {
+  flex: 1;
+  min-width: 120px;
+  margin-right: auto;
 }
 
 /* --- notifications and confirmations ------------------------------------------------- */

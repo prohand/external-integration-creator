@@ -319,7 +319,10 @@ test('automatic mode: « Je prends » before the launch, « sorties » right aft
     while (topic().length < 2 && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
     assert.equal(topic().length, 2);
     assert.match(topic()[1].raw, /^\*\*Oral-B\*\* est sortie en v1\.1\.0 \(réservée au \[n° 1\]\(.+\)\) 🎉/);
-    assert.equal((await world.call('GET', 'forum/batch')).body.release.pending.length, 0);
+    // The app saves the announcement after the forum answered: wait for it too.
+    const pending = async () => (await world.call('GET', 'forum/batch')).body.release.pending.length;
+    while ((await pending()) > 0 && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(await pending(), 0);
   } finally {
     await world.close();
   }

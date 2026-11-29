@@ -83,6 +83,8 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     keyPair,
     filesOf,
     addRepo,
+    shared: new Map(), // "owner/repo" (lower case) -> permissions of the token's user (collaborator)
+    invitations: [], // { id, full, inviter, permissions } waiting for the token's user
     tokens: {}, // other tokens accepted: token -> login
     authors: [], // every write: { method, path, login }
   };
@@ -242,10 +244,42 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       const job = repoOf(logPath[1])?.runs.flatMap((r) => r.jobs).find((j) => j.id === Number(logPath[2]));
       return { body: job?.log ?? '' };
     }
+    const page = (all) => {
+      const perPage = Number(query.get('per_page') ?? 30);
+      const n = Number(query.get('page') ?? 1);
+      return all.slice((n - 1) * perPage, n * perPage);
+    };
+    if (method === 'GET' && path === '/user/repos' && /collaborator/.test(query.get('affiliation') ?? '')) {
+      const all = [...fake.shared.entries()].map(([full, permissions]) => ({ ...repoOf(full), permissions })).filter((r) => r.full_name);
+      return { body: page(all) };
+    }
+    if (method === 'GET' && path === '/user/repository_invitations') {
+      return {
+        body: page(
+          fake.invitations.map((inv) => ({
+            id: inv.id,
+            repository: repoOf(inv.full),
+            inviter: { login: inv.inviter },
+            permissions: inv.permissions,
+            created_at: now(),
+            expired: false,
+            html_url: `${repoOf(inv.full).html_url}/invitations`,
+          })),
+        ),
+      };
+    }
+    let inv = /^\/user\/repository_invitations\/(\d+)$/.exec(path);
+    if (inv && method === 'PATCH') {
+      const found = fake.invitations.find((i) => i.id === Number(inv[1]));
+      if (!found) return { status: 404, body: { message: 'Not Found' } };
+      fake.invitations = fake.invitations.filter((i) => i !== found);
+      fake.shared.set(found.full.toLowerCase(), { push: true, admin: false });
+      return { status: 204, body: '' };
+    }
     let list = /^\/(users|orgs)\/([^/]+)\/repos$/.exec(path);
     if (list && method === 'GET') {
       const owner = list[2].toLowerCase();
-      return { body: [...repos.values()].filter((r) => r.owner.login.toLowerCase() === owner) };
+      return { body: page([...repos.values()].filter((r) => r.owner.login.toLowerCase() === owner)) };
     }
     let m = /^\/users\/([^/]+)$/.exec(path);
     if (m && method === 'GET') return { body: { login: m[1], type: m[1] === login ? 'User' : ownerType } };

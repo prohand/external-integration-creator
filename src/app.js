@@ -40,7 +40,7 @@ import {
   updateClaudeArgs,
 } from './launch/texts.js';
 import { FINISH_TEXT, featuresPending, finishFeatures, readFeatures } from './live/features.js';
-import { findCandidates, importFields } from './live/import.js';
+import { acceptInvitation, findCandidates, findShared, importFields, listInvitations } from './live/import.js';
 import { sealSecret } from './crypto.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
@@ -1192,18 +1192,48 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   }
 
   // --- « Importer des dépôts existants »: Gladys integrations not launched from this app ---
+  const IMPORT_BATCH = 50;
   const knownRepos = () => new Set(db.read().integrations.filter((i) => !i.simulate).map((i) => `${i.owner}/${i.repoName}`.toLowerCase()));
 
-  router.get('/api/import/candidates', async ({ auth: who }) => {
+  const needGithubToken = (who) => {
     if (!githubTokenFor(who.user.id)) throw new ApiError(400, 'Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».');
+  };
+
+  // scope=shared: other accounts' repositories on which the token's user can push.
+  router.get('/api/import/candidates', async ({ query, auth: who }) => {
+    needGithubToken(who);
     const owner = await resolveOwner(who.user.id);
     if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
-    return { owner, candidates: await findCandidates(ghFor(who.user.id), owner, knownRepos()) };
+    const find = query.get('scope') === 'shared' ? findShared : findCandidates;
+    return { owner, scope: query.get('scope') === 'shared' ? 'shared' : 'owner', ...(await find(ghFor(who.user.id), owner, knownRepos())) };
+  });
+
+  // Invitations to collaborate waiting for the token's user (« Invitations » tab).
+  router.get('/api/import/invitations', async ({ auth: who }) => {
+    needGithubToken(who);
+    try {
+      return { invitations: await listInvitations(ghFor(who.user.id)) };
+    } catch (err) {
+      if (err.status === 403 || err.status === 404) {
+        throw new ApiError(400, `GitHub refuse la lecture des invitations avec ce jeton (${err.message}). Il faut un jeton « classic » avec le droit repo.`);
+      }
+      throw err;
+    }
+  });
+
+  router.post('/api/import/invitations/:id/accept', async ({ params, auth: who }) => {
+    needGithubToken(who);
+    if (!/^\d+$/.test(params.id)) throw new ApiError(400, 'Invitation invalide.');
+    if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est accepté.');
+    await acceptInvitation(ghFor(who.user.id), params.id);
+    return { ok: true };
   });
 
   router.post('/api/import', async ({ body, auth: who }) => {
-    const repos = Array.isArray(body?.repos) ? body.repos.map(String).slice(0, 50) : [];
+    const repos = Array.isArray(body?.repos) ? body.repos.map(String) : [];
     if (!repos.length) throw new ApiError(400, 'Aucun dépôt choisi.');
+    // The page sends small batches: never drop repositories without saying so.
+    if (repos.length > IMPORT_BATCH) throw new ApiError(400, `${IMPORT_BATCH} dépôts au plus par envoi.`);
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est importé.');
     const gh = ghFor(who.user.id);
     const token = claudeTokenFor(who.user.id);

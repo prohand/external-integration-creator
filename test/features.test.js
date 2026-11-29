@@ -72,6 +72,21 @@ test('the manifest tells which triggers, scene actions and widgets are missing',
   assert.equal(manifestFeatures('[]'), null);
 });
 
+test('calendar and AI integrations have no scene triggers, scene actions or widgets to ask for', () => {
+  for (const type of ['calendar', 'ai']) {
+    const manifest = JSON.parse(withFeatures(TEMPLATE_MANIFEST, { translate: true }));
+    manifest.type = type;
+    const f = manifestFeatures(JSON.stringify(manifest));
+    assert.equal(f.applies, false, type);
+    assert.equal(f.type, type);
+    assert.deepEqual(f.missing, [], type);
+    assert.equal(f.scene_triggers, undefined);
+  }
+  const device = manifestFeatures(TEMPLATE_MANIFEST);
+  assert.equal(device.applies, true);
+  assert.equal(device.type, 'device');
+});
+
 test('CLAUDE.md of an older repository gets the new rules, once', () => {
   const old = `# CLAUDE.md\n\n## Objectif\n\nRègles :\n\n${OLD_RULE}\nImage de couverture (obligatoire) :\n`;
   const next = claudeMdWithFeatures(old);
@@ -82,6 +97,20 @@ test('CLAUDE.md of an older repository gets the new rules, once', () => {
   assert.doesNotMatch(next, /\n\n\n/);
   assert.equal(claudeMdWithFeatures(next), null);
   assert.match(claudeMdWithFeatures('# CLAUDE.md\n\nAutre chose.\n'), /Autre chose\.\n\nDéclencheurs, actions de scène et widgets/);
+});
+
+test('calendar and AI integrations are told not to write scene triggers, scene actions or widgets', () => {
+  const rules = sdkRules('^0.16.1');
+  assert.match(rules, /widgets \(obligatoire\) :\n\n- Sauf pour une intégration de type `calendar` ou `ai`/);
+  for (const word of ['scene_triggers', 'scene_actions', 'widgets']) {
+    assert.ok(ISSUE_CHECKLIST.some((item) => item.includes(`\`${word}\``) && item.includes('sauf type `calendar` ou `ai`')), word);
+  }
+  // CLAUDE.md written before the exception: it is added, once.
+  const before = sdkRules('^0.16.1').replace(/- Sauf pour une intégration de type `calendar`.*\n/, '');
+  assert.doesNotMatch(before, /Sauf pour une intégration/);
+  const next = claudeMdWithFeatures(`# CLAUDE.md\n\n${before}`);
+  assert.match(next, /widgets \(obligatoire\) :\n\n- Sauf pour une intégration de type `calendar` ou `ai`[^\n]*\n- Le modèle/);
+  assert.equal(claudeMdWithFeatures(next), null);
 });
 
 test('the message to Claude names only what is missing', () => {
@@ -371,6 +400,56 @@ test('« Terminer » is followed by itself until the new version is out', async 
     await world.settlePublish(id);
     await world.app.featuresLoop.follow();
     assert.equal(integ().featuresFinish.follow, undefined, 'no longer followed once published');
+  } finally {
+    await world.close();
+  }
+});
+
+test('every Gladys repository is offered for import, even more than 100, and the others are listed', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const manifest = withFeatures(TEMPLATE_MANIFEST, {});
+    for (let i = 0; i < 130; i += 1) gh.addRepo(`alice/gladys-n${String(i).padStart(3, '0')}`, { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('alice/gladys-empty', { 'README.md': '# vide\n' });
+    const found = (await world.call('GET', 'import/candidates')).body;
+    assert.equal(found.candidates.length, 130, 'no limit on the number of repositories');
+    assert.deepEqual(found.skipped, [{ repo: 'alice/gladys-empty', reason: 'pas de gladys-assistant-integration.json' }]);
+    const tooMany = await world.call('POST', 'import', { repos: found.candidates.slice(0, 51).map((c) => `${c.owner}/${c.repoName}`) });
+    assert.equal(tooMany.status, 400, 'refused rather than silently cut');
+  } finally {
+    await world.close();
+  }
+});
+
+test('Gladys repositories of other accounts where I can push, and invitations to accept, can be imported', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const manifest = withFeatures(TEMPLATE_MANIFEST, {});
+    gh.addRepo('bob/gladys-pool', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('bob/gladys-readonly', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('carol/gladys-garden', { 'gladys-assistant-integration.json': manifest });
+    gh.addRepo('carol/website', { 'README.md': '# site\n' });
+    gh.shared.set('bob/gladys-pool', { push: true, admin: false });
+    gh.shared.set('bob/gladys-readonly', { push: false, pull: true });
+    gh.invitations.push({ id: 7, full: 'carol/gladys-garden', inviter: 'carol', permissions: 'write' }, { id: 8, full: 'carol/website', inviter: 'carol', permissions: 'read' });
+
+    const shared = (await world.call('GET', 'import/candidates?scope=shared')).body;
+    assert.equal(shared.scope, 'shared');
+    assert.deepEqual(shared.candidates.map((c) => `${c.owner}/${c.repoName}`), ['bob/gladys-pool'], 'only where I can push');
+
+    const { invitations } = (await world.call('GET', 'import/invitations')).body;
+    assert.deepEqual(invitations.map((i) => [i.repo, i.gladys]), [['carol/gladys-garden', true], ['carol/website', false]]);
+    assert.equal((await world.call('POST', 'import/invitations/7/accept')).status, 200);
+    assert.equal((await world.call('GET', 'import/invitations')).body.invitations.length, 1);
+    const after = (await world.call('GET', 'import/candidates?scope=shared')).body;
+    assert.deepEqual(after.candidates.map((c) => c.repoName).sort(), ['gladys-garden', 'gladys-pool']);
+    assert.equal((await world.call('POST', 'import/invitations/abc/accept')).status, 400);
+
+    const imported = await world.call('POST', 'import', { repos: ['bob/gladys-pool'] });
+    assert.equal(imported.body.results[0].status, 'imported', imported.body.results[0].message);
+    assert.deepEqual((await world.call('GET', 'import/candidates?scope=shared')).body.candidates.map((c) => c.repoName), ['gladys-garden']);
   } finally {
     await world.close();
   }

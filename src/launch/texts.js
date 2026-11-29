@@ -244,9 +244,14 @@ export const FEATURE_SECTIONS = {
  * Scene triggers, scene actions and widgets: the template only has demo ones,
  * Claude must write the integration's own (not just delete the demo ones).
  */
+// Calendar and AI integrations: Gladys offers no scene triggers, scene actions or widgets for them.
+const NO_FEATURES_RULE =
+  "- Sauf pour une intégration de type `calendar` ou `ai` (champ `type` du manifeste) : Gladys n'a ni déclencheurs, ni actions de scène, ni widgets pour ces types. Ne pas en écrire, retirer les exemples du modèle (entrées du manifeste, code, tests, documentation) et ignorer le reste de cette section.";
+
 export function featuresRules() {
   return `Déclencheurs, actions de scène et widgets (obligatoire) :
 
+${NO_FEATURES_RULE}
 - Le modèle n'en a que des exemples (\`motion_detected\`, \`identify_device\`, \`demo_status\`) : les **remplacer** par ceux de cette intégration, jamais les supprimer sans rien mettre à la place.
 - \`scene_triggers\` : au moins un déclencheur pour chaque événement utile du service ou des appareils (alerte, changement d'état, nouvelle donnée, appareil hors ligne…), avec des \`fields\` pour filtrer et des \`variables\` pour la scène.
 - \`scene_actions\` : une action pour chaque commande utile du service (rafraîchir, envoyer, activer…), avec ses \`fields\` et \`outputs\`.
@@ -282,6 +287,10 @@ const OLD_DEMO_RULE = /, scènes et widgets d'exemple\)(, avec ses entrées du m
 export function claudeMdWithFeatures(text) {
   let current = String(text ?? '');
   const before = current;
+  if (current.includes(FEATURES_MARK) && !current.includes(NO_FEATURES_RULE)) {
+    // Rules written before the calendar and AI exception.
+    current = current.replace(`${FEATURES_MARK} :\n\n`, `${FEATURES_MARK} :\n\n${NO_FEATURES_RULE}\n`);
+  }
   if (!current.includes(FEATURES_MARK)) {
     const rules = featuresRules().trimEnd();
     current = OLD_DEMO_RULE.test(current)
@@ -567,9 +576,9 @@ export const ISSUE_CHECKLIST = [
   'SDK `@gladysassistant/integration-sdk` à sa dernière version',
   'Code de l’intégration (appareils, configuration) basé sur le SDK',
   'Code d’exemple du modèle retiré',
-  'Déclencheurs de scène (`scene_triggers`) propres à l’intégration, émis et testés',
-  'Actions de scène (`scene_actions`) propres à l’intégration, testées',
-  'Widget(s) de tableau de bord (`widgets`) propres à l’intégration, testés',
+  'Déclencheurs de scène (`scene_triggers`) propres à l’intégration, émis et testés (sauf type `calendar` ou `ai`)',
+  'Actions de scène (`scene_actions`) propres à l’intégration, testées (sauf type `calendar` ou `ai`)',
+  'Widget(s) de tableau de bord (`widgets`) propres à l’intégration, testés (sauf type `calendar` ou `ai`)',
   '`transports` (`local` et/ou `cloud`) vérifiés',
   '`countries` déclarés si le service est limité à certains pays (sinon expliqué dans la PR)',
   'Tous les textes du manifeste en `en`, `fr`, `de` et `es`',
