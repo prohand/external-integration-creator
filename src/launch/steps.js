@@ -319,13 +319,19 @@ async function stepSecurity(ctx) {
 
 async function stepActionsPermissions(ctx) {
   const { settings, source } = await effective(ctx);
-  const body = settings.actions ?? {
+  const body = {
     default_workflow_permissions: 'read',
     can_approve_pull_request_reviews: true,
+    ...settings.actions,
   };
+  // Claude (claude.yml, GITHUB_TOKEN) opens its pull requests itself: GitHub refuses
+  // it unless « Allow GitHub Actions to create and approve pull requests » is on,
+  // whatever the reference repository says.
+  const forced = Boolean(ctx.integ.claude && !body.can_approve_pull_request_reviews);
+  if (forced) body.can_approve_pull_request_reviews = true;
   await ctx.gh.put(`${repoPath(ctx.integ)}/actions/permissions/workflow`, body);
   return {
-    message: `${sim(ctx)}Jeton des workflows : ${body.default_workflow_permissions}, approbation des PR ${body.can_approve_pull_request_reviews ? 'autorisée' : 'interdite'} (${source}).`,
+    message: `${sim(ctx)}Jeton des workflows : ${body.default_workflow_permissions}, création et approbation des PR par les Actions ${body.can_approve_pull_request_reviews ? 'autorisées' : 'interdites'} (${source}${forced ? ' ; autorisées quand même : Claude ouvre ses pull requests' : ''}).`,
   };
 }
 

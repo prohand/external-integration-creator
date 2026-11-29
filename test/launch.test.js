@@ -23,7 +23,7 @@ test('a simulated launch runs every step and creates nothing', async () => {
     }
     assert.match(byId['check-name'].message, /Nom libre partout/);
     assert.match(byId['create-repo'].message, /Simulation/);
-    assert.match(byId.customize.message, /Simulation : un commit de 14 fichiers/);
+    assert.match(byId.customize.message, /Simulation : un commit de 15 fichiers/);
     assert.match(byId.customize.data.preview[".github/scripts/cover.mjs"], /docs\/cover.svg/, "cover script for Claude");
     assert.ok(byId.customize.data.preview['docs/de.md'].length >= 300);
     assert.equal(byId.customize.data.preview['package-lock.json'], undefined);

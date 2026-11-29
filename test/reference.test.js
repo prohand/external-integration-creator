@@ -94,7 +94,9 @@ test('real launch with a reference repository: its CI and options are copied', a
     assert.equal(repo.settings.delete_branch_on_merge, false);
     assert.equal(repo.settings.security_and_analysis.secret_scanning.status, 'disabled');
     assert.deepEqual(Object.keys(repo.security), ['vulnerability-alerts'], 'only what the reference has');
-    assert.deepEqual(repo.workflowPermissions, { default_workflow_permissions: 'write', can_approve_pull_request_reviews: false });
+    // Except the pull requests of Claude: the Actions must be allowed to open them.
+    assert.deepEqual(repo.workflowPermissions, { default_workflow_permissions: 'write', can_approve_pull_request_reviews: true });
+    assert.match(steps.actions.message, /autorisées quand même : Claude ouvre ses pull requests/);
     assert.deepEqual([...repo.labels.keys()], ['bug', 'zigbee']);
     assert.match(steps['repo-settings'].message, /dépôt de référence bob\/gladys-reference/);
     // Topics stay those of the config file (specific to each integration).

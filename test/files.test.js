@@ -85,6 +85,7 @@ test('package names, docs, changelog, CLAUDE.md and workflows', () => {
   assert.match(files['CHANGELOG.md'], /\[Unreleased\]: https:\/\/github.com\/Alice\/gladys-oral-b\/commits\/main\n$/);
   assert.ok(!files['CHANGELOG.md'].includes('Demo'), 'template entries are reset');
 
+  assert.match(files['SECURITY.md'], /\(https:\/\/github.com\/Alice\/gladys-oral-b\/security\)/);
   assert.ok(files['CLAUDE.md'].startsWith(TEMPLATE_FILES['CLAUDE.md'].trimEnd()));
   assert.match(files['CLAUDE.md'], /## Objectif\n\nCette intégration s'appelle \*\*Oral-B\*\*/);
   assert.match(files['CLAUDE.md'], /````text\nLire l’état/, 'the spec is fenced, longer fence than its own');

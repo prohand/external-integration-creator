@@ -1536,37 +1536,160 @@ async function showBatch(id) {
   tick();
 }
 
-async function showMine() {
-  closeStream();
-  const head = pageHead({
-    title: 'Mes intégrations',
-    intro: 'Les intégrations lancées depuis cette appli : suivez leur lancement, leur développement et leur publication.',
-  });
-  setView(head, loading());
-  let list;
-  try {
-    list = await api('launches');
-  } catch (err) {
-    setView(head, errorBox(err.message));
-    return;
+// « Mes intégrations »: filters kept while moving between pages.
+const mine = { search: '', phase: '', list: [], features: {}, featuresError: null };
+
+const PHASES = {
+  running: 'Lancement ou publication en cours',
+  dev: 'En développement',
+  published: 'Publiées',
+  error: 'En erreur',
+  simulation: 'Simulations',
+};
+
+/** Phase of an integration, for the filters and the counters (same logic as phaseBadge). */
+function phaseOf(integ) {
+  if (integ.simulate) return 'simulation';
+  const launch = integ.status;
+  const publish = integ.publish?.status;
+  if (launch === 'running' || publish === 'running') return 'running';
+  if (launch === 'error' || publish === 'error') return 'error';
+  if (!['done', 'warning'].includes(launch)) return 'running';
+  return integ.release ? 'published' : 'dev';
+}
+
+const FEATURE_LABELS = {
+  scene_triggers: ['Déclencheurs', 'déclencheurs de scène'],
+  scene_actions: ['Actions', 'actions de scène'],
+  widgets: ['Widgets', 'widgets'],
+  translations: ['Langues DE/ES', 'traductions allemand et espagnol'],
+};
+
+/** An integration Claude can complete: real repository, Claude on, something missing. */
+function canAskFeatures(integ) {
+  const f = mine.features[integ.id];
+  return Boolean(!integ.simulate && integ.claude && integ.issueNumber && f && !f.error && f.missing?.length);
+}
+
+function mineMatches(integ) {
+  if (mine.phase === 'missing') {
+    if (!mine.features[integ.id]?.missing?.length) return false;
+  } else if (mine.phase && phaseOf(integ) !== mine.phase) {
+    return false;
   }
-  const rows = list.map((integ) =>
+  const q = normalize(mine.search.trim());
+  if (!q) return true;
+  return [integ.displayName, integ.repoName, integ.owner, integ.launchedBy?.username].some((v) => normalize(v ?? '').includes(q));
+}
+
+/** Triggers, scene actions and widgets of the integration (read from its manifest). */
+function featuresLine(integ) {
+  if (integ.simulate || !integ.repoCreated) return null;
+  const f = mine.features[integ.id];
+  if (!f) return h('div', { class: 'mine-features muted small' }, mine.featuresError ? '' : 'Manifeste : lecture…');
+  if (f.error) return h('div', { class: 'mine-features muted small', title: f.error }, 'Manifeste illisible');
+  const chips = ['scene_triggers', 'scene_actions', 'widgets'].map((key) => {
+    const [label, long] = FEATURE_LABELS[key];
+    const section = f[key] ?? { count: 0, keys: [] };
+    const ok = section.count > 0;
+    return h(
+      'span',
+      {
+        class: `feat ${ok ? 'feat-ok' : 'feat-missing'}`,
+        title: ok ? `${section.count} ${long} : ${section.keys.join(', ')}` : `Aucun élément « ${long} » propre à l’intégration${section.demo ? ' (seulement l’exemple du modèle)' : ''}`,
+      },
+      h('span', { 'aria-hidden': 'true' }, ok ? '✓' : '✗'),
+      ` ${label} ${section.count}`,
+    );
+  });
+  const missingTexts = f.translations?.count ?? 0;
+  chips.push(
     h(
-      'li',
-      { class: 'mine-item' },
-      h('span', { class: 'mine-avatar', 'aria-hidden': 'true' }, (integ.displayName || '?').trim().charAt(0).toUpperCase()),
+      'span',
+      {
+        class: `feat ${missingTexts ? 'feat-missing' : 'feat-ok'}`,
+        title: missingTexts ? `${missingTexts} texte${missingTexts > 1 ? 's' : ''} sans allemand ou espagnol : ${f.translations.paths.join(', ')}` : 'Tous les textes du manifeste en en, fr, de et es',
+      },
+      h('span', { 'aria-hidden': 'true' }, missingTexts ? '✗' : '✓'),
+      missingTexts ? ` Langues DE/ES (${missingTexts} manquant${missingTexts > 1 ? 's' : ''})` : ' Langues DE/ES',
+    ),
+  );
+  if (f.transports?.length) {
+    chips.push(h('span', { class: 'feat feat-info', title: 'transports du manifeste' }, f.transports.join(' + ')));
+  }
+  chips.push(
+    h(
+      'span',
+      { class: 'feat feat-info', title: f.countries?.length ? 'countries du manifeste' : 'Pas de countries : visible dans tous les pays' },
+      f.countries?.length ? f.countries.join(', ') : 'Tous pays',
+    ),
+  );
+  const where = f.where === 'pr' && f.pr ? h('span', { class: 'muted small' }, ' · ', extLink(f.pr.url, `PR #${f.pr.number} en cours`)) : null;
+  const asked = f.request
+    ? h('span', { class: 'muted small' }, ' · ', f.request.url ? extLink(f.request.url, `demandé à Claude le ${formatDate(f.request.at)}`) : `demandé à Claude le ${formatDate(f.request.at)}`)
+    : null;
+  return h('div', { class: 'mine-features' }, chips, where, asked);
+}
+
+/** Posts the @claude request; returns true when done. */
+async function askFeatures(integ, button, { quiet = false } = {}) {
+  if (button) button.disabled = true;
+  try {
+    const done = await api(`launches/${integ.id}/features/request`, { method: 'POST' });
+    if (done.simulated) {
+      if (!quiet) alert('Mode simulation : rien n’a été envoyé.');
+      return false;
+    }
+    mine.features[integ.id] = { ...mine.features[integ.id], request: done.request };
+    return true;
+  } catch (err) {
+    if (!quiet) alert(err.message);
+    if (button) button.disabled = false;
+    return false;
+  }
+}
+
+function mineRow(integ) {
+  const repoUrl = integ.links?.repo || (integ.repoCreated ? `https://github.com/${integ.owner}/${integ.repoName}` : null);
+  const ask = canAskFeatures(integ)
+    ? h(
+        'button',
+        {
+          class: `button small${mine.features[integ.id].request ? '' : ' button-primary'}`,
+          type: 'button',
+          title: 'Met à jour CLAUDE.md et demande à Claude, dans l’issue de suivi, d’ajouter ce qui manque (et de vérifier transports et countries)',
+          onclick: async (e) => {
+            const missing = mine.features[integ.id].missing.map((k) => FEATURE_LABELS[k][1]).join(', ');
+            if (!confirm(`Demander à Claude d’ajouter à « ${integ.displayName} » : ${missing} ?`)) return;
+            if (await askFeatures(integ, e.currentTarget)) renderMineList();
+          },
+        },
+        mine.features[integ.id].request ? 'Redemander à Claude' : 'Demander à Claude',
+      )
+    : null;
+  return h(
+    'li',
+    { class: 'mine-item' },
+    h('span', { class: 'mine-avatar', 'aria-hidden': 'true' }, (integ.displayName || '?').trim().charAt(0).toUpperCase()),
+    h(
+      'div',
+      { class: 'mine-main' },
+      h('a', { href: `#/suivi/${integ.id}`, class: 'mine-name' }, integ.displayName),
       h(
-        'div',
-        { class: 'mine-main' },
-        h('a', { href: `#/suivi/${integ.id}`, class: 'mine-name' }, integ.displayName),
-        h(
-          'span',
-          { class: 'muted small' },
-          `${integ.owner}/${integ.repoName} · ${formatDate(integ.createdAt)}${integ.launchedBy ? ` · par ${integ.launchedBy.username}` : ''}`,
-        ),
+        'span',
+        { class: 'muted small' },
+        `${integ.owner}/${integ.repoName} · ${formatDate(integ.createdAt)}${integ.launchedBy ? ` · par ${integ.launchedBy.username}` : ''}`,
       ),
-      phaseBadge(integ),
-      integ.simulate ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
+      featuresLine(integ),
+    ),
+    phaseBadge(integ),
+    integ.simulate ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
+    h(
+      'span',
+      { class: 'row mine-actions' },
+      ask,
+      h('a', { class: 'button small', href: `#/suivi/${integ.id}` }, 'Suivi'),
+      repoUrl && !integ.simulate ? h('a', { class: 'button small', href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
       integ.simulate
         ? h(
             'button',
@@ -1588,6 +1711,122 @@ async function showMine() {
         : null,
     ),
   );
+}
+
+/** Counters, « missing » panel and list: redrawn when filters or features change. */
+function renderMineList() {
+  const host = document.getElementById('mine-list');
+  if (!host) return;
+  const list = mine.list;
+  const count = (phase) => list.filter((i) => phaseOf(i) === phase).length;
+  const missing = list.filter((i) => mine.features[i.id]?.missing?.length);
+  const askable = missing.filter((i) => canAskFeatures(i) && !mine.features[i.id].request);
+  const tile = (label, value, tone, phase) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: `stat-tile mine-tile${tone ? ` stat-${tone}` : ''}${mine.phase === phase ? ' is-active' : ''}`,
+        'aria-pressed': String(mine.phase === phase),
+        title: phase ? 'Filtrer la liste' : 'Tout afficher',
+        onclick: () => {
+          mine.phase = mine.phase === phase ? '' : phase;
+          renderMineList();
+        },
+      },
+      h('span', { class: 'mine-tile-label' }, label),
+      h('span', { class: 'mine-tile-value' }, value),
+    );
+  const tiles = h(
+    'div',
+    { class: 'stat-tiles mine-tiles' },
+    tile('Toutes', list.length, null, ''),
+    tile('En développement', count('dev'), 'warn', 'dev'),
+    tile('Publiées', count('published'), 'ok', 'published'),
+    tile('En erreur', count('error'), count('error') ? 'error' : null, 'error'),
+    tile('À compléter', Object.keys(mine.features).length ? missing.length : '…', missing.length ? 'error' : 'ok', 'missing'),
+  );
+  const panel = missing.length
+    ? h(
+        'section',
+        { class: 'panel panel-warn' },
+        h('h2', {}, `${missing.length} intégration${missing.length > 1 ? 's' : ''} à compléter : déclencheurs, actions de scène, widgets ou langues DE/ES`),
+        h(
+          'p',
+          { class: 'muted small' },
+          'Sans déclencheurs ni widgets, elles ne servent ni dans les scènes ni sur les tableaux de bord : les anciennes règles faisaient retirer les exemples du modèle sans les remplacer. Les textes du manifeste doivent aussi exister en allemand et en espagnol. ',
+          '« Demander à Claude » met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Quand sa pull request est fusionnée : « Publier une nouvelle version » sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active).',
+        ),
+        askable.length
+          ? h(
+              'button',
+              {
+                class: 'button button-primary',
+                type: 'button',
+                onclick: async (e) => {
+                  if (!confirm(`Demander à Claude de compléter ${askable.length} intégration${askable.length > 1 ? 's' : ''} ? (un message par dépôt, sur l’abonnement Claude de la personne qui l’a lancée)`)) return;
+                  const button = e.currentTarget;
+                  button.disabled = true;
+                  let ok = 0;
+                  const errors = [];
+                  for (const integ of askable) {
+                    button.textContent = `Envoi… ${ok + errors.length + 1}/${askable.length}`;
+                    try {
+                      const done = await api(`launches/${integ.id}/features/request`, { method: 'POST' });
+                      if (done.request) mine.features[integ.id] = { ...mine.features[integ.id], request: done.request };
+                      ok += 1;
+                    } catch (err) {
+                      errors.push(`${integ.displayName} : ${err.message}`);
+                    }
+                  }
+                  renderMineList();
+                  alert(`${ok} demande${ok > 1 ? 's' : ''} envoyée${ok > 1 ? 's' : ''} à Claude.${errors.length ? `\n\nEn échec :\n${errors.join('\n')}` : ''}`);
+                },
+              },
+              `Demander à Claude pour ${askable.length > 1 ? `les ${askable.length}` : 'celle-ci'}`,
+            )
+          : h('p', { class: 'small' }, 'Demandes déjà envoyées : suivez Claude depuis la page de suivi de chaque intégration.'),
+      )
+    : null;
+  const shown = list.filter(mineMatches);
+  const select = document.getElementById('mine-phase');
+  if (select) select.value = mine.phase;
+  host.replaceChildren(
+    tiles,
+    panel ?? '',
+    mine.featuresError ? h('div', { class: 'alert alert-warn' }, `Manifestes non lus : ${mine.featuresError}`) : '',
+    list.length && !shown.length ? h('p', { class: 'muted' }, 'Aucune intégration ne correspond à ces filtres.') : '',
+    shown.length ? h('ul', { class: 'mine' }, shown.map(mineRow)) : '',
+  );
+  if (!list.length) {
+    host.replaceChildren(emptyState('inbox', 'Aucune intégration lancée pour l’instant', 'Choisissez une idée libre dans le ', h('a', { href: '#/' }, 'tableau de bord'), '.'));
+  }
+}
+
+async function loadMineFeatures({ force = false } = {}) {
+  if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
+  try {
+    mine.features = await api(`features${force ? '?force=1' : ''}`);
+    mine.featuresError = null;
+  } catch (err) {
+    mine.featuresError = err.message;
+  }
+  renderMineList();
+}
+
+async function showMine() {
+  closeStream();
+  const head = pageHead({
+    title: 'Mes intégrations',
+    intro: 'Les intégrations lancées depuis cette appli : suivez leur lancement, leur développement et leur publication.',
+  });
+  setView(head, loading());
+  try {
+    mine.list = await api('launches');
+  } catch (err) {
+    setView(head, errorBox(err.message));
+    return;
+  }
   const batches = await api('batches').catch(() => []);
   const batchList = batches.length
     ? h('section', { class: 'panel' },
@@ -1599,17 +1838,62 @@ async function showMine() {
               h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ' · simulation' : ''}`)),
             statusBadge(b.status === 'done' ? 'done' : 'running', OVERALL_LABELS)))))
     : null;
+  const search = h('input', {
+    type: 'search',
+    placeholder: 'Rechercher (nom, dépôt, personne…)',
+    value: mine.search,
+    'aria-label': 'Rechercher',
+    oninput: (e) => {
+      mine.search = e.target.value;
+      renderMineList();
+    },
+  });
+  const phase = h(
+    'select',
+    {
+      id: 'mine-phase',
+      'aria-label': 'État',
+      onchange: (e) => {
+        mine.phase = e.target.value;
+        renderMineList();
+      },
+    },
+    h('option', { value: '' }, 'Tous les états'),
+    Object.entries(PHASES).map(([key, label]) => h('option', { value: key, selected: mine.phase === key }, label)),
+    h('option', { value: 'missing', selected: mine.phase === 'missing' }, 'À compléter (déclencheurs, widgets, langues)'),
+  );
+  const refresh = h(
+    'button',
+    {
+      class: 'button',
+      type: 'button',
+      onclick: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        button.textContent = 'Actualisation…';
+        try {
+          mine.list = await api('launches');
+          await loadMineFeatures({ force: true });
+        } finally {
+          button.disabled = false;
+          button.textContent = 'Actualiser';
+        }
+      },
+    },
+    'Actualiser',
+  );
   setView(
     head,
     h('div', { id: 'watch-reminders' }),
-    batchList,
     h('div', { id: 'forum-batch' }),
-    rows.length
-      ? h('ul', { class: 'mine' }, rows)
-      : emptyState('inbox', 'Aucune intégration lancée pour l’instant', 'Choisissez une idée libre dans le ', h('a', { href: '#/' }, 'tableau de bord'), '.'),
+    mine.list.length ? h('div', { class: 'toolbar mine-toolbar' }, search, phase, refresh) : null,
+    h('div', { id: 'mine-list' }),
+    batchList,
   );
+  renderMineList();
   renderForumBatch();
   renderWatchReminders();
+  loadMineFeatures();
 }
 
 /**
@@ -1806,12 +2090,12 @@ function applyClaudeBox() {
   const result = h('div');
   return h('div', { class: 'field' },
     h('span', { class: 'field-label' }, 'Dépôts déjà lancés'),
-    h('span', { class: 'muted small' }, 'Les réglages ci-dessus ne valent que pour les prochains dépôts. Ce bouton les écrit aussi dans le claude.yml de chaque dépôt déjà lancé (un commit par dépôt). Enregistrez d’abord.'),
+    h('span', { class: 'muted small' }, 'Les réglages ci-dessus ne valent que pour les prochains dépôts. Ce bouton les écrit aussi dans le claude.yml de chaque dépôt déjà lancé (un commit par dépôt), et autorise les Actions à ouvrir les pull requests de Claude là où c’était bloqué. Enregistrez d’abord.'),
     h('div', {}, h('button', {
       class: 'button small',
       type: 'button',
       onclick: async (e) => {
-        if (!confirm('Mettre à jour le nombre de tours, le modèle et l’effort de Claude dans tous les dépôts déjà lancés ?')) return;
+        if (!confirm('Mettre à jour le nombre de tours, le modèle et l’effort de Claude dans tous les dépôts déjà lancés, et autoriser les Actions à ouvrir ses pull requests ?')) return;
         const button = e.currentTarget;
         button.disabled = true;
         result.replaceChildren(loading('Mise à jour des dépôts…'));

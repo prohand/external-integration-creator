@@ -223,6 +223,7 @@ Ce qui ne change pas :
 
 - `claude.yml` et `store-check.yml` sont toujours écrits par l'appli ;
 - `workflow_dispatch:` est ajouté à `ci.yml` (l'appli lance la CI) ;
+- « Allow GitHub Actions to create and approve pull requests » reste activé quand Claude est utilisé, même si le dépôt de référence l'a coupé : sinon Claude ne peut pas ouvrir ses pull requests. Pour les dépôts déjà lancés : **Réglages → Claude → Appliquer aux dépôts déjà lancés** ;
 - les topics, le type de release et les réglages de Claude restent ceux de `config/repo-settings.json` (les topics sont propres à chaque intégration).
 
 Droits du jeton GitHub : il doit pouvoir **lire** le dépôt de référence (Contents et Metadata en lecture). Pour copier aussi les options, la sécurité et les permissions des Actions, il faut en plus **Administration** en lecture sur ce dépôt. Ce qui n'est pas lisible reprend la valeur de `config/repo-settings.json`, et le journal du lancement l'indique. Le dépôt est vérifié à l'enregistrement et au lancement.
@@ -324,6 +325,22 @@ Bon à savoir :
 
 - GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte** (`DEV_POLL_SECONDS`). Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
 - les commits poussés par Claude (avec le jeton du workflow) ne déclenchent pas la CI tout seuls : l'appli lance la CI (`ci.yml`) sur chaque nouveau commit de la branche de Claude.
+
+### Mes intégrations : déclencheurs, widgets, langues
+
+La page **Mes intégrations** montre :
+
+- des **compteurs cliquables** (en développement, publiées, en erreur, sans déclencheurs ou widgets) qui filtrent la liste ;
+- une **recherche** (nom, dépôt, personne) et un filtre par état ;
+- pour chaque dépôt, ce que contient son manifeste : **déclencheurs** (`scene_triggers`), **actions de scène** (`scene_actions`), **widgets** (`widgets`), textes traduits en **allemand et espagnol**, `transports` (local / cloud) et `countries`. Les exemples du modèle ne comptent pas. Si Claude a une pull request ouverte, c'est son manifeste qui est lu ;
+- les liens **Suivi** et **Dépôt**.
+
+Avant la version 0.13, les règles données à Claude lui faisaient retirer les scènes et widgets d'exemple, sans en écrire d'autres, et ne parlaient ni de `transports`, ni de `countries`, ni des langues `de` / `es` du manifeste. Pour ces dépôts, le bouton **Demander à Claude** (ou **Demander à Claude pour les N**) :
+
+1. ajoute les nouvelles règles dans `CLAUDE.md` du dépôt ;
+2. écrit à Claude dans l'issue de suivi, en listant ce qui manque (et lui demande de vérifier `transports` et `countries`).
+
+Quand sa pull request est fusionnée : **Publier une nouvelle version** sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active). Les nouveaux lancements ont déjà ces règles, et un `SECURITY.md` au nom de l'intégration.
 
 ## Publier dans le store
 
