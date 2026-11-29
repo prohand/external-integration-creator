@@ -104,7 +104,114 @@ test('the GitHub quota of a token is followed: background work waits below the r
       return true;
     });
     assert.equal(a.quota().remaining, 0);
+    // Known to be spent: the error is given without a call (the import stops on it).
+    const known = b.exhausted();
+    assert.match(known.message, /^Limite d'appels GitHub atteinte/);
+    assert.ok(known.rateLimit.resetAt);
+    await assert.rejects(a.get('/user'), (err) => Boolean(err.rateLimit));
+    assert.equal(other.exhausted(), null);
   } finally {
     server.close();
+  }
+});
+
+test('calls counted in the quota are noted by source; a 304 (conditional GET) is not', async () => {
+  const { createServer } = await import('node:http');
+  const { callsLastHour, withSource, OTHER_SOURCE } = await import('../src/github.js');
+  const server = createServer((req, res) => {
+    if (req.headers['if-none-match'] === '"v1"') {
+      res.writeHead(304, { 'x-ratelimit-resource': 'core' });
+      return res.end();
+    }
+    res.writeHead(200, { 'content-type': 'application/json', etag: '"v1"', 'x-ratelimit-resource': req.url === '/graphql' ? 'graphql' : 'core' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const gh = new GitHub({ apiUrl: url, token: 'count-token', etags: true });
+    await withSource('fin automatique', async () => {
+      await gh.get('/repos/a/gladys-x/pulls');
+      await gh.get('/repos/a/gladys-x/pulls'); // 304: free
+      await gh.request('POST', '/graphql', { body: {} }); // GraphQL: another quota
+    });
+    await gh.get('/user');
+    assert.deepEqual(callsLastHour('count-token'), [
+      { source: 'fin automatique', count: 1, free: 1 },
+      { source: OTHER_SOURCE, count: 1, free: 0 },
+    ]);
+    assert.deepEqual(callsLastHour('another-token'), []);
+  } finally {
+    server.close();
+  }
+});
+
+test('conditional GETs are on by default; data changed by a caller does not change what a 304 gives', async () => {
+  const { createServer } = await import('node:http');
+  let full = 0;
+  const server = createServer((req, res) => {
+    if (req.headers['if-none-match'] === '"list"') {
+      res.writeHead(304);
+      return res.end();
+    }
+    full += 1;
+    res.writeHead(200, { 'content-type': 'application/json', etag: '"list"' });
+    res.end(JSON.stringify([{ number: 1 }, { number: 2 }]));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const gh = new GitHub({ apiUrl: url, token: 'etag-token' });
+    const first = await gh.get('/repos/a/gladys-x/pulls');
+    first.reverse().push({ number: 3 });
+    assert.deepEqual(await gh.get('/repos/a/gladys-x/pulls'), [{ number: 1 }, { number: 2 }]);
+    assert.equal(full, 1, 'second read: 304');
+  } finally {
+    server.close();
+  }
+});
+
+test('the answers of conditional GETs are saved to disk: after a restart, an unchanged answer is still a 304', async () => {
+  const { createServer } = await import('node:http');
+  const { mkdtemp, rm, stat } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { GithubCache, GITHUB_CACHE_FILE } = await import('../src/github-cache.js');
+  let full = 0;
+  const server = createServer((req, res) => {
+    if (req.headers['if-none-match'] === '"v1"') {
+      res.writeHead(304);
+      return res.end();
+    }
+    full += 1;
+    res.writeHead(200, { 'content-type': 'application/json', etag: '"v1"' });
+    res.end(JSON.stringify({ name: 'gladys-x' }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const dir = await mkdtemp(join(tmpdir(), 'ghcache-'));
+  try {
+    const before = new GithubCache(dir);
+    const a = new GitHub({ apiUrl: url, token: 'disk-token' });
+    before.attach('alice', a);
+    await a.get('/repos/a/gladys-x');
+    assert.equal(await before.save(), true);
+    assert.equal(await before.save(), false, 'nothing new: not written again');
+    assert.equal((await stat(join(dir, GITHUB_CACHE_FILE))).mode & 0o777, 0o600);
+
+    // Restart: same token, the answer is reused.
+    const after = new GithubCache(dir);
+    const b = new GitHub({ apiUrl: url, token: 'disk-token' });
+    after.attach('alice', b);
+    assert.deepEqual(await b.get('/repos/a/gladys-x'), { name: 'gladys-x' });
+    assert.equal(full, 1, '304 after the restart');
+
+    // Another token: starts empty.
+    const other = new GitHub({ apiUrl: url, token: 'new-token' });
+    new GithubCache(dir).attach('alice', other);
+    assert.equal(other.etags.size, 0);
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
   }
 });

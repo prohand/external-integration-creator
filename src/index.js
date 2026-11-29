@@ -5,6 +5,8 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { Db } from './db.js';
+import { GITHUB_CACHE_SAVE_MS } from './github-cache.js';
+import { callsLastHour } from './github.js';
 import { log, registerSecret, setLogLevel } from './log.js';
 
 try {
@@ -39,6 +41,19 @@ await app.resumeBatches(); // batches stopped by a restart go on
 app.threads.start(); // watch mode « Issues et pull requests »
 app.autopilot.start(); // automatic merge and publication (Réglages)
 app.featuresLoop.start(); // « Demander à Claude » queue and « Terminer » follow-up
+// Once an hour: who spent the GitHub quota (all tokens), to find what eats the 5 000 calls.
+setInterval(() => {
+  const calls = callsLastHour();
+  if (!calls.length) return;
+  const total = calls.reduce((n, c) => n + c.count, 0);
+  const free = calls.reduce((n, c) => n + c.free, 0);
+  log.info(
+    `Appels GitHub de la dernière heure : ${total} comptés, ${free} gratuits (304) — ` +
+      calls.map((c) => `${c.source} ${c.count}${c.free ? ` (+${c.free})` : ''}`).join(', '),
+  );
+}, 3600_000).unref();
+// Answers of the conditional GETs saved now and then (and at shutdown): a restart costs no full pass.
+setInterval(() => app.githubCache.save(), GITHUB_CACHE_SAVE_MS).unref();
 // Downloads the community topic in the background: the first name check is then quick.
 app.sources.claims().catch((err) => log.warn(`Sujet du forum non lu : ${err.message}`));
 
@@ -58,8 +73,10 @@ app.sources.tracker().then(
 
 function shutdown(signal) {
   log.info(`${signal} reçu, arrêt`);
-  app.server.close(() => process.exit(0));
+  // Exit once the server is closed and the GitHub answers are saved (3 s at most).
+  const closed = new Promise((resolve) => app.server.close(resolve));
   app.server.closeAllConnections?.();
+  Promise.all([closed, app.githubCache.save().catch(() => {})]).finally(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));

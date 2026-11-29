@@ -30,7 +30,9 @@ test('tout automatique: Claude’s PR opened, CI failure sent back once, merged 
     // Claude is still working: nothing.
     world.github.pushBranch(REPO, BRANCH, ['feat: Oral-B client'], [{ filename: 'src/oralb.js', status: 'added', additions: 10, deletions: 0 }]);
     const claudeRun = world.github.addRun(REPO, { path: '.github/workflows/claude.yml', status: 'in_progress', conclusion: null });
+    const before = world.github.calls;
     assert.equal(await check(), 'claude-working');
+    assert.equal(world.github.calls - before, 1, 'light check: only the last run of Claude is read');
 
     // Claude has finished: the pull request is opened, then its CI is started.
     claudeRun.status = 'completed';

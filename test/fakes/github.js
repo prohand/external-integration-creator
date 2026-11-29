@@ -91,6 +91,9 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     inviteFailures: [],
     tokens: {}, // other tokens accepted: token -> login
     authors: [], // every write: { method, path, login }
+    rateLimited: null, // (method, path) => true: 403, hourly limit spent
+    quotaHeaders: null, // x-ratelimit-… headers added to every answer
+    calls: 0, // every call received
   };
 
   let ids = 100;
@@ -208,7 +211,16 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
   };
 
   const server = await startFake(async (req) => {
-    const reply = await handle(req);
+    fake.calls += 1;
+    if (fake.rateLimited?.(req.method, req.path)) {
+      return {
+        status: 403,
+        headers: { 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '0', 'x-ratelimit-resource': 'core', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 3600) },
+        body: { message: 'API rate limit exceeded' },
+      };
+    }
+    const answer = await handle(req);
+    const reply = answer && fake.quotaHeaders ? { ...answer, headers: { ...answer.headers, ...fake.quotaHeaders } } : answer;
     // ETag on reads, 304 when unchanged (free in the real rate limit).
     if (req.method === 'GET' && reply && (reply.status ?? 200) === 200 && typeof reply.body === 'object') {
       const etag = `"${sha(JSON.stringify(reply.body))}"`;

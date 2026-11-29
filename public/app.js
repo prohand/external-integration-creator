@@ -427,8 +427,10 @@ async function showDashboard() {
 
 let stream = null; // EventSource of the follow screen
 let devStream = null; // EventSource of the "Développement" tab
+let devWanted = null; // integration of the "Développement" tab shown (stream cut while the page is hidden)
 
-function closeDevStream() {
+function closeDevStream({ keep = false } = {}) {
+  if (!keep) devWanted = null;
   if (devStream) {
     devStream.close();
     devStream = null;
@@ -1571,13 +1573,15 @@ function renderDev() {
       h('div', { class: 'dev-col' }, plan, runCard, snap.claudeEnabled && snap.issue ? composeCard() : null),
       h('div', { class: 'dev-col' }, prCard, commitsCard, activityCard),
     ),
-    h('p', { class: 'muted small', id: 'dev-stamp' }, `Mis à jour à ${fmtTime(snap.updatedAt)} · GitHub est relu toutes les 20 s, seulement quand cette page est ouverte.`),
+    h('p', { class: 'muted small', id: 'dev-stamp' }, `Mis à jour à ${fmtTime(snap.updatedAt)} · GitHub est relu toutes les 20 s, seulement quand cette page est ouverte et visible.`),
   );
   return el;
 }
 
 function openDevStream(id) {
-  if (devStream) return;
+  devWanted = id;
+  // Hidden page (another tab, minimized window): GitHub is not read for nobody.
+  if (devStream || document.hidden) return;
   devStream = new EventSource(`api/launches/${encodeURIComponent(id)}/dev/events`);
   devStream.addEventListener('dev', (e) => {
     follow.dev = JSON.parse(e.data);
@@ -1588,13 +1592,20 @@ function openDevStream(id) {
     const { updatedAt } = JSON.parse(e.data);
     if (follow.dev) follow.dev.updatedAt = updatedAt;
     const stamp = document.getElementById('dev-stamp');
-    if (stamp) stamp.firstChild.textContent = `Mis à jour à ${fmtTime(updatedAt)} · GitHub est relu toutes les 20 s, seulement quand cette page est ouverte.`;
+    if (stamp) stamp.firstChild.textContent = `Mis à jour à ${fmtTime(updatedAt)} · GitHub est relu toutes les 20 s, seulement quand cette page est ouverte et visible.`;
   });
   devStream.addEventListener('dev-error', (e) => {
     follow.devError = JSON.parse(e.data).message;
     if (follow.tab === 'dev') renderDev();
   });
 }
+
+// The server reads GitHub every 20 s only while a stream is open: cut while the
+// page is hidden, opened again (with a fresh read) when it is shown.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) closeDevStream({ keep: true });
+  else if (devWanted && follow.tab === 'dev' && follow.integ?.id === devWanted) openDevStream(devWanted);
+});
 
 async function showFollow(id, tab) {
   closeStream();
@@ -2549,6 +2560,11 @@ function importChooser(found) {
       try {
         const done = await api('import', { method: 'POST', body: { repos: batch, claudeSecret: secret.checked } });
         results.push(...done.results);
+        // GitHub limit reached: the next batches are not sent (every call would fail).
+        if (done.stopped) {
+          results.push(...repos.slice(i + 10).map((repo) => ({ repo, status: 'error', notTried: true, message: `non tenté : ${done.stopped}` })));
+          break;
+        }
       } catch (err) {
         results.push(...batch.map((repo) => ({ repo, status: 'error', message: err.message })));
       }
@@ -2556,9 +2572,10 @@ function importChooser(found) {
     }
     const count = (status) => results.filter((r) => r.status === status).length;
     const errors = count('error');
+    const notTried = results.filter((r) => r.notTried).length;
     notify(
       [
-        `${count('imported')} importé(s), ${count('skipped')} déjà présent(s), ${errors} en erreur.`,
+        `${count('imported')} importé(s), ${count('skipped')} déjà présent(s), ${errors} en erreur${notTried ? ` (dont ${notTried} non tenté${notTried > 1 ? 's' : ''} : relancez l’import après la remise à zéro, les dépôts déjà importés seront ignorés)` : ''}.`,
         ...results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${r.repo} : ${r.message}`),
       ].join('\n'),
       { title: 'Import', tone: errors ? 'warn' : 'ok' },
@@ -3191,6 +3208,13 @@ async function showSettings() {
             label: 'Appels GitHub restants',
             value: `${s.githubQuota.remaining}${s.githubQuota.limit ? ` / ${s.githubQuota.limit}` : ''}${s.githubQuota.resetAt ? ` · remis à zéro à ${fmtTime(new Date(s.githubQuota.resetAt).toISOString())}` : ''}`,
             tone: s.githubQuota.remaining < 500 ? 'warn' : 'ok',
+          }
+        : null,
+      s.githubCalls?.length
+        ? {
+            label: 'Appels GitHub (dernière heure)',
+            // count: counted in the 5 000; free: unchanged answers (304), not counted.
+            value: s.githubCalls.map((c) => `${c.source} : ${c.count}${c.free ? ` (+${c.free} gratuits)` : ''}`).join(' · '),
           }
         : null,
       { label: 'Cache des sources', value: `${s.cacheMinutes} min` },

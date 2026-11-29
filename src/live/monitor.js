@@ -4,6 +4,7 @@
 // page is open.
 // -----------------------------------------------------------------------------
 
+import { withSource } from '../github.js';
 import { log } from '../log.js';
 import { devSnapshot, ensureBranchCi } from './dev.js';
 
@@ -50,7 +51,7 @@ export class DevMonitor {
   /** Polls now (one poll at a time per integration). */
   poll(id) {
     if (this.running.has(id)) return this.running.get(id);
-    const promise = this.#poll(id).finally(() => this.running.delete(id));
+    const promise = withSource('page Développement ouverte', () => this.#poll(id)).finally(() => this.running.delete(id));
     this.running.set(id, promise);
     return promise;
   }

@@ -237,6 +237,20 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
 - **Dépôt en collaboration absent de « Avec mes droits »** : il faut un nom en `gladys-…`, le droit d'**écriture** sur le dépôt (une invitation en lecture seule ne suffit pas) et un fichier `gladys-assistant-integration.json`. Sous la liste, **« N dépôts non proposés : voir pourquoi »** donne la raison pour chaque dépôt `gladys-…` écarté (déjà dans Mes intégrations, lecture seule, du compte cible, pas de manifeste…).
 - **Dans Mes intégrations**, le filtre **Dépôts** montre **Les miens** par défaut ; choisissez **En collaboration** ou **Tous** pour voir les autres.
 - **Erreurs pendant l'acceptation** : GitHub limite les actions trop rapprochées (« limite secondaire ») et répond parfois 502. L'appli réessaie seule deux fois (après 3 puis 10 secondes), et **Accepter les N invitations** fait une pause d'une seconde et demie entre deux invitations. Si GitHub demande d'attendre plus longtemps, le message dit combien de secondes : réessayez ensuite.
+- **Limite d'appels GitHub atteinte pendant un import** : l'import s'arrête au premier dépôt refusé ; les suivants sont marqués « non tenté » (aucun appel gaspillé). Relancez l'import après l'heure indiquée : les dépôts déjà importés sont ignorés.
+
+### Limite de 5 000 appels GitHub par heure
+
+Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
+
+- **toutes** les lectures sont conditionnelles (ETag) : une réponse qui n'a pas changé revient en 304, qui ne compte pas. L'appli garde les dernières réponses (3 000 au plus, 48 Mo au plus par jeton) et les enregistre dans `DATA_DIR/github-cache.json.gz` (toutes les 15 minutes et à l'arrêt) : après un redémarrage, elles servent encore. Ce fichier peut être supprimé sans risque (appli arrêtée) ;
+- pendant que Claude travaille, la fin automatique ne lit que sa dernière exécution (1 appel) au lieu de tout l'état du dépôt ;
+- les étapes d'une exécution terminée (jobs) et le journal d'une exécution de Claude arrêtée sont lus une seule fois ;
+- le compte GitHub du jeton est lu une seule fois (relu quand le jeton change) ;
+- la fin automatique ne relit une intégration publiée avec une demande à Claude en cours que toutes les 10 minutes, comme le suivi après « Terminer » ;
+- sous 500 appels restants, les boucles automatiques attendent la remise à zéro : les clics passent d'abord.
+
+**Qui consomme ?** **Réglages** affiche **Appels GitHub (dernière heure)**, par origine (fin automatique, Mes intégrations, import, clics et lancements…), pour votre jeton, avec entre parenthèses les réponses 304 gratuites. Les journaux donnent le même total une fois par heure, tous jetons confondus (« Appels GitHub de la dernière heure : … »).
 
 ---
 
@@ -358,7 +372,7 @@ Le champ **Écrire à Claude** poste un commentaire « @claude … » dans l'iss
 
 Bon à savoir :
 
-- GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte** (`DEV_POLL_SECONDS`). Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
+- GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte et visible** (`DEV_POLL_SECONDS`) : un onglet en arrière-plan ou une fenêtre réduite ne coûte rien, la page se remet à jour quand on y revient. Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
 - les commits poussés par Claude (avec le jeton du workflow) ne déclenchent pas la CI tout seuls : l'appli lance la CI (`ci.yml`) sur chaque nouveau commit de la branche de Claude.
 
 ### Mes intégrations : déclencheurs, widgets, langues

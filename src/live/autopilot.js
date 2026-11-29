@@ -14,6 +14,7 @@
 // Checked every 5 minutes.
 // -----------------------------------------------------------------------------
 
+import { withSource } from '../github.js';
 import { log } from '../log.js';
 import { devSnapshot, ensureBranchCi } from './dev.js';
 
@@ -22,6 +23,15 @@ export const MAX_FIX_REQUESTS = 3;
 export const MAX_RESUMES = 3;
 const DEPENDABOT = 'dependabot[bot]';
 const GREEN = ['success', 'skipped', 'neutral'];
+
+/** True while Claude's last run (claude.yml) is not finished: one call (free when unchanged). */
+async function claudeRunning(gh, integ) {
+  const runs = await gh
+    .get(`/repos/${integ.owner}/${integ.repoName}/actions/workflows/claude.yml/runs?per_page=1`)
+    .then((d) => d.workflow_runs ?? [])
+    .catch((err) => (err.status === 404 ? [] : Promise.reject(err)));
+  return Boolean(runs[0] && runs[0].status !== 'completed');
+}
 
 export class AutoPilot {
   /**
@@ -61,7 +71,7 @@ export class AutoPilot {
 
   checkAll() {
     if (this.running) return this.running;
-    this.running = (async () => {
+    this.running = withSource('fin automatique', async () => {
       if (this.mode() === 'off') return;
       for (const integ of this.db.read().integrations) {
         if (integ.simulate || !integ.repoCreated || !this.ghFor(integ).token) continue;
@@ -82,7 +92,7 @@ export class AutoPilot {
           await this.note(integ.id, { outcome: 'error', message: err.message }).catch(() => {});
         }
       }
-    })().finally(() => {
+    }).finally(() => {
       this.running = null;
     });
     return this.running;
@@ -95,6 +105,9 @@ export class AutoPilot {
     const gh = this.ghFor(integ);
     if (!this.memo.has(integ.id)) this.memo.set(integ.id, {});
     const memo = this.memo.get(integ.id);
+    // Light check first: while Claude works, nothing to do (and its comments, jobs,
+    // branch change all the time: the full read would cost 5 to 7 calls each pass).
+    if (mode === 'merge' && (await claudeRunning(gh, integ))) return 'claude-working';
     const snap = await devSnapshot(gh, integ, memo);
     const pilot = integ.autopilot ?? {};
     const repo = `${integ.owner}/${integ.repoName}`;

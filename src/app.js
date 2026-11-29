@@ -9,7 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Cache } from './cache.js';
 import { STORE_CATEGORIES } from './categories.js';
-import { GitHub } from './github.js';
+import { GitHub, callsLastHour, withSource } from './github.js';
+import { GithubCache } from './github-cache.js';
 import { checkToken } from './github-check.js';
 import { log, registerSecret } from './log.js';
 import { checkName } from './launch/checks.js';
@@ -113,14 +114,18 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   // Security: the app only ever reaches repositories named gladys-… (and the official template).
   const gladysOnly = { onlyGladys: true, allowRepos: [`${config.template.owner}/${config.template.repo}`] };
   const ghClients = new Map();
-  /** GitHub client with the token of a person (null = the shared token). */
-  function ghFor(userId, { etags = false } = {}) {
-    const key = `${userId ?? ''}|${etags}`;
+  // Answers of the conditional GETs, kept on disk across restarts.
+  const githubCache = new GithubCache(config.dataDir);
+  /**
+   * GitHub client with the token of a person (null = the shared token). One per
+   * person: its conditional GETs (304, free in the quota) serve every loop and page.
+   */
+  function ghFor(userId) {
+    const key = userId ?? '';
     if (!ghClients.has(key)) {
-      ghClients.set(
-        key,
-        new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, etags, ...gladysOnly }),
-      );
+      const client = new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, ...gladysOnly });
+      ghClients.set(key, client);
+      githubCache.attach(key, client);
     }
     return ghClients.get(key);
   }
@@ -199,6 +204,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (configured) return configured;
     if (!githubTokenFor(userId)) return null;
     const key = githubSource(userId) === 'personal' ? userId : 'shared';
+    // The account of a token does not change: read once (forgotten when a token changes).
+    if (knownLogins.has(key)) return knownLogins.get(key);
     try {
       const { value } = await shortCache.get(`github:user:${key}`, () => ghFor(userId).get('/user'));
       knownLogins.set(key, value.login);
@@ -263,7 +270,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
 
   const monitor = new DevMonitor({
     hub,
-    ghFor: (integ) => ghFor(integ.launchedBy?.id, { etags: true }),
+    ghFor: (integ) => ghFor(integ.launchedBy?.id),
     intervalMs: config.devPollMs,
     findInteg: (id) => db.read().integrations.find((i) => i.id === id) ?? null,
   });
@@ -299,6 +306,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       owner: await resolveOwner(who.user.id),
       // Last known GitHub quota of this token (null before the first call): { remaining, limit, resetAt }.
       githubQuota: ghFor(who.user.id).quota(),
+      // Who spent it: calls of the last hour by source (« Fin automatique », « Mes intégrations »…).
+      githubCalls: callsLastHour(githubTokenFor(who.user.id)),
       claudeTokenSet: Boolean(claudeTokenFor(who.user.id)),
       claudeTokenSource: claudeSource(who.user.id),
       referenceRepo: state.settings.referenceRepo || '',
@@ -1092,7 +1101,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
         }
       }
     };
-    await Promise.all(Array.from({ length: 4 }, worker));
+    await withSource('Mes intégrations', () => Promise.all(Array.from({ length: 4 }, worker)));
     return out;
   });
 
@@ -1295,49 +1304,58 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est importé.');
     const gh = ghFor(who.user.id);
     const token = claudeTokenFor(who.user.id);
-    const results = [];
-    for (const full of repos) {
-      const [owner, repoName] = full.split('/');
-      if (!owner || !repoName) {
-        results.push({ repo: full, status: 'error', message: 'nom de dépôt invalide' });
-        continue;
-      }
-      if (knownRepos().has(full.toLowerCase())) {
-        results.push({ repo: full, status: 'skipped', message: 'déjà dans « Mes intégrations »' });
-        continue;
-      }
-      try {
-        const fields = await importFields(gh, owner, repoName);
-        const notes = [];
-        // Claude's secret: only when asked (the repository may use someone else's subscription).
-        if (fields.claude && body?.claudeSecret && token) {
-          const path = `/repos/${owner}/${repoName}/actions/secrets`;
-          const key = await gh.get(`${path}/public-key`);
-          await gh.put(`${path}/CLAUDE_CODE_OAUTH_TOKEN`, { encrypted_value: await sealSecret(key.key, token), key_id: key.key_id });
-          notes.push('secret Claude enregistré');
+    return withSource('import', async () => {
+      const results = [];
+      // GitHub limit reached (or known to be): the rest is not tried, every call would fail.
+      let stopped = gh.exhausted()?.message ?? null;
+      for (const full of repos) {
+        const [owner, repoName] = full.split('/');
+        if (!owner || !repoName) {
+          results.push({ repo: full, status: 'error', message: 'nom de dépôt invalide' });
+          continue;
         }
-        const message = 'Dépôt importé : pas lancé depuis l’appli.';
-        const created = await runner.create({
-          ...fields,
-          simulate: false,
-          imported: { at: new Date().toISOString(), by: who.user.username },
-          repoCreated: true,
-          actions: {},
-          launchedBy: { id: who.user.id, username: who.user.username, virtual: Boolean(who.virtual) },
-          claudeTokenSource: fields.claude ? claudeSource(who.user.id) : null,
-          githubTokenSource: githubSource(who.user.id),
-        });
-        await patchInteg(created.id, (target) => {
-          for (const step of STEPS) target.steps[step.id] = { status: 'done', message };
-        });
-        if (!fields.claude) notes.push('pas de claude.yml : « Demander à Claude » indisponible');
-        if (fields.release) notes.push(`publiée en v${fields.release.version}`);
-        results.push({ repo: full, status: 'imported', id: created.id, message: notes.join(', ') || 'importée' });
-      } catch (err) {
-        results.push({ repo: full, status: 'error', message: err.message });
+        if (stopped) {
+          results.push({ repo: full, status: 'error', notTried: true, message: `non tenté : ${stopped}` });
+          continue;
+        }
+        if (knownRepos().has(full.toLowerCase())) {
+          results.push({ repo: full, status: 'skipped', message: 'déjà dans « Mes intégrations »' });
+          continue;
+        }
+        try {
+          const fields = await importFields(gh, owner, repoName);
+          const notes = [];
+          // Claude's secret: only when asked (the repository may use someone else's subscription).
+          if (fields.claude && body?.claudeSecret && token) {
+            const path = `/repos/${owner}/${repoName}/actions/secrets`;
+            const key = await gh.get(`${path}/public-key`);
+            await gh.put(`${path}/CLAUDE_CODE_OAUTH_TOKEN`, { encrypted_value: await sealSecret(key.key, token), key_id: key.key_id });
+            notes.push('secret Claude enregistré');
+          }
+          const message = 'Dépôt importé : pas lancé depuis l’appli.';
+          const created = await runner.create({
+            ...fields,
+            simulate: false,
+            imported: { at: new Date().toISOString(), by: who.user.username },
+            repoCreated: true,
+            actions: {},
+            launchedBy: { id: who.user.id, username: who.user.username, virtual: Boolean(who.virtual) },
+            claudeTokenSource: fields.claude ? claudeSource(who.user.id) : null,
+            githubTokenSource: githubSource(who.user.id),
+          });
+          await patchInteg(created.id, (target) => {
+            for (const step of STEPS) target.steps[step.id] = { status: 'done', message };
+          });
+          if (!fields.claude) notes.push('pas de claude.yml : « Demander à Claude » indisponible');
+          if (fields.release) notes.push(`publiée en v${fields.release.version}`);
+          results.push({ repo: full, status: 'imported', id: created.id, message: notes.join(', ') || 'importée' });
+        } catch (err) {
+          results.push({ repo: full, status: 'error', message: err.message });
+          if (err.rateLimit || err.retryAfter) stopped = err.message;
+        }
       }
-    }
-    return { results };
+      return { results, stopped };
+    });
   });
 
   // « Terminer » (button, or automatic): Claude's work on a request for an integration
@@ -1396,7 +1414,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     running: null,
     queueing: null,
     queue() {
-      this.queueing ??= processFeaturesQueue()
+      this.queueing ??= withSource('file « Demander à Claude »', processFeaturesQueue)
         .catch((err) => log.warn(`File « Demander à Claude » : ${err.message}`))
         .finally(() => {
           this.queueing = null;
@@ -1423,7 +1441,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       if (config.dryRun) return Promise.resolve();
       this.running ??= Promise.all([
         this.queue(),
-        this.follow()
+        withSource('suivi « Terminer »', () => this.follow())
           .then(() => announceUpdateBatches())
           .catch((err) => log.warn(`Suivi « Terminer » : ${err.message}`)),
       ]).finally(() => {
@@ -1474,6 +1492,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   // --- automatic end of development (Réglages → « Fin du développement ») ---
   const autopilot = new AutoPilot({
     db,
+    // Conditional GETs: a pass over unchanged repositories costs (almost) nothing.
     ghFor: (integ) => ghFor(integ.launchedBy?.id),
     mode: () => (config.dryRun ? 'off' : (db.state.settings?.autoPublish ?? DEFAULT_SETTINGS.autoPublish)),
     eligible: (integ) =>
@@ -1486,7 +1505,12 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       openPr: openClaudePr,
       askClaude: (integ, text) => postClaudeMessage(integ, text),
       startPublication,
-      finishFeatures: (integ) => finishFeaturesOf(integ, { merge: autopilot.mode() === 'merge' }),
+      // Same pace as the follow-up after « Terminer » (4 to 7 calls each time): not every 5 minutes.
+      finishFeatures: (integ) => {
+        const lastAt = integ.featuresFinish?.last?.at ? new Date(integ.featuresFinish.last.at).getTime() : 0;
+        if (Date.now() - lastAt < FOLLOW_EVERY_MS) return null;
+        return finishFeaturesOf(integ, { merge: autopilot.mode() === 'merge' });
+      },
     },
     featuresEligible: (integ) =>
       Boolean(integ.release) && featuresPending(integ) && !runner.active.has(integ.id) && !publisher.active.has(integ.id),
@@ -1692,5 +1716,5 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     claudeCheck.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads, autopilot, featuresLoop };
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, githubCache, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads, autopilot, featuresLoop };
 }
