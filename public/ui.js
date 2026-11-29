@@ -71,7 +71,7 @@ export function formatDate(iso) {
 
 export function setView(...children) {
   const view = document.getElementById('view');
-  view.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  view.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
 }
 
 export function errorBox(message) {

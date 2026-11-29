@@ -54,27 +54,31 @@ export function forumAccount({ onChange, showTopic = true } = {}) {
     }
     const error = h('div');
     const link = h('p');
-    const paste = h('textarea', { rows: 4, placeholder: 'Collez ici le code affiché par le forum', spellcheck: 'false' });
+    // Step 2 is always shown (so « 1. » is not alone), usable once step 1 is done.
+    const paste = h('textarea', { rows: 4, placeholder: 'Collez ici le code affiché par le forum', spellcheck: 'false', disabled: !account.pending });
+    const validate = h('button', {
+      class: 'button button-primary small',
+      type: 'button',
+      disabled: !account.pending,
+      onclick: async (e) => {
+        error.replaceChildren();
+        e.target.disabled = true;
+        try {
+          changed(await api('forum/complete', { method: 'POST', body: { payload: paste.value } }));
+        } catch (err) {
+          error.replaceChildren(errorBox(err.message));
+          e.target.disabled = false;
+        }
+      },
+    }, 'Valider le code');
+    const wait = h('span', { class: 'muted small', hidden: Boolean(account.pending) }, 'Après l’étape 1.');
     const step2 = h(
       'div',
-      { class: 'field', hidden: !account.pending },
+      { class: 'field' },
       h('span', { class: 'field-label' }, '2. Collez le code affiché par le forum'),
+      wait,
       paste,
-      h('div', {}, h('button', {
-        class: 'button button-primary small',
-        type: 'button',
-        onclick: async (e) => {
-          error.replaceChildren();
-          e.target.disabled = true;
-          try {
-            changed(await api('forum/complete', { method: 'POST', body: { payload: paste.value } }));
-          } catch (err) {
-            error.replaceChildren(errorBox(err.message));
-            e.target.disabled = false;
-          }
-        },
-      }, 'Valider le code')),
-      error,
+      h('div', {}, validate),
     );
     const open = h('button', {
       class: 'button small',
@@ -86,7 +90,9 @@ export function forumAccount({ onChange, showTopic = true } = {}) {
           link.replaceChildren(
             h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'button button-primary small' }, 'Ouvrir le forum et autoriser'),
           );
-          step2.hidden = false;
+          paste.disabled = false;
+          validate.disabled = false;
+          wait.hidden = true;
         } catch (err) {
           error.replaceChildren(errorBox(err.message));
         }
@@ -100,6 +106,7 @@ export function forumAccount({ onChange, showTopic = true } = {}) {
           'Aucune adresse de retour : rien n’est exposé sur Internet.'),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, '1. Autoriser l’appli sur le forum'), h('div', {}, open), link),
       step2,
+      error,
     );
   }
 
