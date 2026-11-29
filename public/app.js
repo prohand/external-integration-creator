@@ -1571,6 +1571,36 @@ function canAskFeatures(integ) {
   return Boolean(!integ.simulate && integ.claude && integ.issueNumber && f && !f.error && f.missing?.length);
 }
 
+/** Published, Claude asked, new version not out yet: « Terminer » (pull request, merge, publication). */
+function canFinish(integ) {
+  const f = mine.features[integ.id];
+  return Boolean(!integ.simulate && integ.release && f && !f.error && f.request?.pending);
+}
+
+/** One « Terminer » step; returns the text of what was done (throws on error). */
+async function finishOne(integ) {
+  const done = await api(`launches/${integ.id}/features/finish`, { method: 'POST' });
+  if (done.simulated) return 'mode simulation, rien n’a été fait';
+  mine.features[integ.id] = { ...mine.features[integ.id], finish: done };
+  return done.text;
+}
+
+/** Runs `fn` on each integration, one by one; the button shows the progress. */
+async function runBatch(button, list, fn) {
+  button.disabled = true;
+  const lines = [];
+  for (const [n, integ] of list.entries()) {
+    button.textContent = `En cours… ${n + 1}/${list.length}`;
+    try {
+      lines.push(`✓ ${integ.displayName} : ${await fn(integ)}`);
+    } catch (err) {
+      lines.push(`✗ ${integ.displayName} : ${err.message}`);
+    }
+  }
+  await loadMineFeatures({ force: true });
+  alert(lines.join('\n'));
+}
+
 function mineMatches(integ) {
   if (mine.phase === 'missing') {
     if (!mine.features[integ.id]?.missing?.length) return false;
@@ -1624,11 +1654,17 @@ function featuresLine(integ) {
       f.countries?.length ? f.countries.join(', ') : 'Tous pays',
     ),
   );
-  const where = f.where === 'pr' && f.pr ? h('span', { class: 'muted small' }, ' · ', extLink(f.pr.url, `PR #${f.pr.number} en cours`)) : null;
+  const where =
+    f.where === 'pr' && f.pr
+      ? h('span', { class: 'muted small' }, ' · ', extLink(f.pr.url, `PR #${f.pr.number} en cours`))
+      : f.where === 'branch' && f.branch
+        ? h('span', { class: 'muted small', title: 'Travail de Claude pas encore sur la branche principale : « Terminer » ouvre la pull request' }, ` · branche ${f.branch} sans pull request`)
+        : null;
+  const finish = f.finish && f.request?.pending ? h('span', { class: 'muted small', title: `vérifié le ${formatDate(f.finish.at)}` }, ` · ${f.finish.text}`) : null;
   const asked = f.request
     ? h('span', { class: 'muted small' }, ' · ', f.request.url ? extLink(f.request.url, `demandé à Claude le ${formatDate(f.request.at)}`) : `demandé à Claude le ${formatDate(f.request.at)}`)
     : null;
-  return h('div', { class: 'mine-features' }, chips, where, asked);
+  return h('div', { class: 'mine-features' }, chips, where, asked, finish);
 }
 
 /** Posts the @claude request; returns true when done. */
@@ -1667,6 +1703,28 @@ function mineRow(integ) {
         mine.features[integ.id].request ? 'Redemander à Claude' : 'Demander à Claude',
       )
     : null;
+  const finish = canFinish(integ)
+    ? h(
+        'button',
+        {
+          class: 'button small',
+          type: 'button',
+          title: 'Ouvre la pull request de Claude, lance sa CI, la fusionne quand elle est verte, puis publie la nouvelle version (une étape par clic)',
+          onclick: async (e) => {
+            const button = e.currentTarget;
+            button.disabled = true;
+            try {
+              alert(`${integ.displayName} : ${await finishOne(integ)}`);
+              await loadMineFeatures({ force: true });
+            } catch (err) {
+              alert(err.message);
+              button.disabled = false;
+            }
+          },
+        },
+        'Terminer',
+      )
+    : null;
   return h(
     'li',
     { class: 'mine-item' },
@@ -1688,6 +1746,7 @@ function mineRow(integ) {
       'span',
       { class: 'row mine-actions' },
       ask,
+      finish,
       h('a', { class: 'button small', href: `#/suivi/${integ.id}` }, 'Suivi'),
       repoUrl && !integ.simulate ? h('a', { class: 'button small', href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
       integ.simulate
@@ -1746,48 +1805,76 @@ function renderMineList() {
     tile('En erreur', count('error'), count('error') ? 'error' : null, 'error'),
     tile('À compléter', Object.keys(mine.features).length ? missing.length : '…', missing.length ? 'error' : 'ok', 'missing'),
   );
-  const panel = missing.length
-    ? h(
-        'section',
-        { class: 'panel panel-warn' },
-        h('h2', {}, `${missing.length} intégration${missing.length > 1 ? 's' : ''} à compléter : déclencheurs, actions de scène, widgets ou langues DE/ES`),
-        h(
-          'p',
-          { class: 'muted small' },
-          'Sans déclencheurs ni widgets, elles ne servent ni dans les scènes ni sur les tableaux de bord : les anciennes règles faisaient retirer les exemples du modèle sans les remplacer. Les textes du manifeste doivent aussi exister en allemand et en espagnol. ',
-          '« Demander à Claude » met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Quand sa pull request est fusionnée : « Publier une nouvelle version » sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active).',
-        ),
-        askable.length
-          ? h(
-              'button',
-              {
-                class: 'button button-primary',
-                type: 'button',
-                onclick: async (e) => {
-                  if (!confirm(`Demander à Claude de compléter ${askable.length} intégration${askable.length > 1 ? 's' : ''} ? (un message par dépôt, sur l’abonnement Claude de la personne qui l’a lancée)`)) return;
-                  const button = e.currentTarget;
-                  button.disabled = true;
-                  let ok = 0;
-                  const errors = [];
-                  for (const integ of askable) {
-                    button.textContent = `Envoi… ${ok + errors.length + 1}/${askable.length}`;
-                    try {
-                      const done = await api(`launches/${integ.id}/features/request`, { method: 'POST' });
-                      if (done.request) mine.features[integ.id] = { ...mine.features[integ.id], request: done.request };
-                      ok += 1;
-                    } catch (err) {
-                      errors.push(`${integ.displayName} : ${err.message}`);
-                    }
-                  }
-                  renderMineList();
-                  alert(`${ok} demande${ok > 1 ? 's' : ''} envoyée${ok > 1 ? 's' : ''} à Claude.${errors.length ? `\n\nEn échec :\n${errors.join('\n')}` : ''}`);
-                },
-              },
-              `Demander à Claude pour ${askable.length > 1 ? `les ${askable.length}` : 'celle-ci'}`,
-            )
-          : h('p', { class: 'small' }, 'Demandes déjà envoyées : suivez Claude depuis la page de suivi de chaque intégration.'),
-      )
-    : null;
+  const reaskable = missing.filter((i) => canAskFeatures(i) && mine.features[i.id].request);
+  const finishable = list.filter(canFinish);
+  const plural = (n, one, many = `${one}s`) => (n > 1 ? `les ${n} ${many}` : `l’${one}`);
+  const batchButton = (label, items, primary, question, fn) =>
+    items.length
+      ? h(
+          'button',
+          {
+            class: `button${primary ? ' button-primary' : ''}`,
+            type: 'button',
+            onclick: async (e) => {
+              if (!confirm(question)) return;
+              await runBatch(e.currentTarget, items, fn);
+            },
+          },
+          label,
+        )
+      : null;
+  const askOne = async (integ) => {
+    const done = await api(`launches/${integ.id}/features/request`, { method: 'POST' });
+    if (done.simulated) return 'mode simulation, rien n’a été envoyé';
+    if (done.request) mine.features[integ.id] = { ...mine.features[integ.id], request: done.request };
+    return 'demande envoyée';
+  };
+  const panel =
+    missing.length || finishable.length
+      ? h(
+          'section',
+          { class: 'panel panel-warn' },
+          h(
+            'h2',
+            {},
+            missing.length
+              ? `${missing.length} intégration${missing.length > 1 ? 's' : ''} à compléter : déclencheurs, actions de scène, widgets ou langues DE/ES`
+              : `${finishable.length} intégration${finishable.length > 1 ? 's' : ''} à terminer : nouvelle version à publier`,
+          ),
+          h(
+            'p',
+            { class: 'muted small' },
+            'Sans déclencheurs ni widgets, elles ne servent ni dans les scènes ni sur les tableaux de bord. Les textes du manifeste doivent aussi exister en allemand et en espagnol. ',
+            '« Demander à Claude » met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. ',
+            'Quand Claude a fini, « Terminer » ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version (fait toutes les 5 minutes si la fin automatique est active dans Réglages).',
+          ),
+          h(
+            'div',
+            { class: 'row' },
+            batchButton(
+              `Demander à Claude pour ${plural(askable.length, 'intégration')}`,
+              askable,
+              true,
+              `Demander à Claude de compléter ${askable.length} intégration${askable.length > 1 ? 's' : ''} ? (un message par dépôt, sur l’abonnement Claude de la personne qui l’a lancée)`,
+              askOne,
+            ),
+            batchButton(
+              `Terminer ${plural(finishable.length, 'intégration')}`,
+              finishable,
+              !askable.length,
+              `Pour ${finishable.length} intégration${finishable.length > 1 ? 's' : ''} : ouvrir la pull request de Claude, la fusionner si la CI est verte, publier la nouvelle version ? (une étape par dépôt et par clic)`,
+              finishOne,
+            ),
+            batchButton(
+              `Redemander à Claude pour ${plural(reaskable.length, 'intégration')}`,
+              reaskable,
+              false,
+              `Redemander à Claude de compléter ${reaskable.length} intégration${reaskable.length > 1 ? 's' : ''} ? (à faire seulement si Claude n’a rien fait ou s’est arrêté)`,
+              askOne,
+            ),
+          ),
+        )
+      : null;
   const shown = list.filter(mineMatches);
   const select = document.getElementById('mine-phase');
   if (select) select.value = mine.phase;

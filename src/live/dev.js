@@ -158,9 +158,11 @@ export async function devSnapshot(gh, integ, memo = {}) {
 
   // 3. Pull request and branch.
   const pulls = await gh.get(`${repo}/pulls?state=all&per_page=20&sort=created&direction=desc`);
-  const pr =
-    pulls.find((p) => snap.plan?.branch && p.head?.ref === snap.plan.branch) ??
-    pulls.find((p) => p.head?.ref?.startsWith('claude/'));
+  // Claude's last plan names its branch: an older pull request (first version,
+  // already merged) is not the one of its new work.
+  const pr = snap.plan?.branch
+    ? pulls.find((p) => p.head?.ref === snap.plan.branch)
+    : pulls.find((p) => p.head?.ref?.startsWith('claude/'));
   let branch = pr?.head?.ref ?? snap.plan?.branch ?? null;
   if (!branch) {
     const branches = await gh.get(`${repo}/branches?per_page=100`);

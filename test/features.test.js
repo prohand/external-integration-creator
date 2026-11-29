@@ -163,3 +163,57 @@ test('simulations are not read on GitHub', async () => {
     await world.close();
   }
 });
+
+test('published integration: Claude’s branch without pull request is read, then « Terminer » opens, merges and publishes', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  try {
+    const id = await launched(world);
+    const gh = world.github;
+    const repo = gh.repos.get(REPO);
+    const manifest = gh.fileAt(REPO, 'gladys-assistant-integration.json');
+    gh.commitTo(REPO, 'main', { 'gladys-assistant-integration.json': withFeatures(manifest, {}) });
+    // First version: published.
+    assert.equal((await world.call('POST', `launches/${id}/publish`)).status, 200);
+    const first = await world.settlePublish(id);
+    assert.ok(first.release?.version, JSON.stringify(first.publish));
+
+    // An old merged pull request of Claude (first version) is not taken for the new work.
+    repo.pulls.push({
+      number: 50, state: 'closed', merged_at: '2026-01-01T00:00:00Z', head: { ref: 'claude/issue-1-20260101-0000', sha: 'old' },
+      base: { ref: 'main' }, html_url: `https://github.com/${REPO}/pull/50`,
+    });
+    assert.equal((await world.call('POST', `launches/${id}/features/request`)).status, 200);
+    assert.equal((await world.call('POST', `launches/${id}/features/finish`)).body.outcome, 'nothing');
+
+    // Claude pushed its branch without opening the pull request.
+    const branch = 'claude/issue-1-20261129-0313';
+    gh.pushBranch(REPO, branch, ['feat: triggers, widgets'], []);
+    gh.commitTo(REPO, branch, {
+      'gladys-assistant-integration.json': withFeatures(manifest, { triggers: ['alarm'], actions: ['arm'], widgets: ['panel'], translate: true }),
+    });
+    const list = (await world.call('GET', 'features?force=1')).body[id];
+    assert.equal(list.where, 'branch');
+    assert.equal(list.branch, branch);
+    assert.deepEqual(list.missing, []);
+    assert.equal(list.request.pending, true);
+
+    // Automatic end of development (every 5 minutes): the pull request is opened.
+    await world.app.autopilot.checkAll();
+    assert.equal(world.app.db.read().integrations.find((i) => i.id === id).featuresFinish.last.outcome, 'pr-opened');
+    // « Terminer » (button): CI, merge, new version.
+    const pr = repo.pulls.find((p) => p.head.ref === branch);
+    assert.ok(pr && pr.state === 'open');
+    assert.equal((await world.call('POST', `launches/${id}/features/finish`)).body.outcome, 'ci-requested');
+    gh.addRun(REPO, { path: '.github/workflows/ci.yml', head_sha: pr.head.sha, conclusion: 'success' });
+    assert.equal((await world.call('POST', `launches/${id}/features/finish`)).body.outcome, 'merged');
+    assert.ok(pr.merged_at);
+    const second = await world.settlePublish(id);
+    assert.notEqual(second.release.version, first.release.version);
+    const after = (await world.call('GET', 'features?force=1')).body[id];
+    assert.equal(after.request.pending, false);
+    assert.equal((await world.call('POST', `launches/${id}/features/finish`)).body.outcome, 'already-published');
+  } finally {
+    await world.close();
+  }
+});

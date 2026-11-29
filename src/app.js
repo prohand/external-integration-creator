@@ -39,7 +39,7 @@ import {
   reserveBatchMessage,
   updateClaudeArgs,
 } from './launch/texts.js';
-import { readFeatures } from './live/features.js';
+import { FINISH_TEXT, featuresPending, finishFeatures, readFeatures } from './live/features.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
 import { buildBoard, fetchTracker } from './sources/tracker.js';
@@ -964,9 +964,9 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   });
 
   /** Pull request of Claude's branch, opened with the launcher's token (its CI then runs). */
-  async function openClaudePr(integ, snap) {
+  async function openClaudePr(integ, snap, title = `${integ.displayName} : première version`) {
     const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/pulls`, {
-      title: `${integ.displayName} : première version`,
+      title,
       head: snap.branch,
       base: integ.defaultBranch || 'main',
       body: `${integ.issueNumber ? `Closes #${integ.issueNumber}\n\n` : ''}Pull request ouverte par External Integration Creator.`,
@@ -988,12 +988,12 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const queue = [...list];
     const worker = async () => {
       for (let integ = queue.shift(); integ; integ = queue.shift()) {
-        const request = integ.featuresRequest ?? null;
+        const request = integ.featuresRequest ? { ...integ.featuresRequest, pending: featuresPending(integ) } : null;
         try {
           const { value, stale, error } = await featuresOf(integ, { force });
-          out[integ.id] = { ...value, request, warning: stale ? error.message : null };
+          out[integ.id] = { ...value, request, finish: finishView(integ), warning: stale ? error.message : null };
         } catch (err) {
-          out[integ.id] = { error: err.message, request };
+          out[integ.id] = { error: err.message, request, finish: finishView(integ) };
         }
       }
     };
@@ -1042,6 +1042,47 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     return { ...posted, claudeMd, request };
   });
 
+  // « Terminer » (button, or automatic): Claude's work on a request for an integration
+  // already published goes on to a pull request, a merge when its CI is green, then a new version.
+  const finishView = (integ) => {
+    const last = integ.featuresFinish?.last;
+    return last ? { ...last, text: last.message ?? FINISH_TEXT[last.outcome] ?? last.outcome } : null;
+  };
+
+  async function finishFeaturesOf(integ, { merge }) {
+    let result;
+    try {
+      result = await finishFeatures(ghFor(integ.launchedBy?.id), integ, {
+        merge,
+        publishing: publisher.active.has(integ.id),
+        actions: {
+          openPr: (target, branch) =>
+            openClaudePr(target, { branch }, `${target.displayName} : déclencheurs, actions de scène, widgets et langues`),
+          askClaude: (target, text) => postClaudeMessage(target, text),
+          startPublication,
+        },
+      });
+    } catch (err) {
+      result = { outcome: 'error', message: err.message, memo: integ.featuresFinish ?? {} };
+    }
+    const last = { at: new Date().toISOString(), outcome: result.outcome, ...(result.message ? { message: result.message } : {}) };
+    await db.update((s) => {
+      const target = s.integrations.find((i) => i.id === integ.id);
+      if (target) target.featuresFinish = { ...result.memo, last };
+    });
+    featuresCache.clear(`features:${integ.id}`);
+    return { ...last, text: result.message ?? FINISH_TEXT[result.outcome] ?? result.outcome };
+  }
+
+  router.post('/api/launches/:id/features/finish', async ({ params }) => {
+    const integ = realInteg(params.id, { needIssue: false });
+    if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
+    if (config.dryRun) return { simulated: true };
+    const done = await finishFeaturesOf(integ, { merge: true });
+    if (done.outcome === 'error') throw new ApiError(502, done.message);
+    return done;
+  });
+
   // --- automatic end of development (Réglages → « Fin du développement ») ---
   const autopilot = new AutoPilot({
     db,
@@ -1057,7 +1098,10 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       openPr: openClaudePr,
       askClaude: (integ, text) => postClaudeMessage(integ, text),
       startPublication,
+      finishFeatures: (integ) => finishFeaturesOf(integ, { merge: autopilot.mode() === 'merge' }),
     },
+    featuresEligible: (integ) =>
+      Boolean(integ.release) && featuresPending(integ) && !runner.active.has(integ.id) && !publisher.active.has(integ.id),
   });
 
   router.delete('/api/launches/:id', async ({ params }) => {
