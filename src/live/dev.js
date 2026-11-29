@@ -278,6 +278,20 @@ async function failureOf(gh, repo, jobs, memo) {
 }
 
 /**
+ * Why a completed Claude run stopped: { reason: 'limit', resetAt } |
+ * { reason: 'max-turns', turns } | { reason: 'error' }; null when it succeeded.
+ */
+export async function claudeStop(gh, integ, run, memo = {}) {
+  if (!run || run.status !== 'completed' || run.conclusion !== 'failure') return null;
+  const repo = `/repos/${integ.owner}/${integ.repoName}`;
+  const jobs = (await gh.get(`${repo}/actions/runs/${run.id}/jobs`)).jobs ?? [];
+  const { limit, maxTurns } = await failureOf(gh, repo, jobs, memo);
+  if (limit) return { reason: 'limit', resetAt: limit.resetAt };
+  if (maxTurns) return { reason: 'max-turns', turns: maxTurns.turns };
+  return { reason: 'error' };
+}
+
+/**
  * Pushes from GITHUB_TOKEN do not start other workflows: the CI of Claude's
  * branch is started here (workflow_dispatch added at launch), once per commit.
  * Returns true when a run was requested.

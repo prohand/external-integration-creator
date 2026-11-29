@@ -1007,11 +1007,17 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (!integ.claude) throw new ApiError(409, 'Claude n’est pas activé sur ce dépôt (pas de claude.yml).');
     if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
     if (publisher.active.has(integ.id)) throw new ApiError(409, 'Publication en cours : attendez la fin.');
+    const gh = ghFor(integ.launchedBy?.id);
+    const repo = `/repos/${integ.owner}/${integ.repoName}`;
+    // A second message while Claude works would start a second run on the same subscription.
+    const [lastRun] = await gh
+      .get(`${repo}/actions/workflows/claude.yml/runs?per_page=1`)
+      .then((d) => d.workflow_runs ?? [])
+      .catch(() => []);
+    if (lastRun && lastRun.status !== 'completed') throw new ApiError(409, 'Claude travaille déjà sur ce dépôt : attendez la fin.');
     const { value } = await featuresOf(integ, { force: true });
     if (!value.missing.length) throw new ApiError(409, 'Rien ne manque : déclencheurs, actions de scène, widgets et traductions sont déjà là.');
     if (config.dryRun) return { simulated: true, missing: value.missing };
-    const gh = ghFor(integ.launchedBy?.id);
-    const repo = `/repos/${integ.owner}/${integ.repoName}`;
     const branch = integ.defaultBranch || 'main';
     let claudeMd;
     try {

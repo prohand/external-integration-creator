@@ -217,3 +217,50 @@ test('published integration: Claude’s branch without pull request is read, the
     await world.close();
   }
 });
+
+test('published integration: no second request while Claude works; Claude stopped by the turn limit is resumed, not merged', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  try {
+    const id = await launched(world);
+    const gh = world.github;
+    const repo = gh.repos.get(REPO);
+    const manifest = gh.fileAt(REPO, 'gladys-assistant-integration.json');
+    gh.commitTo(REPO, 'main', { 'gladys-assistant-integration.json': withFeatures(manifest, {}) });
+    assert.equal((await world.call('POST', `launches/${id}/publish`)).status, 200);
+    assert.ok((await world.settlePublish(id)).release?.version);
+
+    // Claude is working: the request waits (a second run would use the same subscription).
+    const working = gh.addRun(REPO, { path: '.github/workflows/claude.yml', status: 'in_progress', conclusion: null });
+    const refused = await world.call('POST', `launches/${id}/features/request`);
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error ?? refused.body.message ?? '', /Claude travaille déjà/);
+    working.status = 'completed';
+    working.conclusion = 'success';
+    assert.equal((await world.call('POST', `launches/${id}/features/request`)).status, 200);
+
+    // Stopped by the turn limit after the request: asked to go on, once per run, 3 times at most.
+    gh.pushBranch(REPO, 'claude/issue-1-20261129-0400', ['feat: start'], []);
+    const stopped = () =>
+      gh.addRun(REPO, {
+        path: '.github/workflows/claude.yml',
+        conclusion: 'failure',
+        created_at: '2099-01-01T00:00:00Z',
+        jobs: [{ name: 'claude', conclusion: 'failure', log: 'Error: Reached maximum number of turns (100)\n' }],
+      });
+    const finish = async () => (await world.call('POST', `launches/${id}/features/finish`)).body.outcome;
+    stopped();
+    assert.equal(await finish(), 'claude-resumed');
+    assert.match(repo.comments.at(-1).body, /^@claude Reprends le travail/);
+    assert.equal(await finish(), 'claude-working', 'once per stopped run');
+    stopped();
+    assert.equal(await finish(), 'claude-resumed');
+    stopped();
+    assert.equal(await finish(), 'claude-resumed');
+    stopped();
+    assert.equal(await finish(), 'claude-stopped');
+    assert.ok(!repo.pulls.some((p) => p.head.ref === 'claude/issue-1-20261129-0400'), 'no pull request for unfinished work');
+  } finally {
+    await world.close();
+  }
+});

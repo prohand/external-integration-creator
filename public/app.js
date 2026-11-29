@@ -1604,6 +1604,8 @@ async function runBatch(button, list, fn) {
 function mineMatches(integ) {
   if (mine.phase === 'missing') {
     if (!mine.features[integ.id]?.missing?.length) return false;
+  } else if (mine.phase === 'pending') {
+    if (!canFinish(integ)) return false;
   } else if (mine.phase && phaseOf(integ) !== mine.phase) {
     return false;
   }
@@ -1804,6 +1806,7 @@ function renderMineList() {
     tile('Publiées', count('published'), 'ok', 'published'),
     tile('En erreur', count('error'), count('error') ? 'error' : null, 'error'),
     tile('À compléter', Object.keys(mine.features).length ? missing.length : '…', missing.length ? 'error' : 'ok', 'missing'),
+    list.some(canFinish) ? tile('Mise à jour à publier', list.filter(canFinish).length, 'warn', 'pending') : null,
   );
   const reaskable = missing.filter((i) => canAskFeatures(i) && mine.features[i.id].request);
   const finishable = list.filter(canFinish);
@@ -1948,6 +1951,7 @@ async function showMine() {
     h('option', { value: '' }, 'Tous les états'),
     Object.entries(PHASES).map(([key, label]) => h('option', { value: key, selected: mine.phase === key }, label)),
     h('option', { value: 'missing', selected: mine.phase === 'missing' }, 'À compléter (déclencheurs, widgets, langues)'),
+    h('option', { value: 'pending', selected: mine.phase === 'pending' }, 'Mise à jour à publier (demandée à Claude)'),
   );
   const refresh = h(
     'button',

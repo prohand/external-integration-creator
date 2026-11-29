@@ -6,6 +6,7 @@
 // -----------------------------------------------------------------------------
 
 import { FEATURE_SECTIONS } from '../launch/texts.js';
+import { claudeStop } from './dev.js';
 
 export const MANIFEST = 'gladys-assistant-integration.json';
 
@@ -121,12 +122,16 @@ export async function readFeatures(gh, integ) {
 }
 
 const GREEN = ['success', 'skipped', 'neutral'];
+const MAX_RESUMES = 3;
 export const FINISH_TEXT = {
   'not-asked': 'Rien n’a été demandé à Claude pour cette intégration.',
   'already-published': 'Déjà publiée depuis la demande.',
   publishing: 'Publication en cours.',
   'publish-error': 'La dernière publication a échoué : voyez la page de suivi.',
   'claude-working': 'Claude travaille encore.',
+  'claude-resumed': 'Claude s’était arrêté avant la fin : relancé.',
+  'claude-limit': 'Limite d’abonnement Claude atteinte : relancé automatiquement quand elle est passée.',
+  'claude-stopped': 'Claude s’est arrêté sur une erreur : voyez la page de suivi (« Relancer Claude »).',
   nothing: 'Claude n’a encore rien poussé.',
   'pr-opened': 'Pull request ouverte, CI lancée.',
   'pr-draft': 'Pull request en brouillon : à passer en « Ready for review ».',
@@ -158,9 +163,12 @@ export function featuresPending(integ) {
  * @param {object} o.actions - { openPr(integ, branch), askClaude(integ, text), startPublication(integ) }
  */
 export async function finishFeatures(gh, integ, { merge, publishing, actions }) {
-  const memo = { ...integ.featuresFinish };
-  const done = (outcome, extra = {}) => ({ outcome, memo: { ...memo, ...extra } });
   const since = integ.featuresRequest?.at;
+  // Memory of this request only (a new request starts again: resumes, CI fixes…).
+  const kept = integ.featuresFinish ?? {};
+  const memo = kept.requestAt === since ? { ...kept } : { requestAt: since };
+  delete memo.last;
+  const done = (outcome, extra = {}) => ({ outcome, memo: { ...memo, ...extra } });
   if (!since) return done('not-asked');
   if (publishing) return done('publishing');
   if (!featuresPending(integ)) return done('already-published');
@@ -170,7 +178,24 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
     .get(`${repo}/actions/workflows/claude.yml/runs?per_page=1`)
     .then((d) => d.workflow_runs ?? [])
     .catch(() => []);
-  if (runs[0] && runs[0].status !== 'completed') return done('claude-working');
+  const run = runs[0];
+  if (run && run.status !== 'completed') return done('claude-working');
+
+  // Claude stopped before the end (turns, subscription limit): asked to go on, never merged unfinished.
+  const stop = run && String(run.created_at ?? '') > since ? await claudeStop(gh, integ, run) : null;
+  if (stop) {
+    const resumes = memo.resumes ?? 0;
+    if (memo.resumedRun === run.id) return done('claude-working');
+    if (stop.reason === 'error' || resumes >= MAX_RESUMES) return done('claude-stopped');
+    if (stop.reason === 'limit' && (!stop.resetAt || new Date(stop.resetAt) > new Date())) {
+      return done('claude-limit', { limitResetAt: stop.resetAt ?? null });
+    }
+    await actions.askClaude(
+      integ,
+      'Reprends le travail là où tu t’es arrêté. Termine ce qui manque (déclencheurs, actions de scène, widgets, traductions), relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.',
+    );
+    return done('claude-resumed', { resumedRun: run.id, resumes: resumes + 1 });
+  }
 
   // Merged since the request: the new version is published (once per pull request).
   const pulls = await gh.get(`${repo}/pulls?state=all&per_page=50`);
