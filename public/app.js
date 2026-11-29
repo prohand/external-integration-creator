@@ -1674,7 +1674,8 @@ async function showBatch(id) {
 }
 
 // « Mes intégrations »: filters kept while moving between pages.
-const mine = { search: '', phase: '', list: [], features: {}, featuresError: null, todo: {} };
+// scope 'own': my repositories by default, the ones in collaboration one choice away.
+const mine = { search: '', phase: '', scope: 'own', list: [], features: {}, featuresError: null, todo: {} };
 
 const PHASES = {
   running: 'Lancement ou publication en cours',
@@ -2245,7 +2246,12 @@ function invitationsView(invitations, reload) {
   all?.addEventListener('click', async () => {
     all.disabled = true;
     let ok = 0;
-    for (const r of open) if (await accept(r.inv, r.button)) ok += 1;
+    for (const [i, r] of open.entries()) {
+      // A short pause between two accepts: GitHub limits writes close together.
+      if (i) await new Promise((resolve) => setTimeout(resolve, 1500));
+      all.textContent = `Acceptation ${i + 1} / ${open.length}…`;
+      if (await accept(r.inv, r.button)) ok += 1;
+    }
     notify(`${ok} invitation(s) acceptée(s) sur ${open.length}.`, { tone: ok === open.length ? 'ok' : 'warn' });
     reload();
     loadInvitations();
@@ -2266,8 +2272,12 @@ function importChooser(found) {
     shared
       ? `Dépôts d’autres comptes que ${found.owner} sur lesquels votre jeton GitHub peut pousser (collaborateur, membre d’une organisation). Ils seront marqués « Collaborateur » dans la liste.`
       : `Dépôts de ${found.owner} pas encore suivis ici. Une intégration déjà publiée sera annoncée comme mise à jour.`);
+  const fineGrained = shared && found.fineGrained
+    ? h('div', { class: 'alert alert-warn small' },
+        'Votre jeton GitHub est fine-grained : GitHub ne lui montre que les dépôts de son propriétaire, jamais ceux d’autres comptes. Pour voir les dépôts en collaboration, utilisez un jeton classique (ghp_…) avec les scopes repo et workflow (voir le README, « Accepter les invitations »).')
+    : null;
   if (!found.candidates.length) {
-    return h('div', {}, intro,
+    return h('div', {}, intro, fineGrained,
       emptyState('inbox', 'Rien à importer', shared ? 'Aucune autre intégration Gladys avec vos droits : voyez aussi l’onglet « Invitations ».' : `Toutes les intégrations Gladys de ${found.owner} sont déjà dans la liste.`),
       skipped);
   }
@@ -2333,6 +2343,7 @@ function importChooser(found) {
     'div',
     {},
     intro,
+    fineGrained,
     boxes.length > 8 ? filter : null,
     h('div', { class: 'import-tools' },
       counter,

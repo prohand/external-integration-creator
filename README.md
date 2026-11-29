@@ -203,6 +203,26 @@ Ensuite, dans l'appli, page **Réglages → Tester le jeton GitHub** :
 
 Pendant un lancement, si un droit manque, l'étape concernée dit lequel et à quoi il sert. Ajoutez le droit au jeton sur GitHub, puis cliquez sur **Relancer** sur cette étape.
 
+### Accepter les invitations (jeton classique)
+
+L'onglet **Mes intégrations → Importer → Invitations** liste les invitations à collaborer reçues sur GitHub, et permet de les accepter.
+
+- **Avec un jeton fine-grained**, deux limites de GitHub, quels que soient les droits cochés :
+  - l'acceptation est **impossible** : cet appel (`PATCH /user/repository_invitations/{id}`) n'est pas ouvert à ce type de jeton. Elle se fait alors sur GitHub (lien **Voir** de chaque invitation) ;
+  - le jeton ne voit que les dépôts de son propriétaire (**Resource owner**) : les dépôts d'**autres comptes** où vous êtes collaborateur n'apparaissent **pas** dans l'onglet **Avec mes droits** (un avertissement le rappelle), et l'appli ne peut pas y travailler.
+- **Pour les dépôts en collaboration**, utilisez donc un **jeton classique** à la place du jeton fine-grained :
+  1. Sur GitHub : **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)**.
+  2. **Note** : `external-integration-creator`. **Expiration** : une durée, 90 jours par exemple.
+  3. **Scopes** : cochez **`repo`** (ses sous-cases se cochent d'office, dont `repo:invite` pour les invitations) et **`workflow`** (pour écrire `.github/workflows/claude.yml`). Rien d'autre.
+  4. **Generate token**, copiez le jeton (`ghp_…`) et collez-le dans **Mon compte → GitHub** (ou **Réglages → Jeton GitHub commun**), à la place de l'ancien. Les dépôts déjà lancés passent sur le nouveau jeton.
+  5. **Tester le jeton GitHub** : `repo` et `workflow` doivent être en ✓. Le message « un jeton fine-grained est recommandé » est normal.
+
+  Un jeton classique `repo` donne accès à **tous** vos dépôts (pas seulement les dépôts Gladys) : gardez une date d'expiration et ne le partagez pas. Il permet aussi le **Suivi (Watch)** des nouveaux dépôts. Si l'étape « Suivi du dépôt » échoue quand même, ajoutez le scope **`notifications`** au jeton, puis **Relancer**.
+
+- **Dépôt en collaboration absent de « Avec mes droits »** : il faut le droit d'**écriture** sur le dépôt (une invitation en lecture seule ne suffit pas, le dépôt est alors listé dans « dépôts gladys-… non proposés » avec la raison), un nom en `gladys-…` (ou un topic Gladys) et un fichier `gladys-assistant-integration.json`.
+- **Dans Mes intégrations**, le filtre **Dépôts** montre **Les miens** par défaut ; choisissez **En collaboration** ou **Tous** pour voir les autres.
+- **Erreurs pendant l'acceptation** : GitHub limite les actions trop rapprochées (« limite secondaire ») et répond parfois 502. L'appli réessaie seule deux fois (après 3 puis 10 secondes), et **Accepter les N invitations** fait une pause d'une seconde et demie entre deux invitations. Si GitHub demande d'attendre plus longtemps, le message dit combien de secondes : réessayez ensuite.
+
 ---
 
 ## Dépôt de référence (CI et options du dépôt)

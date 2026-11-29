@@ -438,6 +438,9 @@ test('Gladys repositories of other accounts where I can push, and invitations to
     const shared = (await world.call('GET', 'import/candidates?scope=shared')).body;
     assert.equal(shared.scope, 'shared');
     assert.deepEqual(shared.candidates.map((c) => `${c.owner}/${c.repoName}`), ['bob/gladys-pool'], 'only where I can push');
+    assert.deepEqual(shared.skipped.map((s) => s.repo), ['bob/gladys-readonly'], 'read-only: said, not dropped');
+    assert.match(shared.skipped[0].reason, /lecture seule/);
+    assert.equal(shared.fineGrained, false);
 
     const { invitations } = (await world.call('GET', 'import/invitations')).body;
     assert.deepEqual(invitations.map((i) => [i.repo, i.gladys]), [['carol/gladys-garden', true], ['carol/website', false]]);

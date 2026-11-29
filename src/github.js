@@ -61,10 +61,11 @@ export function guessPermission(path) {
 }
 
 export class GitHubError extends Error {
-  constructor(message, { status, method, path, permission, data } = {}) {
+  constructor(message, { status, method, path, permission, data, retryAfter } = {}) {
     super(message);
     this.name = 'GitHubError';
     this.status = status;
+    this.retryAfter = retryAfter ?? null; // seconds, on a secondary rate limit
     this.method = method;
     this.path = path;
     this.permission = permission;
@@ -165,6 +166,11 @@ export class GitHub {
     ) {
       const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
       message = `Limite d'appels GitHub atteinte${reset ? `, réessayez après ${new Date(reset).toLocaleTimeString('fr-FR')}` : ''}.`;
+    } else if ((status === 403 || status === 429) && (/secondary rate limit/i.test(apiMessage) || response.headers.get('retry-after'))) {
+      // Too many writes close together (« secondary rate limit »): GitHub says how long to wait.
+      const wait = Number(response.headers.get('retry-after')) || 60;
+      message = `Limite secondaire de GitHub atteinte (trop d'actions rapprochées) : réessayez dans ${wait} s.`;
+      return new GitHubError(message, { status, method, path, data, retryAfter: wait });
     } else if ((status === 403 || status === 404) && permission) {
       message = permission;
     } else {

@@ -1204,8 +1204,15 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     needGithubToken(who);
     const owner = await resolveOwner(who.user.id);
     if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
-    const find = query.get('scope') === 'shared' ? findShared : findCandidates;
-    return { owner, scope: query.get('scope') === 'shared' ? 'shared' : 'owner', ...(await find(ghFor(who.user.id), owner, knownRepos())) };
+    const shared = query.get('scope') === 'shared';
+    const find = shared ? findShared : findCandidates;
+    return {
+      owner,
+      scope: shared ? 'shared' : 'owner',
+      // A fine-grained token only sees the repositories of its own resource owner: never those of other accounts.
+      fineGrained: githubTokenFor(who.user.id).startsWith('github_pat_'),
+      ...(await find(ghFor(who.user.id), owner, knownRepos())),
+    };
   });
 
   // Invitations to collaborate waiting for the token's user (« Invitations » tab).
@@ -1215,7 +1222,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       return { invitations: await listInvitations(ghFor(who.user.id)) };
     } catch (err) {
       if (err.status === 403 || err.status === 404) {
-        throw new ApiError(400, `GitHub refuse la lecture des invitations avec ce jeton (${err.message}). Il faut un jeton « classic » avec le droit repo.`);
+        throw new ApiError(400, `GitHub refuse la lecture des invitations avec ce jeton (${err.message}). Utilisez un jeton classique (ghp_…) avec le scope repo : voir le README, « Accepter les invitations ».`);
       }
       throw err;
     }
@@ -1225,7 +1232,15 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     needGithubToken(who);
     if (!/^\d+$/.test(params.id)) throw new ApiError(400, 'Invitation invalide.');
     if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est accepté.');
-    await acceptInvitation(ghFor(who.user.id), params.id);
+    try {
+      await acceptInvitation(ghFor(who.user.id), params.id);
+    } catch (err) {
+      // GitHub does not let a fine-grained token accept an invitation, whatever its permissions.
+      if ((err.status === 403 || err.status === 404) && githubTokenFor(who.user.id).startsWith('github_pat_')) {
+        throw new ApiError(400, 'GitHub ne permet pas d’accepter une invitation avec un jeton fine-grained (github_pat_…) : il faut un jeton classique (ghp_…) avec le scope repo. Voir le README, « Accepter les invitations ». Ou acceptez-la sur GitHub (lien « Voir »).');
+      }
+      throw err;
+    }
     return { ok: true };
   });
 

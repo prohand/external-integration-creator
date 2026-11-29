@@ -73,10 +73,15 @@ export async function findCandidates(gh, owner, known) {
  * @param {string} owner - the target account, listed by findCandidates
  */
 export async function findShared(gh, owner, known) {
-  const repos = (await allPages(gh, '/user/repos?affiliation=collaborator,organization_member&sort=full_name'))
-    .filter((r) => String(r.owner?.login ?? '').toLowerCase() !== String(owner ?? '').toLowerCase())
-    .filter((r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain);
-  return gladysOf(gh, repos, known);
+  const others = (await allPages(gh, '/user/repos?affiliation=collaborator,organization_member&sort=full_name'))
+    .filter((r) => String(r.owner?.login ?? '').toLowerCase() !== String(owner ?? '').toLowerCase());
+  const canPush = (r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain;
+  const found = await gladysOf(gh, others.filter(canPush), known);
+  // Read-only gladys-… repositories: said, not silently dropped.
+  const readOnly = others
+    .filter((r) => !canPush(r) && !r.archived && /^gladys-/i.test(r.name) && !known.has(String(r.full_name).toLowerCase()))
+    .map((r) => ({ repo: `${r.owner.login}/${r.name}`, reason: 'lecture seule : il faut le droit d’écriture (demandez-le au propriétaire)' }));
+  return { ...found, skipped: [...found.skipped, ...readOnly] };
 }
 
 /** gladys-… repositories (or with a Gladys topic) that have a manifest; `skipped`: the others, with the reason. */
@@ -149,9 +154,35 @@ export async function listInvitations(gh) {
     .sort((a, b) => Number(b.gladys) - Number(a.gladys) || a.repo.localeCompare(b.repo));
 }
 
-/** Accepts the invitation `id` of the user of the token. */
-export async function acceptInvitation(gh, id) {
-  await gh.request('PATCH', `/user/repository_invitations/${encodeURIComponent(id)}`);
+// Waits before a new try (seconds): GitHub sometimes answers 502/503 or a
+// « secondary rate limit » when several invitations are accepted in a row.
+// The request stays open meanwhile: no long wait, or a reverse proxy may cut it (502/504).
+export const ACCEPT_RETRY_DELAYS = [3, 10];
+const MAX_WAIT_SECONDS = 15;
+
+/** A temporary GitHub failure, worth a new try: 5xx, network, secondary rate limit. */
+function temporary(err) {
+  return !err.status || err.status >= 500 || Boolean(err.retryAfter);
+}
+
+/**
+ * Accepts the invitation `id` of the user of the token. A temporary failure is
+ * tried again after a pause; a 404 on a new try means the first one went
+ * through (GitHub accepted it, then failed to answer).
+ */
+export async function acceptInvitation(gh, id, { delays = ACCEPT_RETRY_DELAYS, sleep = (s) => new Promise((r) => setTimeout(r, s * 1000)) } = {}) {
+  const path = `/user/repository_invitations/${encodeURIComponent(id)}`;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await gh.request('PATCH', path, { allow: attempt ? [404] : [] });
+      return;
+    } catch (err) {
+      if (attempt >= delays.length || !temporary(err)) throw err;
+      const wait = err.retryAfter ?? delays[attempt];
+      if (wait > MAX_WAIT_SECONDS) throw err; // « réessayez dans N s »: the person tries again later
+      await sleep(wait);
+    }
+  }
 }
 
 /**
