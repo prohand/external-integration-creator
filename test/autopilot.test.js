@@ -100,3 +100,41 @@ test('Dependabot: green pull requests merged, the others left alone; « publish 
     await world.close();
   }
 });
+
+test('Claude stopped by the turn limit: resumed automatically (3 times at most), never merged unfinished', async () => {
+  const world = await startWorld();
+  try {
+    const integ = await launched(world);
+    const repo = world.github.repos.get(REPO);
+    const pilot = world.app.autopilot;
+    const check = () => pilot.check(world.app.db.read().integrations.find((i) => i.id === integ.id));
+    world.github.pushBranch(REPO, BRANCH, ['feat: start'], []);
+    const stopped = () =>
+      world.github.addRun(REPO, {
+        path: '.github/workflows/claude.yml',
+        conclusion: 'failure',
+        jobs: [{ name: 'claude', conclusion: 'failure', log: 'Error: Execution failed: Reached maximum number of turns (40)\n' }],
+      });
+
+    stopped();
+    assert.equal(await check(), 'claude-resumed');
+    assert.match(repo.comments.at(-1).body, /^@claude Reprends le travail là où tu t’es arrêté \(la dernière exécution a atteint la limite de 40 tours\)/);
+    assert.equal(repo.pulls.length, 0, 'no pull request for unfinished work');
+    assert.equal(await check(), 'claude-resume-sent', 'once per stopped run');
+
+    stopped();
+    assert.equal(await check(), 'claude-resumed');
+    stopped();
+    assert.equal(await check(), 'claude-resumed');
+    stopped();
+    assert.equal(await check(), 'claude-stopped', `${3} resumes at most`);
+    assert.equal(repo.pulls.length, 0);
+
+    // The development page says why.
+    const snap = await world.app.monitor.poll(integ.id);
+    assert.equal(snap.alerts[0].kind, 'max-turns');
+    assert.match(snap.alerts[0].message, /limite de 40 tours/);
+  } finally {
+    await world.close();
+  }
+});

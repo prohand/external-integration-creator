@@ -48,6 +48,12 @@ export function detectUsageLimit(log) {
   return null;
 }
 
+/** "Reached maximum number of turns (40)": Claude stopped before the end (--max-turns). */
+export function detectMaxTurns(log) {
+  const match = /Reached maximum number of turns \((\d+)\)/i.exec(String(log ?? ''));
+  return match ? { turns: Number(match[1]) } : null;
+}
+
 const durationMs = (start, end) => (start ? Math.max(0, new Date(end ?? Date.now()) - new Date(start)) : null);
 
 function runView(run, jobs = []) {
@@ -122,7 +128,8 @@ export async function devSnapshot(gh, integ, memo = {}) {
     const jobs = (await gh.get(`${repo}/actions/runs/${lastRun.id}/jobs`)).jobs ?? [];
     snap.claudeRun = runView(lastRun, jobs);
     if (lastRun.conclusion === 'failure') {
-      const limit = await usageLimitOf(gh, repo, jobs, memo);
+      const { limit, maxTurns } = await failureOf(gh, repo, jobs, memo);
+      snap.claudeRun.stop = limit ? { reason: 'limit', resetAt: limit.resetAt } : maxTurns ? { reason: 'max-turns', turns: maxTurns.turns } : { reason: 'error' };
       snap.alerts.push(
         limit
           ? {
@@ -131,7 +138,13 @@ export async function devSnapshot(gh, integ, memo = {}) {
               resetAt: limit.resetAt,
               url: lastRun.html_url,
             }
-          : { kind: 'claude-error', message: 'La dernière exécution de Claude a échoué.', url: lastRun.html_url },
+          : maxTurns
+            ? {
+                kind: 'max-turns',
+                message: `Claude a atteint la limite de ${maxTurns.turns} tours avant d’avoir fini : « Relancer Claude » le fait reprendre (ou augmentez le nombre de tours dans Réglages, pour les prochains dépôts).`,
+                url: lastRun.html_url,
+              }
+            : { kind: 'claude-error', message: 'La dernière exécution de Claude a échoué.', url: lastRun.html_url },
       );
     }
   }
@@ -245,7 +258,8 @@ function excerpt(body) {
 }
 
 /** Reads the logs of a failed Claude run (once per job) to find a usage limit. */
-async function usageLimitOf(gh, repo, jobs, memo) {
+/** Why Claude's failed run stopped, read once per job in its log: { limit, maxTurns }. */
+async function failureOf(gh, repo, jobs, memo) {
   memo.logs ??= new Map();
   for (const job of jobs.filter((j) => j.conclusion === 'failure')) {
     if (!memo.logs.has(job.id)) {
@@ -253,12 +267,12 @@ async function usageLimitOf(gh, repo, jobs, memo) {
         .request('GET', `${repo}/actions/jobs/${job.id}/logs`, { raw: true, accept: '*/*' })
         .then((r) => String(r.data ?? '').slice(-200_000))
         .catch(() => '');
-      memo.logs.set(job.id, detectUsageLimit(log));
+      memo.logs.set(job.id, { limit: detectUsageLimit(log), maxTurns: detectMaxTurns(log) });
     }
     const found = memo.logs.get(job.id);
-    if (found) return found;
+    if (found.limit || found.maxTurns) return found;
   }
-  return null;
+  return { limit: null, maxTurns: null };
 }
 
 /**
