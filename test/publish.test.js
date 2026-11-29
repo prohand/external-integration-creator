@@ -166,6 +166,49 @@ test('a failed release is re-run (same version), never bumped twice', async () =
   }
 });
 
+test('a release failing before the bump is run again on main, with the fix', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  world.github.release = { conclusion: 'failure', bump: 'minor', failBeforeBump: true };
+  try {
+    const id = await launchedAndDeveloped(world);
+    await world.call('POST', `launches/${id}/publish`);
+    let done = await world.settlePublish(id);
+    assert.equal(stepsOf(done)['pub-release'].status, 'error');
+
+    // The missing script is added on main, then « Relancer ».
+    world.github.commitTo(REPO, 'main', { '.github/scripts/changelog-release.mjs': 'export {};\n' }, 'Add script');
+    world.github.release = { conclusion: 'success', bump: 'minor' };
+    await world.call('POST', `launches/${id}/publish/pub-release/retry`);
+    done = await world.settlePublish(id);
+    assert.equal(stepsOf(done)['pub-release'].status, 'done', summary(done));
+    assert.equal(world.github.reruns ?? 0, 0);
+    assert.equal(world.github.repos.get(REPO).dispatches.filter((d) => d.workflow === 'release.yml').length, 2);
+    assert.equal(done.release.version, '1.1.0');
+  } finally {
+    await world.close();
+  }
+});
+
+test('Publier starts the publication again after an error', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  world.github.release = { conclusion: 'failure', bump: 'minor', failBeforeBump: true };
+  try {
+    const id = await launchedAndDeveloped(world);
+    await world.call('POST', `launches/${id}/publish`);
+    assert.equal((await world.settlePublish(id)).publish.status, 'error');
+    world.github.release = { conclusion: 'success', bump: 'minor' };
+    const res = await world.call('POST', `launches/${id}/publish`);
+    assert.ok(res.status < 300, JSON.stringify(res.body));
+    const done = await world.settlePublish(id);
+    assert.equal(stepsOf(done)['pub-release'].status, 'done', summary(done));
+    assert.equal(done.release.version, '1.1.0');
+  } finally {
+    await world.close();
+  }
+});
+
 test('the indexer refusal reason is shown', async () => {
   const world = await startWorld();
   world.ghcr.public.add(REPO);

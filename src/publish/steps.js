@@ -178,15 +178,32 @@ async function stepRelease(ctx) {
   const releaseType = ctx.repoSettings.publish?.release_type ?? 'minor';
   let since = null;
 
+  const versionAt = async (ref) => {
+    try {
+      return JSON.parse((await gh.readFile(integ.owner, integ.repoName, 'gladys-assistant-integration.json', ref)) ?? '{}').version ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   if (attempt.releaseRunId) {
     const previous = await gh.get(`${repo}/actions/runs/${attempt.releaseRunId}`);
     if (previous.status === 'completed' && previous.conclusion !== 'success') {
-      // Same version: re-run the failed jobs instead of bumping again.
-      await gh.post(`${repo}/actions/runs/${previous.id}/rerun-failed-jobs`, {});
-      ctx.log('Relance des jobs en échec de la release (même version)');
-      await sleep(ctx.config.publishPollMs);
+      // The failed run pushed no new version (failure before the bump): a new
+      // run, on the default branch as it is now (with the fixes made since).
+      // Else re-run the failed jobs: same version, never bumped twice.
+      const pushed = !previous.head_sha || (await versionAt(previous.head_sha)) !== (await versionAt(branch));
+      if (pushed) {
+        await gh.post(`${repo}/actions/runs/${previous.id}/rerun-failed-jobs`, {});
+        ctx.log('Relance des jobs en échec de la release (même version)');
+        await sleep(ctx.config.publishPollMs);
+      } else {
+        attempt.releaseRunId = null;
+        await ctx.saveInteg();
+      }
     }
-  } else {
+  }
+  if (!attempt.releaseRunId) {
     since = new Date().toISOString();
     try {
       await gh.post(`${repo}/actions/workflows/release.yml/dispatches`, {
@@ -213,7 +230,7 @@ async function stepRelease(ctx) {
   });
   if (run.conclusion !== 'success') {
     const jobs = (await gh.get(`${repo}/actions/runs/${run.id}/jobs`)).jobs ?? [];
-    throw new Error(`La release a échoué (${failedSteps(jobs) || run.conclusion}) : ${run.html_url}. « Relancer » relance les jobs en échec.`);
+    throw new Error(`La release a échoué (${failedSteps(jobs) || run.conclusion}) : ${run.html_url}. Corrigez sur la branche principale si besoin, puis « Relancer ».`);
   }
 
   const manifest = JSON.parse((await gh.readFile(integ.owner, integ.repoName, 'gladys-assistant-integration.json', branch)) ?? '{}');

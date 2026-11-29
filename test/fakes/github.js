@@ -142,17 +142,22 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     }
     if (workflow === 'release.yml') {
       const files = filesOf(repo, body.ref);
+      const headSha = repo.refs[body.ref];
       const manifest = JSON.parse(files['gladys-assistant-integration.json']);
       const [major, minor, patch] = manifest.version.split('.').map(Number);
       const version = fake.release.bump === 'minor' ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
       manifest.version = version;
       manifest.docker_image = manifest.docker_image.replace(/:[^:]+$/, `:${version}`);
-      fake.commitTo(full, body.ref, { 'gladys-assistant-integration.json': `${JSON.stringify(manifest, null, 2)}\n` }, `chore(release): ${version}`);
-      fake.lastReleaseVersion = version;
       const failed = fake.release.conclusion !== 'success';
+      // A run failing before the bump (release.failBeforeBump) pushes nothing.
+      if (!(failed && fake.release.failBeforeBump)) {
+        fake.commitTo(full, body.ref, { 'gladys-assistant-integration.json': `${JSON.stringify(manifest, null, 2)}\n` }, `chore(release): ${version}`);
+        fake.lastReleaseVersion = version;
+      }
       fake.addRun(full, {
         path: '.github/workflows/release.yml',
         event: 'workflow_dispatch',
+        head_sha: headSha,
         conclusion: fake.release.conclusion,
         jobs: [
           { name: 'prepare', conclusion: 'success' },

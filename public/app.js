@@ -954,22 +954,25 @@ function renderPublish(integ) {
   const publish = integ.publish ?? { status: null, stepList: [] };
   const running = publish.status === 'running';
   const launchOk = ['done', 'warning'].includes(integ.status);
+  const failed = publish.status === 'error';
   const button = h(
     'button',
     {
       class: 'button button-primary',
       type: 'button',
-      disabled: running || !launchOk || publish.status === 'error',
+      disabled: running || !launchOk,
       title: !launchOk
         ? 'Le lancement doit être terminé'
-        : publish.status === 'error'
-          ? 'Corrigez le problème puis cliquez sur « Relancer » sur l’étape en erreur'
+        : failed
+          ? 'Refait toute la publication depuis le début, sur le code actuel de la branche principale'
           : null,
       onclick: async (e) => {
         const again = integ.release ? ` (nouvelle version après la v${integ.release.version})` : '';
+        const restart = failed ? 'La publication repart du début (étapes déjà faites refaites, sans danger).\n\n' : '';
         if (
           !confirm(
-            `Publier « ${integ.displayName} » dans le store Gladys${again} ?\n\n` +
+            restart +
+              `Publier « ${integ.displayName} » dans le store Gladys${again} ?\n\n` +
               'L’appli lance le contrôle du store, la release, vérifie l’image, ajoute le topic officiel, puis suit l’indexeur.',
           )
         ) {
@@ -985,7 +988,7 @@ function renderPublish(integ) {
         }
       },
     },
-    integ.release ? 'Publier une nouvelle version' : 'Publier',
+    failed ? 'Recommencer la publication' : integ.release ? 'Publier une nouvelle version' : 'Publier',
   );
   return h(
     'section',
@@ -999,7 +1002,7 @@ function renderPublish(integ) {
       button,
     ),
     publish.status === 'error'
-      ? h('p', { class: 'muted small' }, 'Corrigez le problème indiqué, puis cliquez sur « Relancer » sur l’étape en erreur : la publication reprend là où elle s’est arrêtée, sans refaire de version.')
+      ? h('p', { class: 'muted small' }, 'Corrigez le problème indiqué (sur la branche principale si c’est un fichier du dépôt), puis cliquez sur « Relancer » sur l’étape en erreur : la publication reprend là où elle s’est arrêtée, sans refaire de version. Ou « Recommencer la publication » pour tout refaire.')
       : null,
     publish.stepList.length
       ? h(
