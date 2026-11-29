@@ -346,7 +346,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       forgetGithub();
       for (const name of ['githubToken', 'claudeToken']) {
         if (body?.[name] !== undefined) {
-          auth.audit(`${name === 'githubToken' ? 'Jeton GitHub' : 'Jeton Claude'} ${body[name] ? 'modifié' : 'effacé'}`, {
+          await auth.audit(`${name === 'githubToken' ? 'Jeton GitHub' : 'Jeton Claude'} ${body[name] ? 'modifié' : 'effacé'}`, {
             actor: a.user.username,
             ip: client.ip,
           });
@@ -1505,7 +1505,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       state.reservations = state.reservations.filter((r) => r.integrationId !== integ.id);
     });
     featuresCache.clear(`features:${integ.id}`);
-    if (real && !who.virtual) auth.audit(`Intégration oubliée (dépôt ${integ.owner}/${integ.repoName} supprimé)`, { actor: who.user.username });
+    if (real && !who.virtual) await auth.audit(`Intégration oubliée (dépôt ${integ.owner}/${integ.repoName} supprimé)`, { actor: who.user.username });
     return { ok: true };
   });
 
@@ -1532,7 +1532,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
           u.claudeToken = token;
         });
       }
-      auth.audit(job.target === 'shared' ? 'Jeton Claude commun généré' : 'Jeton Claude personnel généré', {
+      // Awaited: the generation is « done » only once the journal says so.
+      await auth.audit(job.target === 'shared' ? 'Jeton Claude commun généré' : 'Jeton Claude personnel généré', {
         actor: job.username,
       });
     },
@@ -1576,14 +1577,14 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const claudeCheck = new ClaudeTokenTester({ dataDir: config.dataDir, steps: claudeSteps });
 
   router.get('/api/claude-token/test', ({ auth: who }) => claudeCheck.status(who.user.id));
-  router.post('/api/claude-token/test', ({ auth: who, body }) => {
+  router.post('/api/claude-token/test', async ({ auth: who, body }) => {
     const target = setupTarget(who, body?.target);
     const token = target === 'shared' ? db.state.secrets?.claudeToken : auth.findUser(who.user.id)?.claudeToken;
     if (!token) {
       throw new ApiError(400, target === 'shared' ? 'Aucun jeton Claude commun à tester.' : 'Aucun jeton Claude personnel à tester.');
     }
     if (claudeSetup.active()) throw new ApiError(409, 'Une génération de jeton est en cours : réessayez dans quelques minutes.');
-    auth.audit(target === 'shared' ? 'Jeton Claude commun testé' : 'Jeton Claude personnel testé', { actor: who.user.username });
+    await auth.audit(target === 'shared' ? 'Jeton Claude commun testé' : 'Jeton Claude personnel testé', { actor: who.user.username });
     const model = db.state.settings?.claudeModel || '';
     return setupCall(() => claudeCheck.start({ ownerId: who.user.id, username: who.user.username, target, token, model }));
   });
