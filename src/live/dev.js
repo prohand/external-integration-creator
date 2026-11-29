@@ -125,7 +125,7 @@ export async function devSnapshot(gh, integ, memo = {}) {
     .catch((err) => (err.status === 404 ? [] : Promise.reject(err)));
   const lastRun = claudeRuns[0];
   if (lastRun) {
-    const jobs = (await gh.get(`${repo}/actions/runs/${lastRun.id}/jobs`)).jobs ?? [];
+    const jobs = await jobsOf(gh, repo, lastRun, memo);
     snap.claudeRun = runView(lastRun, jobs);
     if (lastRun.conclusion === 'failure') {
       const { limit, maxTurns } = await failureOf(gh, repo, jobs, memo);
@@ -221,7 +221,7 @@ export async function devSnapshot(gh, integ, memo = {}) {
     if (ci) {
       snap.ci = { ...runView(ci), headSha, failures: [] };
       if (ci.conclusion === 'failure') {
-        const jobs = (await gh.get(`${repo}/actions/runs/${ci.id}/jobs`)).jobs ?? [];
+        const jobs = await jobsOf(gh, repo, ci, memo);
         snap.ci.failures = jobs
           .filter((j) => j.conclusion === 'failure')
           .map((j) => {
@@ -259,7 +259,18 @@ function excerpt(body) {
   return text.length > 140 ? `${text.slice(0, 139)}…` : text;
 }
 
-/** Reads the logs of a failed Claude run (once per job) to find a usage limit. */
+/** Jobs of a workflow run; those of a finished run never change: read once. */
+async function jobsOf(gh, repo, run, memo) {
+  memo.jobs ??= new Map();
+  if (memo.jobs.has(run.id)) return memo.jobs.get(run.id);
+  const jobs = (await gh.get(`${repo}/actions/runs/${run.id}/jobs`)).jobs ?? [];
+  if (run.status === 'completed') {
+    memo.jobs.set(run.id, jobs);
+    if (memo.jobs.size > 20) memo.jobs.delete(memo.jobs.keys().next().value);
+  }
+  return jobs;
+}
+
 /** Why Claude's failed run stopped, read once per job in its log: { limit, maxTurns }. */
 async function failureOf(gh, repo, jobs, memo) {
   memo.logs ??= new Map();
@@ -284,7 +295,7 @@ async function failureOf(gh, repo, jobs, memo) {
 export async function claudeStop(gh, integ, run, memo = {}) {
   if (!run || run.status !== 'completed' || run.conclusion !== 'failure') return null;
   const repo = `/repos/${integ.owner}/${integ.repoName}`;
-  const jobs = (await gh.get(`${repo}/actions/runs/${run.id}/jobs`)).jobs ?? [];
+  const jobs = await jobsOf(gh, repo, run, memo);
   const { limit, maxTurns } = await failureOf(gh, repo, jobs, memo);
   if (limit) return { reason: 'limit', resetAt: limit.resetAt };
   if (maxTurns) return { reason: 'max-turns', turns: maxTurns.turns };

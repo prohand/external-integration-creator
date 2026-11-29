@@ -139,6 +139,17 @@ export async function readFeatures(gh, integ) {
 
 const GREEN = ['success', 'skipped', 'neutral'];
 const MAX_RESUMES = 3;
+
+// Jobs and logs of Claude's finished runs, per integration (in memory): a stopped
+// run is not downloaded again at each pass (its log can weigh megabytes).
+const stopMemos = new Map();
+function stopMemo(id) {
+  if (!stopMemos.has(id)) {
+    stopMemos.set(id, {});
+    if (stopMemos.size > 500) stopMemos.delete(stopMemos.keys().next().value);
+  }
+  return stopMemos.get(id);
+}
 export const FINISH_TEXT = {
   'not-asked': 'Rien n’a été demandé à Claude pour cette intégration.',
   'already-published': 'Déjà publiée depuis la demande.',
@@ -198,7 +209,7 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
   if (run && run.status !== 'completed') return done('claude-working');
 
   // Claude stopped before the end (turns, subscription limit): asked to go on, never merged unfinished.
-  const stop = run && String(run.created_at ?? '') > since ? await claudeStop(gh, integ, run) : null;
+  const stop = run && String(run.created_at ?? '') > since ? await claudeStop(gh, integ, run, stopMemo(integ.id)) : null;
   if (stop) {
     const resumes = memo.resumes ?? 0;
     if (memo.resumedRun === run.id) return done('claude-working');

@@ -97,36 +97,89 @@ const quotas = new Map(); // token -> { remaining, limit, resetAt (ms) }
 const callSource = new AsyncLocalStorage();
 export const OTHER_SOURCE = 'clics et lancements';
 const HOUR_MS = 3600_000;
-const calls = []; // [time (ms), token, source], oldest first
+const calls = []; // [time (ms), token, source, free (304)], oldest first
 
 /** Runs `fn` with its GitHub calls counted under `source`. */
 export function withSource(source, fn) {
   return callSource.run(source, fn);
 }
 
-function noteCall(token) {
+function noteCall(token, free) {
   const now = Date.now();
-  while (calls.length && now - calls[0][0] > HOUR_MS) calls.shift();
-  calls.push([now, token, callSource.getStore() ?? OTHER_SOURCE]);
+  let old = 0;
+  while (old < calls.length && now - calls[old][0] > HOUR_MS) old += 1;
+  if (old) calls.splice(0, old);
+  calls.push([now, token, callSource.getStore() ?? OTHER_SOURCE, free]);
 }
 
-/** Calls counted in the quota during the last hour, by source (most first): [{ source, count }]. */
+/**
+ * GitHub calls of the last hour, by source (most counted first):
+ * [{ source, count, free }]: `count` counted in the quota, `free` answered 304 (not counted).
+ */
 export function callsLastHour(token) {
   const since = Date.now() - HOUR_MS;
   const counts = new Map();
-  for (const [t, tok, source] of calls) {
+  for (const [t, tok, source, free] of calls) {
     if (t < since || (token !== undefined && tok !== token)) continue;
-    counts.set(source, (counts.get(source) ?? 0) + 1);
+    const c = counts.get(source) ?? { source, count: 0, free: 0 };
+    if (free) c.free += 1;
+    else c.count += 1;
+    counts.set(source, c);
   }
-  return [...counts].map(([source, count]) => ({ source, count })).sort((a, b) => b.count - a.count);
+  return [...counts.values()].sort((a, b) => b.count - a.count || b.free - a.free);
 }
 
 // Remembered answers of conditional GETs, per client (enough for every launched
-// repository: an answer pushed out too early costs a full call again).
-export const ETAG_ENTRIES = 2000;
+// repository: an answer pushed out too early costs a full call again). Bounded
+// in number and in size (the text of the answers), the oldest used pushed out.
+export const ETAG_ENTRIES = 3000;
+export const ETAG_BYTES = 48 * 1024 * 1024;
+const ETAG_MAX_ENTRY = 2 * 1024 * 1024; // bigger answers (logs, big files) are not kept
+
+/** Answers kept for conditional GETs: url -> { etag, text }, least recently used first. */
+class EtagStore {
+  constructor() {
+    this.map = new Map();
+    this.bytes = 0;
+  }
+
+  get size() {
+    return this.map.size;
+  }
+
+  get(url) {
+    const entry = this.map.get(url);
+    if (entry) {
+      // Used again: moved to the end, the last pushed out.
+      this.map.delete(url);
+      this.map.set(url, entry);
+    }
+    return entry;
+  }
+
+  set(url, etag, text) {
+    this.delete(url);
+    if (text.length > ETAG_MAX_ENTRY) return;
+    this.map.set(url, { etag, text });
+    this.bytes += text.length;
+    while (this.map.size > ETAG_ENTRIES || this.bytes > ETAG_BYTES) this.delete(this.map.keys().next().value);
+  }
+
+  delete(url) {
+    const entry = this.map.get(url);
+    if (!entry) return;
+    this.bytes -= entry.text.length;
+    this.map.delete(url);
+  }
+
+  clear() {
+    this.map.clear();
+    this.bytes = 0;
+  }
+}
 
 export class GitHub {
-  constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = false, onlyGladys = false, allowRepos = [] } = {}) {
+  constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = true, onlyGladys = false, allowRepos = [] } = {}) {
     this.apiUrl = apiUrl;
     // onlyGladys: every /repos/{owner}/{repo} call is refused unless the name starts
     // with gladys- (or is in allowRepos, e.g. the official template).
@@ -138,7 +191,7 @@ export class GitHub {
     this.timeoutMs = timeoutMs;
     this.onSimulated = onSimulated;
     // Conditional GETs: a 304 answer does not count in the GitHub rate limit.
-    this.etags = etags ? new Map() : null;
+    this.etags = etags ? new EtagStore() : null;
   }
 
   get token() {
@@ -217,14 +270,10 @@ export class GitHub {
 
     this.noteQuota(response.headers);
     // Only the « core » quota (5 000 an hour): search and GraphQL have their own.
-    if (response.status !== 304 && (response.headers.get('x-ratelimit-resource') ?? 'core') === 'core') noteCall(this.token);
-    if (response.status === 304 && cached) {
-      // Used again: moved to the end, the last pushed out.
-      this.etags.delete(url);
-      this.etags.set(url, cached);
-      return { status: 200, data: cached.data, headers: response.headers, simulated: false, cached: true };
-    }
-    const text = await response.text();
+    if ((response.headers.get('x-ratelimit-resource') ?? 'core') === 'core') noteCall(this.token, response.status === 304);
+    const notModified = response.status === 304 && cached;
+    // A 304 gives the text kept: parsed again, so a caller changing its data changes nothing here.
+    const text = notModified ? cached.text : await response.text();
     let data = text;
     if (!raw && text) {
       try {
@@ -233,13 +282,10 @@ export class GitHub {
         // keep the text (logs, raw files)
       }
     }
+    if (notModified) return { status: 200, data, headers: response.headers, simulated: false, cached: true };
     if (response.ok || allow.includes(response.status)) {
       const etag = response.headers.get('etag');
-      if (this.etags && method === 'GET' && response.status === 200 && etag) {
-        this.etags.delete(url);
-        this.etags.set(url, { etag, data });
-        if (this.etags.size > ETAG_ENTRIES) this.etags.delete(this.etags.keys().next().value);
-      }
+      if (this.etags && method === 'GET' && response.status === 200 && etag) this.etags.set(url, etag, text);
       return { status: response.status, data, headers: response.headers, simulated: false };
     }
     throw this.error(method, path, response, data);

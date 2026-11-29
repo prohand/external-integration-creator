@@ -45,7 +45,11 @@ setInterval(() => {
   const calls = callsLastHour();
   if (!calls.length) return;
   const total = calls.reduce((n, c) => n + c.count, 0);
-  log.info(`Appels GitHub de la dernière heure : ${total} (${calls.map((c) => `${c.source} ${c.count}`).join(', ')})`);
+  const free = calls.reduce((n, c) => n + c.free, 0);
+  log.info(
+    `Appels GitHub de la dernière heure : ${total} comptés, ${free} gratuits (304) — ` +
+      calls.map((c) => `${c.source} ${c.count}${c.free ? ` (+${c.free})` : ''}`).join(', '),
+  );
 }, 3600_000).unref();
 // Downloads the community topic in the background: the first name check is then quick.
 app.sources.claims().catch((err) => log.warn(`Sujet du forum non lu : ${err.message}`));

@@ -113,13 +113,16 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   // Security: the app only ever reaches repositories named gladys-… (and the official template).
   const gladysOnly = { onlyGladys: true, allowRepos: [`${config.template.owner}/${config.template.repo}`] };
   const ghClients = new Map();
-  /** GitHub client with the token of a person (null = the shared token). */
-  function ghFor(userId, { etags = false } = {}) {
-    const key = `${userId ?? ''}|${etags}`;
+  /**
+   * GitHub client with the token of a person (null = the shared token). One per
+   * person: its conditional GETs (304, free in the quota) serve every loop and page.
+   */
+  function ghFor(userId) {
+    const key = userId ?? '';
     if (!ghClients.has(key)) {
       ghClients.set(
         key,
-        new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, etags, ...gladysOnly }),
+        new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, ...gladysOnly }),
       );
     }
     return ghClients.get(key);
@@ -199,6 +202,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     if (configured) return configured;
     if (!githubTokenFor(userId)) return null;
     const key = githubSource(userId) === 'personal' ? userId : 'shared';
+    // The account of a token does not change: read once (forgotten when a token changes).
+    if (knownLogins.has(key)) return knownLogins.get(key);
     try {
       const { value } = await shortCache.get(`github:user:${key}`, () => ghFor(userId).get('/user'));
       knownLogins.set(key, value.login);
@@ -263,7 +268,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
 
   const monitor = new DevMonitor({
     hub,
-    ghFor: (integ) => ghFor(integ.launchedBy?.id, { etags: true }),
+    ghFor: (integ) => ghFor(integ.launchedBy?.id),
     intervalMs: config.devPollMs,
     findInteg: (id) => db.read().integrations.find((i) => i.id === id) ?? null,
   });
@@ -1062,7 +1067,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   // 15 minutes: 120 repositories read again at each visit cost hundreds of GitHub calls (« Actualiser » forces it).
   const featuresCache = new Cache(15 * 60_000);
   const featuresOf = (integ, opts) =>
-    featuresCache.get(`features:${integ.id}`, () => readFeatures(ghFor(integ.launchedBy?.id, { etags: true }), integ), opts);
+    featuresCache.get(`features:${integ.id}`, () => readFeatures(ghFor(integ.launchedBy?.id), integ), opts);
   /** GitHub answers 404 for the repository of `integ`: deleted (or no longer reachable with the token). */
   const repoGone = async (integ) => {
     const { status } = await ghFor(integ.launchedBy?.id).request('GET', `/repos/${integ.owner}/${integ.repoName}`, { allow: [404] });
@@ -1373,7 +1378,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   async function finishStep(integ, { merge, follow }) {
     let result;
     try {
-      result = await finishFeatures(ghFor(integ.launchedBy?.id, { etags: true }), integ, {
+      result = await finishFeatures(ghFor(integ.launchedBy?.id), integ, {
         merge,
         publishing: publisher.active.has(integ.id),
         actions: {
@@ -1486,7 +1491,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const autopilot = new AutoPilot({
     db,
     // Conditional GETs: a pass over unchanged repositories costs (almost) nothing.
-    ghFor: (integ) => ghFor(integ.launchedBy?.id, { etags: true }),
+    ghFor: (integ) => ghFor(integ.launchedBy?.id),
     mode: () => (config.dryRun ? 'off' : (db.state.settings?.autoPublish ?? DEFAULT_SETTINGS.autoPublish)),
     eligible: (integ) =>
       !integ.release &&

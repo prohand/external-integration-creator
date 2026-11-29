@@ -243,11 +243,13 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
 
 Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 
-- les boucles automatiques (fin du développement toutes les 5 minutes, suivi après « Terminer », suivi des issues et PR, onglet Développement ouvert) et **Mes intégrations** font des lectures conditionnelles : un dépôt qui n'a pas changé répond 304, qui ne compte pas ;
+- **toutes** les lectures sont conditionnelles (ETag) : une réponse qui n'a pas changé revient en 304, qui ne compte pas. L'appli garde les dernières réponses en mémoire (3 000 au plus, 48 Mo au plus par jeton) ; un redémarrage les oublie, la première passe suivante est donc complète ;
+- les étapes d'une exécution terminée (jobs) et le journal d'une exécution de Claude arrêtée sont lus une seule fois ;
+- le compte GitHub du jeton est lu une seule fois (relu quand le jeton change) ;
 - la fin automatique ne relit une intégration publiée avec une demande à Claude en cours que toutes les 10 minutes, comme le suivi après « Terminer » ;
 - sous 500 appels restants, les boucles automatiques attendent la remise à zéro : les clics passent d'abord.
 
-**Qui consomme ?** **Réglages** affiche **Appels GitHub (dernière heure)**, par origine (fin automatique, Mes intégrations, import, clics et lancements…), pour votre jeton. Les journaux donnent le même total une fois par heure, tous jetons confondus (« Appels GitHub de la dernière heure : … »).
+**Qui consomme ?** **Réglages** affiche **Appels GitHub (dernière heure)**, par origine (fin automatique, Mes intégrations, import, clics et lancements…), pour votre jeton, avec entre parenthèses les réponses 304 gratuites. Les journaux donnent le même total une fois par heure, tous jetons confondus (« Appels GitHub de la dernière heure : … »).
 
 ---
 

@@ -137,10 +137,35 @@ test('calls counted in the quota are noted by source; a 304 (conditional GET) is
     });
     await gh.get('/user');
     assert.deepEqual(callsLastHour('count-token'), [
-      { source: 'fin automatique', count: 1 },
-      { source: OTHER_SOURCE, count: 1 },
+      { source: 'fin automatique', count: 1, free: 1 },
+      { source: OTHER_SOURCE, count: 1, free: 0 },
     ]);
     assert.deepEqual(callsLastHour('another-token'), []);
+  } finally {
+    server.close();
+  }
+});
+
+test('conditional GETs are on by default; data changed by a caller does not change what a 304 gives', async () => {
+  const { createServer } = await import('node:http');
+  let full = 0;
+  const server = createServer((req, res) => {
+    if (req.headers['if-none-match'] === '"list"') {
+      res.writeHead(304);
+      return res.end();
+    }
+    full += 1;
+    res.writeHead(200, { 'content-type': 'application/json', etag: '"list"' });
+    res.end(JSON.stringify([{ number: 1 }, { number: 2 }]));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const gh = new GitHub({ apiUrl: url, token: 'etag-token' });
+    const first = await gh.get('/repos/a/gladys-x/pulls');
+    first.reverse().push({ number: 3 });
+    assert.deepEqual(await gh.get('/repos/a/gladys-x/pulls'), [{ number: 1 }, { number: 2 }]);
+    assert.equal(full, 1, 'second read: 304');
   } finally {
     server.close();
   }

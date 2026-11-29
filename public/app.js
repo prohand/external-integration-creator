@@ -3202,7 +3202,8 @@ async function showSettings() {
       s.githubCalls?.length
         ? {
             label: 'Appels GitHub (dernière heure)',
-            value: s.githubCalls.map((c) => `${c.source} : ${c.count}`).join(' · '),
+            // count: counted in the 5 000; free: unchanged answers (304), not counted.
+            value: s.githubCalls.map((c) => `${c.source} : ${c.count}${c.free ? ` (+${c.free} gratuits)` : ''}`).join(' · '),
           }
         : null,
       { label: 'Cache des sources', value: `${s.cacheMinutes} min` },
