@@ -1577,7 +1577,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       // (custom header = no cross-site form, no simple CORS request).
       if (!['GET', 'HEAD'].includes(req.method)) {
         const site = req.headers['sec-fetch-site'];
-        if (req.headers['x-requested-with'] !== 'integration-creator' || site === 'cross-site') {
+        if (req.headers['x-requested-with'] !== 'integration-studio' || site === 'cross-site') {
           return send(req, res, 403, { error: 'Requête refusée.' });
         }
       }

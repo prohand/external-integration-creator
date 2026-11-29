@@ -50,7 +50,7 @@ export async function api(path, { method = 'GET', body } = {}) {
     method,
     headers: {
       accept: 'application/json',
-      ...(method !== 'GET' ? { 'x-requested-with': 'integration-creator' } : {}),
+      ...(method !== 'GET' ? { 'x-requested-with': 'integration-studio' } : {}),
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,

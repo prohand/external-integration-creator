@@ -250,7 +250,7 @@ test('each person launches with their own Claude token, else the shared one', as
     return async (method, path, body) => {
       const res = await fetch(`${world.app.base}/api/${path}`, {
         method,
-        headers: { 'x-requested-with': 'integration-creator', 'content-type': 'application/json', cookie },
+        headers: { 'x-requested-with': 'integration-studio', 'content-type': 'application/json', cookie },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       const set = res.headers.get('set-cookie');

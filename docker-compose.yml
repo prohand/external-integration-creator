@@ -4,11 +4,11 @@
 #   docker compose up -d
 # Update: docker compose pull && docker compose up -d
 services:
-  external-integration-creator:
-    image: ghcr.io/prohand/external-integration-creator:latest
+  external-integration-studio:
+    image: ghcr.io/prohand/external-integration-studio:latest
     # To build from the source code instead of pulling the image:
     # build: .
-    container_name: external-integration-creator
+    container_name: external-integration-studio
     restart: unless-stopped
     env_file: .env
     ports:

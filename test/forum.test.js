@@ -225,7 +225,7 @@ test('with accounts, the forum account is personal; the old shared one goes to t
     return async (method, path, body) => {
       const res = await fetch(`${world.app.base}/api/${path}`, {
         method,
-        headers: { 'x-requested-with': 'integration-creator', 'content-type': 'application/json', cookie },
+        headers: { 'x-requested-with': 'integration-studio', 'content-type': 'application/json', cookie },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       const set = res.headers.get('set-cookie');

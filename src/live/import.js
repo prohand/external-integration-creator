@@ -13,8 +13,7 @@ import { isGladysRepoName } from '../github.js';
 // return every repository: the others are dropped at once, never shown nor read.
 const MAX_PAGES = 10; // 1000 repositories
 const PARALLEL = 8; // manifests read at the same time
-// Old name of the app, kept on purpose: the tracking issues already created are found by this title.
-export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Creator';
+export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Studio';
 
 /** Name of the manifest: a string, or the French / English text. */
 function manifestName(manifest, fallback) {

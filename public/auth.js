@@ -366,7 +366,7 @@ function showSetup() {
   authCard(
     'Première installation',
     h('p', {}, 'Créez le compte administrateur. Le code d’installation est affiché dans les journaux du conteneur :'),
-    h('pre', { class: 'cmd' }, 'docker compose logs external-integration-creator | grep installation'),
+    h('pre', { class: 'cmd' }, 'docker compose logs external-integration-studio | grep installation'),
     h(
       'form',
       {

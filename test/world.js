@@ -5,7 +5,7 @@ import { startFakeGitHub } from './fakes/github.js';
 import { startFakeForum, startFakeGhcr, startFakeStore } from './fakes/forum-store.js';
 import { startApp } from './helpers.js';
 
-export const HEADERS = { 'x-requested-with': 'integration-creator', 'content-type': 'application/json' };
+export const HEADERS = { 'x-requested-with': 'integration-studio', 'content-type': 'application/json' };
 
 // forumAnnounce: the older tests check the manual forum flow; 'auto' is tested on its own.
 export async function startWorld({ env = {}, github = {}, forum = {}, store = {}, githubToken = 'test-token', forumAnnounce = 'manual' } = {}) {

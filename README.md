@@ -1,6 +1,6 @@
 # External Integration Studio pour Gladys Assistant
 
-> Anciennement **External Integration Creator**. Seul le nom affiché change : le dépôt `prohand/external-integration-creator` et l'image `ghcr.io/prohand/external-integration-creator` gardent leur nom, les instances installées se mettent à jour comme avant.
+> Anciennement **External Integration Creator** (dépôt et image `external-integration-creator`).
 
 Petite application web, à héberger chez soi, pour la communauté [Gladys Assistant](https://gladysassistant.com) :
 
@@ -35,21 +35,21 @@ Chacun lance sa propre instance, avec son propre jeton GitHub. Il n'y a pas d'in
 
 ## Installation avec Docker
 
-Prérequis : Docker avec le plugin `docker compose`. L'image est publiée sur `ghcr.io/prohand/external-integration-creator`, pour `amd64` : pas besoin de cloner le dépôt. Sur une autre architecture (Raspberry Pi, par exemple), construisez l'image vous-même (voir plus bas).
+Prérequis : Docker avec le plugin `docker compose`. L'image est publiée sur `ghcr.io/prohand/external-integration-studio`, pour `amd64` : pas besoin de cloner le dépôt. Sur une autre architecture (Raspberry Pi, par exemple), construisez l'image vous-même (voir plus bas).
 
 ```bash
-mkdir external-integration-creator && cd external-integration-creator
+mkdir external-integration-studio && cd external-integration-studio
 
 # les deux seuls fichiers nécessaires
-curl -fsSLO https://raw.githubusercontent.com/prohand/external-integration-creator/main/docker-compose.yml
-curl -fsSL -o .env https://raw.githubusercontent.com/prohand/external-integration-creator/main/.env.example
+curl -fsSLO https://raw.githubusercontent.com/prohand/external-integration-studio/main/docker-compose.yml
+curl -fsSL -o .env https://raw.githubusercontent.com/prohand/external-integration-studio/main/.env.example
 nano .env                       # facultatif au départ : tout se règle aussi dans l'interface
 
 mkdir -p data
 sudo chown 1000:1000 data       # l'appli tourne avec l'utilisateur "node" (uid 1000), pas root
 
 docker compose up -d
-docker compose logs external-integration-creator | grep installation   # code de première installation
+docker compose logs external-integration-studio | grep installation   # code de première installation
 ```
 
 Ouvrez ensuite `http://localhost:3000` sur le serveur :
@@ -149,8 +149,8 @@ Le dernier administrateur actif ne peut pas être supprimé, désactivé ou rét
 
 ```bash
 docker compose stop
-docker compose run --rm external-integration-creator node src/cli.js users
-docker compose run --rm external-integration-creator node src/cli.js reset admin
+docker compose run --rm external-integration-studio node src/cli.js users
+docker compose run --rm external-integration-studio node src/cli.js reset admin
 docker compose start
 ```
 
@@ -164,7 +164,7 @@ L'appli utilise un jeton **fine-grained** (plus sûr qu'un jeton classique : les
 
 1. Sur GitHub, ouvrez **Settings → Developer settings → Personal access tokens → Fine-grained tokens**.
 2. Cliquez sur **Generate new token**.
-3. **Token name** : par exemple `external-integration-creator`.
+3. **Token name** : par exemple `external-integration-studio`.
 4. **Expiration** : choisissez une durée (90 jours, par exemple). Vous referez un jeton à l'expiration.
 5. **Resource owner** : votre compte, ou l'organisation où les dépôts seront créés.
 6. **Repository access** : **All repositories**. C'est obligatoire : l'appli crée de nouveaux dépôts, qui ne peuvent pas être choisis à l'avance.
@@ -226,7 +226,7 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
   - le jeton ne voit que les dépôts de son propriétaire (**Resource owner**) : les dépôts d'**autres comptes** où vous êtes collaborateur n'apparaissent **pas** dans l'onglet **Avec mes droits** (un avertissement le rappelle), et l'appli ne peut pas y travailler.
 - **Pour les dépôts en collaboration**, utilisez donc un **jeton classique** à la place du jeton fine-grained :
   1. Sur GitHub : **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)**.
-  2. **Note** : `external-integration-creator`. **Expiration** : une durée, 90 jours par exemple.
+  2. **Note** : `external-integration-studio`. **Expiration** : une durée, 90 jours par exemple.
   3. **Scopes** : cochez **`repo`** (ses sous-cases se cochent d'office, dont `repo:invite` pour les invitations) et **`workflow`** (pour écrire `.github/workflows/claude.yml`). Rien d'autre.
   4. **Generate token**, copiez le jeton (`ghp_…`) et collez-le dans **Mon compte → GitHub** (ou **Réglages → Jeton GitHub commun**), à la place de l'ancien. Les dépôts déjà lancés passent sur le nouveau jeton.
   5. **Tester le jeton GitHub** : `repo` et `workflow` doivent être en ✓. Le message « un jeton fine-grained est recommandé » est normal.
@@ -446,7 +446,7 @@ L'appli écoute sur un seul port (`PORT`, 3000 par défaut). Elle gère :
 ### Pangolin
 
 1. Dans Pangolin, créez une **ressource HTTP** (par exemple `creator.mondomaine.fr`).
-2. Cible : `http://<ip-du-serveur>:3000` (ou `http://external-integration-creator:3000` si Pangolin/Newt est sur le même réseau Docker).
+2. Cible : `http://<ip-du-serveur>:3000` (ou `http://external-integration-studio:3000` si Pangolin/Newt est sur le même réseau Docker).
 3. Dans `.env` :
    - `ALLOWED_HOSTS=creator.mondomaine.fr` (sinon l'appli refuse ce nom de domaine) ;
    - `TRUST_PROXY=true` ;
