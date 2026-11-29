@@ -368,6 +368,7 @@ La page **Mes intégrations** montre :
 - une **recherche** (nom, dépôt, personne) et un filtre par état ;
 - pour chaque dépôt, ce que contient son manifeste : **déclencheurs** (`scene_triggers`), **actions de scène** (`scene_actions`), **widgets** (`widgets`), textes traduits en **allemand et espagnol**, `transports` (local / cloud) et `countries`. Les exemples du modèle ne comptent pas. Si Claude a une pull request ouverte, c'est son manifeste qui est lu ;
 - les liens **Suivi** et **Dépôt**.
+- **Dépôt supprimé** quand GitHub ne trouve plus le dépôt (404) : un bouton **Oublier** retire alors l'intégration de la liste. Tant que le dépôt existe, elle ne peut pas être oubliée.
 
 Avant la version 0.13, les règles données à Claude lui faisaient retirer les scènes et widgets d'exemple, sans en écrire d'autres, et ne parlaient ni de `transports`, ni de `countries`, ni des langues `de` / `es` du manifeste. Pour ces dépôts, le bouton **Demander à Claude** (ou **Demander à Claude pour les N**) :
 

@@ -1048,6 +1048,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const featuresCache = new Cache(5 * 60_000);
   const featuresOf = (integ, opts) =>
     featuresCache.get(`features:${integ.id}`, () => readFeatures(ghFor(integ.launchedBy?.id), integ), opts);
+  /** GitHub answers 404 for the repository of `integ`: deleted (or no longer reachable with the token). */
+  const repoGone = async (integ) => {
+    const { status } = await ghFor(integ.launchedBy?.id).request('GET', `/repos/${integ.owner}/${integ.repoName}`, { allow: [404] });
+    return status === 404;
+  };
 
   const queueView = (integ) => ({
     queued: integ.featuresQueued ?? null,
@@ -1067,7 +1072,8 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
           const { value, stale, error } = await featuresOf(integ, { force });
           out[integ.id] = { ...value, request, ...queueView(integ), finish: finishView(integ), warning: stale ? error.message : null };
         } catch (err) {
-          out[integ.id] = { error: err.message, request, ...queueView(integ), finish: finishView(integ) };
+          const gone = await repoGone(integ).catch(() => false);
+          out[integ.id] = { error: gone ? 'Dépôt introuvable sur GitHub (supprimé ?).' : err.message, gone, request, ...queueView(integ), finish: finishView(integ) };
         }
       }
     };
@@ -1451,16 +1457,20 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       Boolean(integ.release) && featuresPending(integ) && !runner.active.has(integ.id) && !publisher.active.has(integ.id),
   });
 
-  router.delete('/api/launches/:id', async ({ params }) => {
+  // A real integration is forgotten only once its repository is gone from GitHub (404).
+  router.delete('/api/launches/:id', async ({ params, auth: who }) => {
     const integ = runner.find(params.id);
     if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
-    if (!integ.simulate && integ.repoCreated) {
+    const real = !integ.simulate && integ.repoCreated;
+    if (real && !(await repoGone(integ))) {
       throw new ApiError(409, 'Le dépôt existe sur GitHub : cette intégration ne peut pas être oubliée ici.');
     }
     await db.update((state) => {
       state.integrations = state.integrations.filter((i) => i.id !== integ.id);
       state.reservations = state.reservations.filter((r) => r.integrationId !== integ.id);
     });
+    featuresCache.clear(`features:${integ.id}`);
+    if (real && !who.virtual) auth.audit(`Intégration oubliée (dépôt ${integ.owner}/${integ.repoName} supprimé)`, { actor: who.user.username });
     return { ok: true };
   });
 
