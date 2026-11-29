@@ -381,8 +381,8 @@ Quand sa pull request est fusionnée : **Publier une nouvelle version** sur la p
 
 La page **Issues et PR** (menu de gauche) liste les issues et pull requests **ouvertes** de toutes vos intégrations, vos dépôts comme ceux en collaboration :
 
-- filtres : **Tout**, **Issues**, **Pull requests**, **Sans réponse** (une issue ou PR d'une personne, sans aucun commentaire), recherche (titre, dépôt, auteur, étiquette), dépôts (les miens / en collaboration), robots (Dependabot…) masqués ou affichés ;
-- le menu montre le nombre de sujets **sans réponse** ;
+- filtres : **Tout**, **Issues**, **Pull requests**, **Sans réponse** (une issue ou PR d'une personne, sans aucun commentaire), recherche (titre, dépôt, auteur, étiquette), dépôts (**les miens** par défaut, en collaboration ou tous), robots (Dependabot…) masqués ou affichés ;
+- le menu montre le nombre de sujets **sans réponse** dans les dépôts choisis (les vôtres par défaut) ;
 - un clic sur le titre ouvre l'issue ou la PR sur GitHub, un clic sur le nom ouvre la page de suivi de l'intégration ;
 - les issues de suivi de l'appli (demandes à Claude) ne sont pas affichées.
 

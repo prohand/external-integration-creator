@@ -1695,7 +1695,8 @@ async function showBatch(id) {
 }
 
 // « Issues et PR »: open issues and pull requests of the integrations (GitHub search, kept 5 minutes on the server).
-const threads = { data: null, kind: 'all', search: '', bots: false, scope: 'all' };
+// scope 'own' by default: my repositories, those in collaboration one choice away.
+const threads = { data: null, kind: 'all', search: '', bots: false, scope: 'own' };
 
 /** Waiting for an answer: a person's issue or pull request without any comment yet. */
 const threadUnanswered = (t) => !t.bot && t.comments === 0;
@@ -1706,11 +1707,18 @@ async function loadThreads({ refresh = false } = {}) {
   return threads.data;
 }
 
-/** Counter in the menu: what waits for an answer. */
+/** In the chosen repositories (Les miens / En collaboration / Tous). */
+function threadInScope(t, scope = threads.scope) {
+  if (scope === 'all') return true;
+  const own = !threads.data?.owner || t.repo.split('/')[0].toLowerCase() === threads.data.owner.toLowerCase();
+  return scope === 'own' ? own : !own;
+}
+
+/** Counter in the menu: what waits for an answer, in the chosen repositories. */
 function renderThreadsBadge() {
   const badge = document.getElementById('threads-badge');
   if (!badge) return;
-  const n = threads.data ? threads.data.items.filter(threadUnanswered).length : 0;
+  const n = threads.data ? threads.data.items.filter((t) => threadInScope(t) && threadUnanswered(t)).length : 0;
   badge.hidden = !n;
   badge.textContent = n > 99 ? '99+' : String(n);
   badge.title = `${n} sans réponse`;
@@ -1728,9 +1736,7 @@ function timeAgo(iso) {
 
 function threadMatches(t, { ignoreKind = false } = {}) {
   if (!threads.bots && t.bot) return false;
-  const own = !threads.data?.owner || t.repo.split('/')[0].toLowerCase() === threads.data.owner.toLowerCase();
-  if (threads.scope === 'own' && !own) return false;
-  if (threads.scope === 'shared' && own) return false;
+  if (!threadInScope(t)) return false;
   if (!ignoreKind) {
     if (threads.kind === 'issue' && t.kind !== 'issue') return false;
     if (threads.kind === 'pr' && t.kind !== 'pr') return false;
@@ -1837,7 +1843,8 @@ async function showThreads() {
     if (!location.hash.startsWith('#/issues')) return;
   }
   const d = threads.data;
-  const people = d.items.filter((t) => !t.bot);
+  const scoped = d.items.filter((t) => threadInScope(t));
+  const people = scoped.filter((t) => !t.bot);
   const search = h('input', {
     type: 'search',
     placeholder: 'Rechercher (titre, dépôt, auteur, étiquette…)',
@@ -1857,13 +1864,21 @@ async function showThreads() {
     statTiles([
       { label: 'Issues ouvertes', value: String(people.filter((t) => t.kind === 'issue').length) },
       { label: 'Pull requests ouvertes', value: String(people.filter((t) => t.kind === 'pr').length) },
-      { label: 'Sans réponse', value: String(d.items.filter(threadUnanswered).length), tone: d.items.some(threadUnanswered) ? 'warn' : 'ok' },
-      { label: 'Robots (Dependabot…)', value: String(d.items.length - people.length) },
+      { label: 'Sans réponse', value: String(scoped.filter(threadUnanswered).length), tone: scoped.some(threadUnanswered) ? 'warn' : 'ok' },
+      { label: 'Robots (Dependabot…)', value: String(scoped.length - people.length) },
     ]),
     h('div', { class: 'toolbar threads-toolbar' },
       h('div', { id: 'threads-tabs', class: 'seg', role: 'group', 'aria-label': 'Type' }),
       search,
-      select(threads.scope, [['all', 'Tous les dépôts'], ['own', 'Les miens'], ['shared', 'En collaboration']], (v) => { threads.scope = v; }, 'Dépôts'),
+      h('select', {
+        'aria-label': 'Dépôts',
+        onchange: (e) => {
+          threads.scope = e.target.value;
+          renderThreadsBadge();
+          showThreads(); // the tiles follow the chosen repositories too
+        },
+      }, [['own', 'Les miens'], ['shared', 'En collaboration'], ['all', 'Tous les dépôts']].map(([v, text]) =>
+        h('option', { value: v, selected: v === threads.scope }, text))),
       select(threads.bots ? 'show' : 'hide', [['hide', 'Robots masqués'], ['show', 'Robots affichés']], (v) => { threads.bots = v === 'show'; }, 'Robots'),
     ),
     h('div', { id: 'threads-list', class: 'threads-box' }),
