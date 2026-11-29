@@ -7,6 +7,7 @@
 // -----------------------------------------------------------------------------
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { USER_AGENT } from './http.js';
 
 // What each fine-grained permission is used for (shown to the user).
@@ -95,7 +96,7 @@ const quotas = new Map(); // token -> { remaining, limit, resetAt (ms) }
 // with its source, the label given by withSource() to the work around it
 // (« Fin automatique », « Mes intégrations »…). Kept one hour.
 const callSource = new AsyncLocalStorage();
-export const OTHER_SOURCE = 'clics et lancements';
+export const OTHER_SOURCE = 'clics et divers';
 const HOUR_MS = 3600_000;
 const calls = []; // [time (ms), token, source, free (304)], oldest first
 
@@ -104,12 +105,12 @@ export function withSource(source, fn) {
   return callSource.run(source, fn);
 }
 
-function noteCall(token, free) {
+function noteCall(token, free, fallback) {
   const now = Date.now();
   let old = 0;
   while (old < calls.length && now - calls[old][0] > HOUR_MS) old += 1;
   if (old) calls.splice(0, old);
-  calls.push([now, token, callSource.getStore() ?? OTHER_SOURCE, free]);
+  calls.push([now, token, callSource.getStore() ?? fallback ?? OTHER_SOURCE, free]);
 }
 
 /**
@@ -130,13 +131,17 @@ export function callsLastHour(token) {
 }
 
 // Remembered answers of conditional GETs, per client (enough for every launched
-// repository: an answer pushed out too early costs a full call again). Bounded
-// in number and in size (the text of the answers), the oldest used pushed out.
-export const ETAG_ENTRIES = 3000;
-export const ETAG_BYTES = 48 * 1024 * 1024;
-const ETAG_MAX_ENTRY = 2 * 1024 * 1024; // bigger answers (logs, big files) are not kept
+// repository: an answer pushed out too early costs a full call again; when one
+// pass reads more than the store holds, every answer is pushed out before being
+// asked again and no 304 is ever given). Kept compressed in Buffers: outside the
+// JavaScript heap (192 MB in the Docker image), about 10 times smaller (lists of
+// pull requests repeat whole repository objects). Bounded in number and in
+// compressed size, the oldest used pushed out.
+export const ETAG_ENTRIES = 6000;
+export const ETAG_BYTES = 24 * 1024 * 1024;
+const ETAG_MAX_ENTRY = 1024 * 1024; // bigger answers, compressed (logs, big files), are not kept
 
-/** Answers kept for conditional GETs: url -> { etag, text }, least recently used first. */
+/** Answers kept for conditional GETs: url -> { etag, data (deflated text) }, least recently used first. */
 class EtagStore {
   constructor() {
     this.map = new Map();
@@ -158,11 +163,20 @@ class EtagStore {
     return entry;
   }
 
+  /** Text of an entry. */
+  text(entry) {
+    return inflateRawSync(entry.data).toString('utf8');
+  }
+
   set(url, etag, text) {
+    this.put(url, etag, deflateRawSync(Buffer.from(text, 'utf8'), { level: 1 }));
+  }
+
+  put(url, etag, data) {
     this.delete(url);
-    if (text.length > ETAG_MAX_ENTRY) return;
-    this.map.set(url, { etag, text });
-    this.bytes += text.length;
+    if (data.length > ETAG_MAX_ENTRY) return;
+    this.map.set(url, { etag, data });
+    this.bytes += data.length;
     this.dirty = true;
     while (this.map.size > ETAG_ENTRIES || this.bytes > ETAG_BYTES) this.delete(this.map.keys().next().value);
   }
@@ -170,7 +184,7 @@ class EtagStore {
   delete(url) {
     const entry = this.map.get(url);
     if (!entry) return;
-    this.bytes -= entry.text.length;
+    this.bytes -= entry.data.length;
     this.map.delete(url);
   }
 
@@ -180,9 +194,9 @@ class EtagStore {
     this.dirty = true;
   }
 
-  /** [[url, etag, text]], least recently used first (saved to disk). */
+  /** [[url, etag, data]], least recently used first (saved to disk). */
   dump() {
-    return [...this.map].map(([url, { etag, text }]) => [url, etag, text]);
+    return [...this.map].map(([url, { etag, data }]) => [url, etag, data]);
   }
 
   /** Entries of dump() (read from disk), before those already there. */
@@ -190,17 +204,18 @@ class EtagStore {
     const current = [...this.map];
     this.clear();
     for (const entry of Array.isArray(entries) ? entries : []) {
-      const [url, etag, text] = Array.isArray(entry) ? entry : [];
-      if (typeof url === 'string' && typeof etag === 'string' && typeof text === 'string') this.set(url, etag, text);
+      const [url, etag, data] = Array.isArray(entry) ? entry : [];
+      if (typeof url === 'string' && typeof etag === 'string' && Buffer.isBuffer(data)) this.put(url, etag, data);
     }
-    for (const [url, { etag, text }] of current) this.set(url, etag, text);
+    for (const [url, { etag, data }] of current) this.put(url, etag, data);
     this.dirty = false;
   }
 }
 
 export class GitHub {
-  constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = true, onlyGladys = false, allowRepos = [] } = {}) {
+  constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = true, onlyGladys = false, allowRepos = [], source = null } = {}) {
     this.apiUrl = apiUrl;
+    this.source = source; // label of its calls when no withSource() is around them
     // onlyGladys: every /repos/{owner}/{repo} call is refused unless the name starts
     // with gladys- (or is in allowRepos, e.g. the official template).
     this.onlyGladys = onlyGladys;
@@ -290,10 +305,10 @@ export class GitHub {
 
     this.noteQuota(response.headers);
     // Only the « core » quota (5 000 an hour): search and GraphQL have their own.
-    if ((response.headers.get('x-ratelimit-resource') ?? 'core') === 'core') noteCall(this.token, response.status === 304);
+    if ((response.headers.get('x-ratelimit-resource') ?? 'core') === 'core') noteCall(this.token, response.status === 304, this.source);
     const notModified = response.status === 304 && cached;
     // A 304 gives the text kept: parsed again, so a caller changing its data changes nothing here.
-    const text = notModified ? cached.text : await response.text();
+    const text = notModified ? this.etags.text(cached) : await response.text();
     let data = text;
     if (!raw && text) {
       try {

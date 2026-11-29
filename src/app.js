@@ -238,6 +238,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
           timeoutMs: config.httpTimeoutMs,
           dryRun: Boolean(integ.simulate),
           onSimulated: ({ method, path }) => addLine(`Simulation : ${method} ${path}`),
+          source: 'lancements et publications',
           ...gladysOnly,
         }),
         config,
@@ -1244,7 +1245,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       scope: shared ? 'shared' : 'owner',
       // A fine-grained token only sees the repositories of its own resource owner: never those of other accounts.
       fineGrained: githubTokenFor(who.user.id).startsWith('github_pat_'),
-      ...(await find(ghFor(who.user.id), owner, knownRepos())),
+      ...(await withSource('liste des dépôts à importer', () => find(ghFor(who.user.id), owner, knownRepos()))),
     };
   });
 
@@ -1268,7 +1269,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   router.get('/api/import/invitations', async ({ auth: who }) => {
     needGithubToken(who);
     try {
-      return { invitations: await listInvitations(ghFor(who.user.id)) };
+      return { invitations: await withSource('invitations', () => listInvitations(ghFor(who.user.id))) };
     } catch (err) {
       if (err.status === 403 || err.status === 404) {
         throw new ApiError(400, `GitHub refuse la lecture des invitations avec ce jeton (${err.message}). Utilisez un jeton classique (ghp_…) avec le scope repo : voir le README, « Accepter les invitations ».`);
@@ -1441,8 +1442,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       if (config.dryRun) return Promise.resolve();
       this.running ??= Promise.all([
         this.queue(),
-        withSource('suivi « Terminer »', () => this.follow())
-          .then(() => announceUpdateBatches())
+        withSource('suivi « Terminer »', () => this.follow().then(() => announceUpdateBatches()))
           .catch((err) => log.warn(`Suivi « Terminer » : ${err.message}`)),
       ]).finally(() => {
         this.running = null;

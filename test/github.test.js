@@ -215,3 +215,33 @@ test('the answers of conditional GETs are saved to disk: after a restart, an unc
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the file of kept answers: a damaged end keeps what is before it; the 0.21.0 file is removed', async () => {
+  const { mkdtemp, rm, writeFile, readFile, access } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { GithubCache, GITHUB_CACHE_FILE, parseCacheFile } = await import('../src/github-cache.js');
+  const dir = await mkdtemp(join(tmpdir(), 'ghcache-'));
+  try {
+    await writeFile(join(dir, 'github-cache.json.gz'), 'old');
+    const cache = new GithubCache(dir);
+    const gh = new GitHub({ apiUrl: 'http://127.0.0.1:1', token: 'file-token' });
+    cache.attach('bob', gh);
+    gh.etags.set('http://x/a', '"a"', JSON.stringify({ a: 1 }));
+    gh.etags.set('http://x/b', '"b"', JSON.stringify({ b: 2 }));
+    assert.equal(await cache.save(), true);
+    await assert.rejects(access(join(dir, 'github-cache.json.gz')), 'old file removed');
+
+    const file = await readFile(join(dir, GITHUB_CACHE_FILE));
+    assert.deepEqual(parseCacheFile(file).get('bob').entries.map(([u]) => u), ['http://x/a', 'http://x/b']);
+    const damaged = parseCacheFile(file.subarray(0, file.length - 3));
+    assert.deepEqual(damaged.get('bob').entries.map(([u]) => u), ['http://x/a'], 'damaged last record dropped');
+    assert.equal(parseCacheFile(Buffer.from('nope')).size, 0);
+
+    const again = new GitHub({ apiUrl: 'http://127.0.0.1:1', token: 'file-token' });
+    new GithubCache(dir).attach('bob', again);
+    assert.equal(again.etags.text(again.etags.get('http://x/b')), '{"b":2}');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
