@@ -72,3 +72,34 @@ test('the name for Gladys fits the 30 characters of the store', async () => {
     try { validateLaunch({ ...autofillFromIdea({ key: 'idea:1', name: 'X', categories: [] }), displayName: 'A'.repeat(31) }); return 'ok'; } catch (err) { return err.details.displayName; }
   })(), 'De 2 à 30 caractères (règle du store Gladys).');
 });
+
+test('an idea of your own, not in the tracker: empty form, launched like the others', async () => {
+  const world = await startWorld();
+  try {
+    const prefill = await world.call('GET', 'prefill?idea=');
+    assert.equal(prefill.status, 200);
+    assert.equal(prefill.body.idea, null);
+    assert.equal(prefill.body.displayName, '');
+    assert.deepEqual(prefill.body.categories, []);
+
+    const form = {
+      displayName: 'Ma Box Perso',
+      repoName: 'gladys-ma-box-perso',
+      description: {
+        fr: 'Pilote ma box perso depuis Gladys.',
+        en: 'Controls my own box from Gladys.',
+        de: 'Steuert meine eigene Box aus Gladys.',
+        es: 'Controla mi propia caja desde Gladys.',
+      },
+      categories: ['services'],
+      spec: 'Lire l’état de la box par son API locale.',
+    };
+    const { status, body } = await world.call('POST', 'launches', { ...form, simulate: true });
+    assert.equal(status, 200, JSON.stringify(body));
+    const done = await world.settle(body.id);
+    assert.equal(done.status, 'done');
+    assert.equal(done.ideaKey ?? null, null);
+  } finally {
+    await world.close();
+  }
+});
