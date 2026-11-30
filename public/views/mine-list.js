@@ -132,7 +132,7 @@ export async function claudeRepos(kind, list, button) {
     notifyError(`Aucun jeton Claude réglé : ${authDisabled() ? 'Réglages' : 'Mon compte'} d’abord.`);
     return;
   }
-  const token = s.claudeTokenSource === 'personal' ? 'votre jeton Claude (votre abonnement)' : 'le jeton Claude commun';
+  const token = 'votre jeton Claude (votre abonnement)';
   const what = list.length === 1 ? `« ${list[0].displayName} »` : `${list.length} intégrations`;
   if (!(await ask(action.question(what, token), { ok: action.ok }))) return;
   const label = button?.textContent;

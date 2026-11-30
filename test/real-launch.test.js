@@ -243,7 +243,7 @@ test('the token check explains a refused token or a missing token', async () => 
   }
 });
 
-test('each person launches with their own Claude token, else the shared one', async () => {
+test('each person launches with their own Claude token; no common token with accounts', async () => {
   const world = await startWorld({ env: { NO_PASSWORD: '', APP_PASSWORD: 'a-long-enough-pass' } });
   const session = () => {
     let cookie = '';
@@ -264,14 +264,24 @@ test('each person launches with their own Claude token, else the shared one', as
     });
     const admin = session();
     await admin('POST', 'auth/login', { username: 'admin', password: 'a-long-enough-pass' });
-    await admin('PUT', 'settings', { claudeToken: 'sk-ant-oat01-shared-secret-0123456789abcdefABCD' });
+    // A common token saved by an older version: refused now, and deleted at startup.
+    const refused = await admin('PUT', 'settings', { claudeToken: 'sk-ant-oat01-shared-secret-0123456789abcdefABCD' });
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error, /Plus de jeton Claude commun/);
+    await world.app.db.update((s) => {
+      s.secrets.claudeToken = 'sk-ant-oat01-shared-secret-0123456789abcdefABCD';
+    });
+    assert.equal((await admin('GET', 'status')).body.claudeTokenSource, null, 'not used, even before it is deleted');
+    assert.equal(await world.app.dropSharedClaudeToken(), true);
+    assert.equal(world.app.db.read().secrets.claudeToken, undefined);
+    assert.equal(await world.app.dropSharedClaudeToken(), false, 'once');
     const created = await admin('POST', 'users', { username: 'bob', role: 'member', password: 'temporary-password-1' });
     assert.equal(created.status, 200);
 
     const bob = session();
     await bob('POST', 'auth/login', { username: 'bob', password: 'temporary-password-1' });
     await bob('POST', 'account/password', { current: 'temporary-password-1', password: 'a fresh secret phrase' });
-    assert.equal((await bob('GET', 'status')).body.claudeTokenSource, 'shared');
+    assert.equal((await bob('GET', 'status')).body.claudeTokenSource, null);
     assert.equal((await bob('PUT', 'account/claude-token', { token: 'bad token' })).status, 400);
     const saved = await bob('PUT', 'account/claude-token', { token: 'sk-ant-oat01-bob-personal-secret-0123456789abcdefABCD' });
     assert.equal(saved.body.claudeTokenSet, true);
@@ -296,13 +306,14 @@ test('each person launches with their own Claude token, else the shared one', as
     const repo = world.github.repos.get('alice/gladys-oral-b');
     assert.equal(openSecret(world.github, repo.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-bob-personal-secret-0123456789abcdefABCD');
 
-    // The admin has no personal token: the shared one is used.
+    // The admin has no personal token: no Claude on the launch (the token of bob is not used).
     const other = await admin('POST', 'launches', { ...REAL, ideaKey: undefined, displayName: 'Autre', repoName: 'gladys-autre' });
-    assert.equal(other.body.claudeTokenSource, 'shared');
+    assert.equal(other.body.claudeTokenSource, null);
+    assert.equal(other.body.claude, false);
     const last = await settle(admin, other.body.id);
     assert.equal(last.status, 'done', summary(last));
     const repo2 = world.github.repos.get('alice/gladys-autre');
-    assert.equal(openSecret(world.github, repo2.secrets.CLAUDE_CODE_OAUTH_TOKEN.encrypted_value), 'sk-ant-oat01-shared-secret-0123456789abcdefABCD');
+    assert.equal(repo2.secrets?.CLAUDE_CODE_OAUTH_TOKEN, undefined);
   } finally {
     await world.close();
   }

@@ -4,6 +4,7 @@
 // on the shared `app` object.
 // -----------------------------------------------------------------------------
 
+import { log } from '../log.js';
 import { Cache } from '../cache.js';
 import { GitHub } from '../github.js';
 import { GithubCache, tokenFingerprint } from '../github-cache.js';
@@ -59,10 +60,27 @@ export function installCore(app) {
     knownLogins.clear(); // another token: maybe another account
     for (const client of ghClients.values()) client.etags?.clear?.();
   };
-  // Claude: the personal token of the person (Mon compte), else the shared one (Réglages).
+  // Claude: each person uses the token of their own subscription (Mon compte). Anthropic's
+  // terms do not allow a subscription shared between people: no common token with accounts.
+  // Accounts off (NO_PASSWORD=true): one person, whose own token is in Réglages (kept as
+  // 'shared' in the data: older launches say so).
+  const instanceClaudeToken = () => (config.noPassword ? db.state.secrets?.claudeToken || '' : '');
   const claudeSource = (userId) =>
-    auth.findUser(userId)?.claudeToken ? 'personal' : db.state.secrets?.claudeToken ? 'shared' : null;
-  const claudeTokenFor = (userId) => auth.findUser(userId)?.claudeToken || db.state.secrets?.claudeToken || '';
+    auth.findUser(userId)?.claudeToken ? 'personal' : instanceClaudeToken() ? 'shared' : null;
+  const claudeTokenFor = (userId) => auth.findUser(userId)?.claudeToken || instanceClaudeToken();
+  /**
+   * Accounts on: a common Claude token saved by an older version is deleted (at startup).
+   * The repositories that got it keep it as their secret until « Jeton Claude » replaces it.
+   */
+  async function dropSharedClaudeToken() {
+    if (config.noPassword || !db.state.secrets?.claudeToken) return false;
+    await db.update((s) => {
+      delete s.secrets.claudeToken;
+    });
+    log.warn('Jeton Claude commun supprimé : chaque personne utilise son propre abonnement (Mon compte → Claude).');
+    await auth.audit('Jeton Claude commun supprimé (chacun utilise son propre abonnement Claude)');
+    return true;
+  }
   const github = ghFor(null); // shared token
 
   const sources = {
@@ -193,7 +211,7 @@ export function installCore(app) {
           : ghFor(integ.launchedBy?.id),
         config,
         settings: { ...state.settings },
-        // The Claude token of whoever launched it (older launches: the shared one).
+        // The Claude token of whoever launched it.
         secrets: { ...state.secrets, claudeToken: claudeTokenFor(integ.launchedBy?.id) },
         repoSettings: loadRepoSettings(),
         deps: depsFor(integ.launchedBy?.id),
@@ -252,5 +270,5 @@ export function installCore(app) {
     return { url: data.html_url, body };
   }
 
-  Object.assign(app, { HIDDEN_MAX, auth, board, cache, claudeSource, claudeTokenFor, dashboard, depsFor, forgetGithub, forumTopicId, forumTopicUrl, ghClients, ghFor, github, githubCache, githubSource, githubToken, githubTokenFor, monitor, ownerSettingFor, postClaudeMessage, publisher, realInteg, resolveOwner, router, runner, shortCache, sources, threads });
+  Object.assign(app, { HIDDEN_MAX, auth, board, cache, claudeSource, claudeTokenFor, dropSharedClaudeToken, instanceClaudeToken, dashboard, depsFor, forgetGithub, forumTopicId, forumTopicUrl, ghClients, ghFor, github, githubCache, githubSource, githubToken, githubTokenFor, monitor, ownerSettingFor, postClaudeMessage, publisher, realInteg, resolveOwner, router, runner, shortCache, sources, threads });
 }

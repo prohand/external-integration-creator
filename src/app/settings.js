@@ -52,7 +52,7 @@ export function installSettings(app) {
       reserve: RESERVE_CALLS,
       top: calls.slice(0, 4),
       // Claude subscriptions: what the automatic loops saw (limit reached, at work, queue). No call.
-      claude: claudeSubscriptions(db.read().integrations).map((s) => ({ ...s, mine: s.shared ? claudeSource(who.user.id) === 'shared' : s.key === `user:${who.user.id}` })),
+      claude: claudeSubscriptions(db.read().integrations).map((s) => ({ ...s, mine: s.shared ? claudeSource(who.user.id) === 'shared' : s.key === `user:${who.user.id}`, old: s.shared && !config.noPassword })),
       total: calls.reduce((t, c) => ({ count: t.count + c.count, free: t.free + c.free }), { count: 0, free: 0 }),
       startedAt,
     };
@@ -146,6 +146,10 @@ export function installSettings(app) {
   router.put(
     '/api/settings',
     async ({ body, auth: a, client }) => {
+      // Accounts on: no Claude token shared between people (Anthropic's terms).
+      if (body?.claudeToken && !config.noPassword) {
+        throw new ApiError(400, 'Plus de jeton Claude commun : chaque personne met le sien dans « Mon compte → Claude » (un abonnement Claude ne se partage pas).');
+      }
       const wanted = body?.referenceRepo === undefined ? '' : parseReferenceRepo(body.referenceRepo);
       if (wanted) await checkReference(wanted, a.user.id);
       const result = await saveSettings(db, body ?? {});

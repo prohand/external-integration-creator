@@ -118,19 +118,20 @@ test('test my token: refused token, failed download, cancel', async () => {
   }
 });
 
-test('shared token: administrators only, one test at a time, not during a generation', async () => {
+test('accounts on: no common token to test; one test at a time, not during a generation', async () => {
   const { app, admin } = await setup({ installMs: 1500 });
   try {
-    await app.db.update((s) => {
-      s.secrets.claudeToken = GOOD;
-    });
     await admin('POST', 'users', { username: 'bob', role: 'member', password: 'temporary-password-1' });
     const bob = client(app);
     await bob('POST', 'auth/login', { username: 'bob', password: 'temporary-password-1' });
     await bob('POST', 'account/password', { current: 'temporary-password-1', password: 'a fresh secret phrase' });
     assert.equal((await bob('POST', 'claude-token/test', { target: 'shared' })).status, 403);
+    const common = await admin('POST', 'claude-token/test', { target: 'shared' });
+    assert.equal(common.status, 409);
+    assert.match(common.body.error, /Plus de jeton Claude commun/);
 
-    await admin('POST', 'claude-token/test', { target: 'shared' });
+    await admin('PUT', 'account/claude-token', { token: GOOD });
+    assert.equal((await admin('POST', 'claude-token/test', { target: 'personal' })).status, 200);
     await bob('PUT', 'account/claude-token', { token: GOOD });
     assert.equal((await bob('POST', 'claude-token/test', { target: 'personal' })).status, 409, 'one at a time');
     assert.equal((await bob('GET', 'claude-token/test')).body.busy, true);
@@ -139,7 +140,7 @@ test('shared token: administrators only, one test at a time, not during a genera
     assert.equal(done.state, 'done', JSON.stringify(done));
 
     await admin('POST', 'claude-token/generate', { target: 'personal' });
-    assert.equal((await admin('POST', 'claude-token/test', { target: 'shared' })).status, 409, 'no test during a generation');
+    assert.equal((await admin('POST', 'claude-token/test', { target: 'personal' })).status, 409, 'no test during a generation');
   } finally {
     await app.close();
   }
@@ -153,7 +154,7 @@ test('a pasted value that is not a Claude token is refused, with the reason; the
     assert.match(code.body.error, /code affiché après la connexion/);
     const other = await admin('PUT', 'settings', { claudeToken: 'just-some-random-text-1234567890' });
     assert.equal(other.status, 400);
-    assert.match(other.body.error, /commence par « sk-ant-oat01- »/);
+    assert.match(other.body.error, /Plus de jeton Claude commun/, 'accounts on: no common Claude token');
 
     await admin('PUT', 'account/claude-token', { token: GOOD });
     const account = (await admin('GET', 'account')).body;

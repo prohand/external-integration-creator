@@ -65,8 +65,8 @@ export function resetWhen(iso) {
   return `${today ? '' : `${d.toLocaleDateString('fr-FR', { weekday: 'long' })} `}à ${hm(iso)}`;
 }
 
-/** « Abonnement de alice », « Jeton commun ». */
-export const subscriptionName = (s) => (s.shared ? 'Jeton commun' : `Abonnement de ${s.username ?? '?'}`);
+/** « Abonnement de alice » ; the token of Réglages (accounts off) ; a common token of an older version. */
+export const subscriptionName = (s) => (s.shared ? (s.old ? 'Ancien jeton commun' : 'Jeton de Réglages') : `Abonnement de ${s.username ?? '?'}`);
 
 /** Claude subscriptions whose limit is reached (seen by the automatic loops), mine first. */
 export function claudeLimited() {
@@ -89,7 +89,8 @@ function claudeRow(s) {
     h('p', { class: 'muted small' },
       s.limited
         ? `${s.limited.resetAt ? `Reprise ${resetWhen(s.limited.resetAt)}` : 'Heure de reprise inconnue'} · ${s.limited.count} en attente (${s.limited.names.join(', ')}${s.limited.count > s.limited.names.length ? '…' : ''}) · ${parts}`
-        : parts));
+        : parts),
+    s.old ? h('p', { class: 'small' }, 'À remplacer : « Jeton Claude » dans Mes intégrations met le vôtre sur ces dépôts.') : null);
 }
 
 /** REST calls short (below the reserve of the automatic loops): { remaining, resetAt }, else null. */
