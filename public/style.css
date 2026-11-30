@@ -3394,6 +3394,84 @@ fieldset > p {
   background: var(--primary);
 }
 
+/* « Branches ouvertes sur les dépôts » (detail of « À faire »). */
+.branches-repo h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.9rem;
+}
+
+/* Same columns from one repository to the next. */
+.branches table {
+  table-layout: fixed;
+}
+
+.branches td:nth-child(1) {
+  width: 38%;
+}
+
+.branches td:nth-child(2) {
+  width: 28%;
+}
+
+.branches td:nth-child(3) {
+  width: 15%;
+}
+
+.branches .branch-name {
+  overflow-wrap: anywhere;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.82rem;
+}
+
+.branches .branch-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.branches .branch-actions .row {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 720px) {
+  /* Phones: one branch per block (name, state and date, then the buttons). */
+  .branches table,
+  .branches tbody,
+  .branches tr,
+  .branches td {
+    display: block;
+    width: auto !important;
+  }
+
+  .branches tr {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .branches td {
+    border: 0;
+    padding: 0.1rem 0;
+  }
+
+  .branches td:nth-child(2),
+  .branches td:nth-child(3) {
+    display: inline;
+  }
+
+  .branches td:nth-child(3)::before {
+    content: ' · ';
+  }
+
+  .branches .branch-actions {
+    text-align: left;
+    padding-top: 0.35rem;
+  }
+
+  .branches .branch-actions .row {
+    justify-content: flex-start;
+  }
+}
+
 /* Nothing to do yet (waits for the rest of a batch). */
 .dot-wait {
   background: var(--muted);

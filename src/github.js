@@ -220,6 +220,9 @@ class EtagStore {
 
 // Repositories per GraphQL call of readFiles (a manifest weighs a few kB).
 export const READ_FILES_CHUNK = 40;
+// Repositories per GraphQL call of readBranches, and branches read in each.
+export const READ_BRANCHES_CHUNK = 20;
+export const BRANCHES_PER_REPO = 30;
 
 export class GitHub {
   constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = true, onlyGladys = false, allowRepos = [], source = null, secondaryWaitMs = SECONDARY_WAIT_MS } = {}) {
@@ -554,6 +557,65 @@ export class GitHub {
         if (!repo) return; // not found, or not readable: readFile gives the real error
         if (repo.object === null) out[i] = null;
         else if (typeof repo.object?.text === 'string' && !repo.object.isTruncated) out[i] = repo.object.text;
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Branches of many repositories, read together with GraphQL (READ_BRANCHES_CHUNK
+   * repositories per call, on GraphQL's own quota). For each branch but the default
+   * one: its last commit date, the commits it has that the default branch has not,
+   * and its newest pull request.
+   * @param {{ owner: string, repo: string, base: string }[]} items - base: default branch
+   * @returns {Promise<(object|undefined)[]>} for each item: { total, branches: [{ name, date,
+   *   ahead (null: not known), pr: { number, url, state: 'OPEN'|'MERGED'|'CLOSED' } | null }] },
+   *   or undefined (not known: GraphQL refused, repository not found).
+   */
+  async readBranches(items) {
+    const out = new Array(items.length).fill(undefined);
+    if (this.dryRun) return out;
+    const allowed = [];
+    items.forEach((item, i) => {
+      try {
+        this.guard('GET', `/repos/${item.owner}/${item.repo}`);
+        if (item.base) allowed.push(i);
+      } catch {
+        // refused by the app's rule
+      }
+    });
+    for (let at = 0; at < allowed.length; at += READ_BRANCHES_CHUNK) {
+      const chunk = allowed.slice(at, at + READ_BRANCHES_CHUNK);
+      const variables = {};
+      // compare: this branch as the base, the default branch as the head;
+      // behindBy = commits of this branch that the default branch has not.
+      const fields = chunk.map((i, n) => {
+        variables[`o${n}`] = items[i].owner;
+        variables[`n${n}`] = items[i].repo;
+        variables[`d${n}`] = items[i].base;
+        return `r${n}: repository(owner: $o${n}, name: $n${n}) { refs(refPrefix: "refs/heads/", first: ${BRANCHES_PER_REPO}) { totalCount nodes { name ` +
+          `target { ... on Commit { committedDate } } compare(headRef: $d${n}) { behindBy } ` +
+          'associatedPullRequests(first: 1, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { number url state } } } } }';
+      });
+      const params = chunk.map((_, n) => `$o${n}: String!, $n${n}: String!, $d${n}: String!`).join(', ');
+      let data;
+      try {
+        data = await this.graphql(`query(${params}) { ${fields.join(' ')} }`, variables, { partial: true });
+      } catch {
+        continue; // GraphQL refused or down: not known
+      }
+      chunk.forEach((i, n) => {
+        const refs = data[`r${n}`]?.refs;
+        if (!refs) return;
+        const branches = (refs.nodes ?? [])
+          .filter((b) => b && b.name !== items[i].base)
+          .map((b) => ({
+            name: b.name,
+            date: b.target?.committedDate ?? null,
+            ahead: typeof b.compare?.behindBy === 'number' ? b.compare.behindBy : null,
+            pr: b.associatedPullRequests?.nodes?.[0] ?? null,
+          }));
+        out[i] = { total: Math.max(0, (refs.totalCount ?? branches.length + 1) - 1), branches };
       });
     }
     return out;
