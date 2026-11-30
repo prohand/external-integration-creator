@@ -33,6 +33,7 @@ export function card(item) {
     description: item.description || undefined,
     installs: item.installs || undefined,
     notes: item.notes?.length ? item.notes : undefined,
+    similar: item.similar || undefined,
     source: item.source,
   };
 }
