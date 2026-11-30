@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Cache } from '../cache.js';
+import { subscriptionOf } from '../claude-subscriptions.js';
 import { withSource } from '../github.js';
 import { log } from '../log.js';
 import { claudeMdWithFeatures, featuresRequestText } from '../launch/texts.js';
@@ -320,8 +321,6 @@ export function installFeatures(app) {
   // « Demander à Claude » in batch: a queue, one repository at a time per Claude
   // subscription (several runs at once reach its limit). The next one is sent
   // when Claude has finished the previous one.
-  // Whose token is in the repository: the person who sent it (« Jeton Claude », « Brancher Claude »), else the launcher.
-  const subscriptionOf = (integ) => (integ.claudeTokenSource === 'personal' ? `user:${integ.claudeTokenBy?.id ?? integ.launchedBy?.id}` : 'shared');
   const patchInteg = (id, mutate) =>
     db.update((s) => {
       const target = s.integrations.find((i) => i.id === id);

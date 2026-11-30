@@ -1816,6 +1816,18 @@ body.logged-out .quota-gauge {
   margin: 0.2rem 0;
 }
 
+.quota-pop-claude {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.quota-pop-claude p {
+  margin: 0;
+}
+
 .quota-pop-top {
   padding-top: 0.45rem;
   border-top: 1px solid var(--border);

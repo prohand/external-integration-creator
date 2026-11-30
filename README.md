@@ -277,6 +277,18 @@ Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 
 ---
 
+### Abonnements Claude : limite atteinte, reprise
+
+Le panneau des quotas (jauge **API GitHub** du menu) a aussi un bloc **Abonnements Claude**, un par jeton utilisé (le vôtre, ceux des autres, le jeton commun) :
+
+- **Limite atteinte** ou **Pas de limite vue** ;
+- l'heure de **reprise** quand Claude l'a donnée, et les intégrations qui attendent (relancées toutes seules ensuite) ;
+- le nombre d'intégrations **en cours**, de demandes **en file**, et de dépôts sur cet abonnement.
+
+Quand une limite est atteinte, **À faire** (dans **Mes intégrations**) le dit aussi, avec l'heure de reprise.
+
+C'est ce que l'appli a déjà vu dans les exécutions de Claude (fin automatique, demandes à Claude) : aucun appel en plus, ni à GitHub ni à Claude. Le **pourcentage utilisé** (limite de 5 heures, limite de la semaine) n'est pas affiché : un jeton `claude setup-token` ne permet pas de le lire.
+
 ## Dépôt de référence (CI et options du dépôt)
 
 Par défaut, un nouveau dépôt reprend la CI du modèle officiel et les options de `config/repo-settings.json`. Pour partir plutôt d'un dépôt existant (une intégration déjà publiée par exemple), indiquez-le dans **Réglages → Dépôt de référence**, sous la forme `propriétaire/dépôt` (un lien GitHub est aussi accepté). La valeur peut être changée à chaque lancement (formulaire de lancement, partie avancée ; laisser vide = sans référence).
