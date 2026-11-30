@@ -177,7 +177,7 @@ function selectionBar(rows) {
   del.onclick = () => deleteBranches(chosen, { safeOnly: chosen.every(({ b }) => SAFE.includes(b.state)) });
   return h('div', { class: 'branches-bar' },
     h('button', { class: 'button small', type: 'button', disabled: !safe.length, onclick: () => { for (const r of safe) mine.branchSel.add(keyOf(r.integ, r.b)); redraw(); } },
-      `Cocher les ${safe.length} sans risque`),
+      safe.length > 1 ? `Cocher les ${safe.length} sans risque` : 'Cocher celle sans risque'),
     h('button', { class: 'button small button-ghost', type: 'button', disabled: !chosen.length, onclick: () => { mine.branchSel.clear(); redraw(); } }, 'Tout décocher'),
     del);
 }
