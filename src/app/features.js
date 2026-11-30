@@ -265,8 +265,14 @@ export function installFeatures(app) {
   // « Demander à Claude »: CLAUDE.md gets the rules, then an @claude message on the tracking issue.
   router.post('/api/launches/:id/features/request', ({ params }) => sendFeaturesRequest(realInteg(params.id)));
 
+  // Not « en cours » in the text: the queue would take it for « try again later ».
+  const FIRST_DEV = 'Premier développement pas encore publié : Claude ajoute déjà déclencheurs, actions, widgets et langues (voir « Suivi »).';
+  const firstDevelopment = (integ) => !integ.release && !integ.imported;
+
   async function sendFeaturesRequest(integ) {
     if (!integ.claude) throw new ApiError(409, 'Claude n’est pas activé sur ce dépôt (pas de claude.yml).');
+    // Launched here, not published: the first development already asks for them (no second request).
+    if (firstDevelopment(integ)) throw new ApiError(409, FIRST_DEV);
     if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
     if (publisher.active.has(integ.id)) throw new ApiError(409, 'Publication en cours : attendez la fin.');
     const gh = ghFor(integ.launchedBy?.id);
@@ -314,7 +320,8 @@ export function installFeatures(app) {
   // « Demander à Claude » in batch: a queue, one repository at a time per Claude
   // subscription (several runs at once reach its limit). The next one is sent
   // when Claude has finished the previous one.
-  const subscriptionOf = (integ) => (integ.claudeTokenSource === 'personal' ? `user:${integ.launchedBy?.id}` : 'shared');
+  // Whose token is in the repository: the person who sent it (« Jeton Claude », « Brancher Claude »), else the launcher.
+  const subscriptionOf = (integ) => (integ.claudeTokenSource === 'personal' ? `user:${integ.claudeTokenBy?.id ?? integ.launchedBy?.id}` : 'shared');
   const patchInteg = (id, mutate) =>
     db.update((s) => {
       const target = s.integrations.find((i) => i.id === id);
@@ -327,6 +334,8 @@ export function installFeatures(app) {
     const list = ids.map((id) => realInteg(id));
     const off = list.find((i) => !i.claude);
     if (off) throw new ApiError(409, `Claude n’est pas activé sur « ${off.displayName} » (pas de claude.yml).`);
+    const first = list.find(firstDevelopment);
+    if (first) throw new ApiError(409, `« ${first.displayName} » : ${FIRST_DEV.charAt(0).toLowerCase()}${FIRST_DEV.slice(1)}`);
     if (config.dryRun) return { simulated: true, queued: list.length };
     const at = new Date().toISOString();
     await groupUpdates(list.map((i) => i.id));

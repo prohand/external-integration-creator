@@ -1,10 +1,11 @@
 // -----------------------------------------------------------------------------
 // « Mes intégrations »: filters, cells and rows of the list, the
-// « Demander à Claude » (features) actions.
+// « Demander à Claude » (features) actions, « Jeton Claude » and « Brancher Claude ».
 // -----------------------------------------------------------------------------
 
 import { api, ask, emptyState, extLink, formatDate, h, notify, notifyError } from '../ui.js';
-import { normalize, phaseBadge } from './shared.js';
+import { authDisabled } from '../auth.js';
+import { normalize, phaseBadge, state } from './shared.js';
 import { loadMineFeatures, showMine, updateTodo } from './mine.js';
 
 // « Mes intégrations »: filters kept while moving between pages.
@@ -45,10 +46,19 @@ const FEATURE_LABELS = {
   translations: ['Langues DE/ES', 'traductions allemand et espagnol'],
 };
 
+/**
+ * Something missing that a request to Claude should add: published, or imported (not
+ * developed from here). Launched here and not published yet: Claude is still on its first
+ * development, whose checklist already asks for them: not « à compléter ».
+ */
+export function toComplete(integ) {
+  return Boolean(mine.features[integ.id]?.missing?.length && (integ.release || integ.imported));
+}
+
 /** An integration Claude can complete: real repository, Claude on, something missing. */
 export function canAskFeatures(integ) {
   const f = mine.features[integ.id];
-  return Boolean(!integ.simulate && integ.claude && integ.issueNumber && f && !f.error && f.missing?.length && !f.queued);
+  return Boolean(!integ.simulate && integ.claude && integ.issueNumber && f && !f.error && toComplete(integ) && !f.queued);
 }
 
 /**
@@ -78,6 +88,85 @@ export async function retryClaude(integ, button) {
     notifyError(err.message);
     if (button) button.disabled = false;
   }
+}
+
+/** A repository where Claude can be plugged in, or get my token: real, not deleted. */
+export function claudeTarget(integ) {
+  return Boolean(!integ.simulate && integ.repoCreated && !mine.features[integ.id]?.gone);
+}
+
+const CLAUDE_REPO_ACTIONS = {
+  connect: {
+    path: 'features/claude-connect',
+    title: 'Brancher Claude',
+    ok: 'Brancher Claude',
+    question: (what, token) =>
+      `Brancher Claude sur ${what} ?\n\nAjoute .github/workflows/claude.yml, autorise les Actions à ouvrir des pull requests, ` +
+      `enregistre ${token} comme secret CLAUDE_CODE_OAUTH_TOKEN et crée l’issue de suivi. Rien ne démarre : « Demander à Claude » ensuite.`,
+  },
+  secret: {
+    path: 'features/claude-secret',
+    title: 'Jeton Claude',
+    ok: 'Enregistrer',
+    question: (what, token) =>
+      `Enregistrer ${token} comme secret CLAUDE_CODE_OAUTH_TOKEN de ${what} ?\n\nLe secret actuel est remplacé : Claude y travaillera sur cet abonnement.`,
+  },
+};
+const RESULT_MARKS = { updated: '✓', warning: '!', skipped: '–', error: '✗' };
+const CLAUDE_REPO_PACK = 100; // integrations per call (the server takes 100 at most)
+
+/**
+ * « Brancher Claude » (kind 'connect': claude.yml, secret, tracking issue) or « Jeton Claude »
+ * (kind 'secret': my token as the secret of repositories that have claude.yml), on `list`.
+ */
+export async function claudeRepos(kind, list, button) {
+  const action = CLAUDE_REPO_ACTIONS[kind];
+  if (!list.length) return;
+  const s = state.status ?? {};
+  if (!s.claudeTokenSet) {
+    notifyError(`Aucun jeton Claude réglé : ${authDisabled() ? 'Réglages' : 'Mon compte'} d’abord.`);
+    return;
+  }
+  const token = s.claudeTokenSource === 'personal' ? 'votre jeton Claude (votre abonnement)' : 'le jeton Claude commun';
+  const what = list.length === 1 ? `« ${list[0].displayName} »` : `${list.length} intégrations`;
+  if (!(await ask(action.question(what, token), { ok: action.ok }))) return;
+  const label = button?.textContent;
+  if (button) button.disabled = true;
+  const results = [];
+  let stopped = null;
+  try {
+    for (let n = 0; n < list.length && !stopped; n += CLAUDE_REPO_PACK) {
+      if (button && list.length > 1) button.textContent = `En cours… ${n}/${list.length}`;
+      const done = await api(action.path, { method: 'POST', body: { ids: list.slice(n, n + CLAUDE_REPO_PACK).map((i) => i.id) } });
+      if (done.simulated) {
+        notify('Mode simulation : rien n’a été modifié sur GitHub.', { tone: 'warn' });
+        return;
+      }
+      results.push(...done.results);
+      stopped = done.stopped;
+    }
+  } catch (err) {
+    notifyError(err.message);
+  } finally {
+    if (button?.isConnected) {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+  if (!results.length) return;
+  const bad = results.filter((r) => ['error', 'warning'].includes(r.status));
+  const ok = results.filter((r) => r.status === 'updated').length;
+  const skipped = results.filter((r) => r.status === 'skipped').length;
+  const line = (r) => `${RESULT_MARKS[r.status] ?? '•'} ${r.displayName} : ${r.message}`;
+  // A long list: the counts, and only what went wrong.
+  const text = results.length <= 8
+    ? results.map(line).join('\n')
+    : [`${ok} fait${ok > 1 ? 's' : ''}${skipped ? `, ${skipped} sauté${skipped > 1 ? 's' : ''}` : ''}${bad.length ? `, ${bad.length} à regarder` : ''}.`, ...bad.slice(0, 8).map(line)].join('\n');
+  notify(text, { title: action.title, tone: bad.length || stopped ? 'warn' : 'ok', sticky: bad.length > 0 });
+  // claude, issue and subscription changed: the list again, then what each repository has.
+  mine.list = await api('launches').catch(() => mine.list);
+  renderMineList();
+  if (kind === 'connect') await loadMineFeatures();
 }
 
 /** Published, Claude asked, new version not out yet: « Terminer » (pull request, merge, publication). */
@@ -153,7 +242,7 @@ function typeOf(integ) {
 export function mineMatches(integ, { ignorePhase = false } = {}) {
   if (!ignorePhase) {
     if (mine.phase === 'missing') {
-      if (!mine.features[integ.id]?.missing?.length) return false;
+      if (!toComplete(integ)) return false;
     } else if (mine.phase === 'pending') {
       if (!canFinish(integ)) return false;
     } else if (mine.phase === 'stopped') {
@@ -279,6 +368,31 @@ function mineRow(integ) {
         mine.features[integ.id].request ? 'Redemander à Claude' : 'Demander à Claude',
       )
     : null;
+  // No claude.yml: « Brancher Claude » first (« Demander à Claude » needs it).
+  const connectButton = !stopped && !integ.claude && claudeTarget(integ)
+    ? h(
+        'button',
+        {
+          class: `button small${toComplete(integ) && !finishable ? ' button-primary' : ''}`,
+          type: 'button',
+          title: 'Ajoute claude.yml au dépôt, autorise les Actions à ouvrir des pull requests, enregistre votre jeton Claude comme secret et crée l’issue de suivi : « Demander à Claude » marche ensuite',
+          onclick: (e) => claudeRepos('connect', [integ], e.currentTarget),
+        },
+        'Brancher Claude',
+      )
+    : null;
+  const tokenButton = integ.claude && claudeTarget(integ)
+    ? h(
+        'button',
+        {
+          class: 'button small button-ghost',
+          type: 'button',
+          title: 'Enregistre votre jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN du dépôt (remplace l’actuel : jeton expiré, autre abonnement)',
+          onclick: (e) => claudeRepos('secret', [integ], e.currentTarget),
+        },
+        'Jeton Claude',
+      )
+    : null;
   const finish = finishable
     ? h(
         'button',
@@ -384,10 +498,12 @@ function mineRow(integ) {
         finish,
         retryButton,
         askButton,
+        connectButton,
         // Links kept together: below the button when the column is narrow.
         h('span', { class: 'mine-links' },
           h('a', { href: `#/suivi/${integ.id}` }, 'Suivi'),
           repoUrl && !integ.simulate ? h('a', { href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
+          tokenButton,
           forget),
       ),
     ),
@@ -433,7 +549,7 @@ export function renderMineList() {
   const tabs = [
     { key: '', label: 'Toutes', n: base.length },
     // While the repositories are read: the number so far, with « … ».
-    { key: 'missing', label: 'À compléter', n: featuresRead ? `${base.filter((i) => mine.features[i.id]?.missing?.length).length}${mine.featuresProgress ? '…' : ''}` : '…' },
+    { key: 'missing', label: 'À compléter', n: featuresRead ? `${base.filter(toComplete).length}${mine.featuresProgress ? '…' : ''}` : '…' },
     { key: 'pending', label: 'Mise à jour à publier', n: base.filter(canFinish).length, optional: true },
     { key: 'stopped', label: 'Claude arrêté', n: base.filter(claudeStopped).length, optional: true },
     { key: 'running', label: 'En cours', n: count('running'), optional: true },
