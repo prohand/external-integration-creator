@@ -5,7 +5,7 @@
 
 import { api, ask, errorBox, extLink, formatDate, h, icon, isLoggedOut, loading, navId, notify, notifyError, pageHead, setView } from '../ui.js';
 import { authDisabled } from '../auth.js';
-import { OVERALL_LABELS, state, statusBadge } from './shared.js';
+import { OVERALL_LABELS, readPref, state, statusBadge, writePref } from './shared.js';
 import { closeStream } from './dev.js';
 import { canAskFeatures, canFinish, claudeRepos, claudeStopped, claudeTarget, finishMany, mine, mineMatches, renderMineList, runBatch, toComplete, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
@@ -126,13 +126,19 @@ export async function showMine() {
   if (nav !== navId()) return;
   mine.list = list;
   mine.owner = state.status?.owner ?? null;
+  // Above the list (at the bottom, hundreds of integrations had to be scrolled first), folded:
+  // one line says what is still running; open or closed is remembered in this browser.
+  const batchesRunning = batches.filter((b) => b.status !== 'done' || (!b.simulate && b.progress?.total && b.progress.published < b.progress.total)).length;
+  const batchNames = (b) => `${b.launches.slice(0, 3).map((l) => l.displayName).join(', ')}${b.launches.length > 3 ? `… (+${b.launches.length - 3})` : ''}`;
   const batchList = batches.length
-    ? h('section', { class: 'panel' },
-        h('h2', {}, 'Lots récents'),
+    ? h('details', { class: 'fold', open: readPref('batchesOpen') === '1', ontoggle: (e) => writePref('batchesOpen', e.currentTarget.open ? '1' : '0') },
+        h('summary', {},
+          h('strong', {}, 'Lots récents'),
+          h('span', { class: 'muted small' }, `${batches.length}${batchesRunning ? ` · ${batchesRunning} en cours` : ' · tous terminés'}`)),
         h('ul', { class: 'list' }, batches.map((b) =>
           h('li', {},
             h('span', { class: 'list-main' },
-              h('a', { href: `#/lot/${b.id}` }, `Lot de ${b.launches.length} : ${b.launches.map((l) => l.displayName).join(', ')}`),
+              h('a', { href: `#/lot/${b.id}`, title: b.launches.map((l) => l.displayName).join(', ') }, `Lot de ${b.launches.length} : ${batchNames(b)}`),
               h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ' · simulation' : ''}`)),
             batchBadge(b)))))
     : null;
@@ -196,13 +202,13 @@ export async function showMine() {
   setView(
     head(),
     todo,
+    batchList,
     mine.list.length
       ? h('div', { class: 'mine-filters' },
           h('div', { class: 'seg', id: 'mine-tabs', role: 'group', 'aria-label': 'Filtrer par état' }),
           h('div', { class: 'mine-filters-right' }, search, typeSelect, scopeSelect))
       : null,
     h('div', { id: 'mine-list' }),
-    batchList,
   );
   renderMineList();
   renderForumBatch();
