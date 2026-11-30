@@ -171,3 +171,38 @@ test('many branches: deleted in the background, the page follows the progress', 
     await world.close();
   }
 });
+
+test('branches: the page gets { branches, progress }, kept on disk for a restart (shown without reading GitHub)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { createApp } = await import('../src/app.js');
+  const world = await startWorld();
+  try {
+    const { body } = await world.call('POST', 'launches', { ...FORM, simulate: false });
+    await world.settle(body.id);
+    world.github.repos.get(REPO).refs['old/x'] = world.github.repos.get(REPO).refs.main;
+
+    const first = (await world.call('GET', 'branches?progress=1')).body;
+    assert.equal(first.progress, null, 'read within the few seconds waited');
+    assert.deepEqual(first.branches[body.id].branches.map((b) => [b.name, b.state]), [['old/x', 'empty']]);
+    const saved = JSON.parse(readFileSync(join(world.app.config.dataDir, 'branches-cache.json'), 'utf8'));
+    assert.ok(saved.entries.some(([id]) => id === body.id));
+
+    // A restart: shown at once from the disk, no GraphQL call.
+    const again = createApp({ config: world.app.config, db: world.app.db });
+    await again.auth.init();
+    await new Promise((resolve) => again.server.listen(0, '127.0.0.1', resolve));
+    try {
+      const queries = world.github.branchQueries?.length ?? 0;
+      const res = await fetch(`http://127.0.0.1:${again.server.address().port}/api/branches?progress=1`);
+      const restarted = await res.json();
+      assert.deepEqual(restarted.branches[body.id].branches.map((b) => b.name), ['old/x']);
+      assert.equal(world.github.branchQueries?.length ?? 0, queries, 'from the disk');
+    } finally {
+      again.server.closeAllConnections();
+      await new Promise((resolve) => again.server.close(resolve));
+    }
+  } finally {
+    await world.close();
+  }
+});

@@ -3696,6 +3696,10 @@ fieldset > p {
   background: var(--progress);
 }
 
+.dot-ok {
+  background: var(--free);
+}
+
 .dot-info {
   background: var(--primary);
 }

@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, extLink, formatDate, h } from '../ui.js';
+import { readPref, writePref } from './shared.js';
 import { claudeStopped, mine, renderMineList, retryClaude } from './mine-list.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
@@ -81,6 +82,28 @@ export function requestsOf(list) {
   return active
     .map((integ) => ({ integ, stage: requestStage(integ, posOf(integ)), pos: posOf(integ)?.pos ?? 0 }))
     .sort((a, b) => ORDER.indexOf(a.stage.key) - ORDER.indexOf(b.stage.key) || a.pos - b.pos || a.integ.displayName.localeCompare(b.integ.displayName));
+}
+
+// Finished requests (published) marked « Vu » in this browser: no longer a line of « À faire ».
+const seenKey = (integ) => `${integ.id}@${integ.featuresRequest?.at ?? ''}`;
+function seenSet() {
+  try {
+    return new Set(JSON.parse(readPref('requestsSeen') ?? '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Published requests not marked « Vu » yet. */
+export function unseenDone(items) {
+  const seen = seenSet();
+  return items.filter((r) => r.stage.key === 'done' && !seen.has(seenKey(r.integ)));
+}
+
+/** « Vu »: these published requests leave « À faire » (the 200 last kept). */
+export function markSeen(items) {
+  const seen = [...seenSet(), ...items.map((r) => seenKey(r.integ))];
+  writePref('requestsSeen', JSON.stringify([...new Set(seen)].slice(-200)));
 }
 
 /** « 8 en file · 1 Claude travaille · 2 à fusionner » */
