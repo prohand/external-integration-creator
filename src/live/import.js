@@ -245,6 +245,27 @@ export async function acceptInvitation(gh, id, { delays = ACCEPT_RETRY_DELAYS, s
 }
 
 /**
+ * Tracking issue of the requests to Claude in a repository not launched from the
+ * app: the one already there, else a new one (created without @claude: nothing
+ * starts). { number, url }, or null when there is none and `createIssue` is false.
+ * @param {import('../github.js').GitHub} gh
+ */
+export async function trackingIssue(gh, owner, repoName, { createIssue = true } = {}) {
+  const repoPath = `/repos/${owner}/${repoName}`;
+  const issues = await gh.get(`${repoPath}/issues?state=all&per_page=100`).catch(() => []);
+  const found = (Array.isArray(issues) ? issues : []).find((i) => !i.pull_request && i.title === IMPORT_ISSUE_TITLE);
+  if (found) return { number: found.number, url: found.html_url };
+  if (!createIssue) return null;
+  const { data } = await gh.post(`${repoPath}/issues`, {
+    title: IMPORT_ISSUE_TITLE,
+    body:
+      'Issue de suivi des demandes à Claude envoyées depuis External Integration Studio ' +
+      '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Studio._\n',
+  });
+  return { number: data.number, url: data.html_url };
+}
+
+/**
  * Fields of the integration for one repository: name and descriptions from
  * the manifest, last GitHub release (already published: the next one is an
  * update), Claude when the repository has claude.yml, and a tracking issue
@@ -274,22 +295,7 @@ export async function importFields(gh, owner, repoName, { createIssue = true, kn
       : null;
   const claudeYml = known.claudeYml !== undefined ? known.claudeYml : await gh.readFile(owner, repoName, CLAUDE_WORKFLOW, branch);
   const claude = claudeYml !== null;
-  let issue = null;
-  if (claude) {
-    const issues = await gh.get(`${repoPath}/issues?state=all&per_page=100`).catch(() => []);
-    const found = (Array.isArray(issues) ? issues : []).find((i) => !i.pull_request && i.title === IMPORT_ISSUE_TITLE);
-    if (found) {
-      issue = { number: found.number, url: found.html_url };
-    } else if (createIssue) {
-      const { data } = await gh.post(`${repoPath}/issues`, {
-        title: IMPORT_ISSUE_TITLE,
-        body:
-          'Issue de suivi des demandes à Claude envoyées depuis External Integration Studio ' +
-          '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Studio._\n',
-      });
-      issue = { number: data.number, url: data.html_url };
-    }
-  }
+  const issue = claude ? await trackingIssue(gh, owner, repoName, { createIssue }) : null;
   const description = manifest.description && typeof manifest.description === 'object' ? manifest.description : {};
   return {
     owner,

@@ -39,8 +39,9 @@ export class AutoPilot {
    * @param {(integ) => boolean} [o.featuresEligible] - published, « Demander à Claude » not yet released
    * @param {object} o.actions - { openPr(integ, snap), askClaude(integ, text), startPublication(integ), finishFeatures(integ) }
    */
-  constructor({ db, ghFor, mode, eligible, actions, featuresEligible = () => false, intervalMs = AUTOPILOT_POLL_MS, searchDelayMs = SEARCH_DELAY_MS }) {
+  constructor({ db, ghFor, mode, eligible, actions, onOutcome, featuresEligible = () => false, intervalMs = AUTOPILOT_POLL_MS, searchDelayMs = SEARCH_DELAY_MS }) {
     this.searchDelayMs = searchDelayMs;
+    this.onOutcome = onOutcome; // (integ, outcome): after each check of an integration not published yet (alerts)
     this.db = db;
     this.ghFor = ghFor;
     this.mode = mode;
@@ -83,7 +84,11 @@ export class AutoPilot {
             const found = dependabot.get(this.ghFor(integ));
             if (!found || found.has(`${integ.owner}/${integ.repoName}`.toLowerCase())) await this.mergeDependabot(integ);
           }
-          if (this.eligible(integ)) await this.note(integ.id, { outcome: await this.check(integ) });
+          if (this.eligible(integ)) {
+            const outcome = await this.check(integ);
+            await this.note(integ.id, { outcome });
+            await this.onOutcome?.(integ, outcome);
+          }
           else {
             // Already published, « Demander à Claude » sent: pull request, merge, new version.
             if (this.featuresEligible(integ) && this.actions.finishFeatures) await this.actions.finishFeatures(integ);

@@ -40,9 +40,13 @@ test('a 404 after a 502 means GitHub had accepted the invitation', async () => {
 test('a secondary rate limit waits for the time GitHub gives', async () => {
   await withInvitation(async (fake, gh) => {
     fake.inviteFailures.push({ status: 403, headers: { 'retry-after': '10' }, message: 'You have exceeded a secondary rate limit.' });
+    // Waited by the GitHub client itself (every call, not only the invitations), then sent again.
     const waits = [];
-    await acceptInvitation(gh, 7, { sleep: async (s) => waits.push(s) });
+    gh.sleep = async (ms) => waits.push(Math.round(ms / 1000));
+    const calls = fake.calls;
+    await acceptInvitation(gh, 7, noWait);
     assert.deepEqual(waits, [10]);
+    assert.equal(fake.calls, calls + 2);
     assert.equal(fake.invitations.length, 0);
   });
 });

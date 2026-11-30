@@ -319,3 +319,43 @@ test('a 404 is remembered a while when asked (missFor): no call meanwhile, forgo
     await fake.close();
   }
 });
+
+test('secondary rate limit: a short wait is done and the call sent again; a long one stops every call until it is over', async () => {
+  const { createServer } = await import('node:http');
+  let hits = 0;
+  let wait = '2';
+  let limited = 1;
+  const server = createServer((req, res) => {
+    hits += 1;
+    if (limited > 0) {
+      limited -= 1;
+      res.writeHead(403, { 'content-type': 'application/json', 'retry-after': wait });
+      return res.end(JSON.stringify({ message: 'You have exceeded a secondary rate limit.' }));
+    }
+    res.writeHead(200, { 'content-type': 'application/json', 'x-ratelimit-resource': 'graphql', 'x-ratelimit-remaining': '4990', 'x-ratelimit-limit': '5000', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600) });
+    res.end('{"ok":true}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const gh = new GitHub({ apiUrl: `http://127.0.0.1:${server.address().port}`, token: 'secondary-token' });
+    const waits = [];
+    gh.sleep = async (ms) => waits.push(Math.round(ms / 1000));
+    assert.deepEqual(await gh.get('/repos/a/gladys-x'), { ok: true });
+    assert.deepEqual(waits, [2]);
+    assert.equal(hits, 2);
+    // Quotas other than REST are followed too (GraphQL, search).
+    assert.equal(gh.quota('graphql').remaining, 4990);
+    assert.equal(gh.quota(), null);
+
+    // 60 s asked: not waited for, and nothing is sent until it is over.
+    wait = '60';
+    limited = 1;
+    await assert.rejects(gh.get('/repos/a/gladys-x'), /réessayez dans 60 s/);
+    await assert.rejects(gh.post('/repos/a/gladys-x/issues', {}), (err) => /Limite secondaire/.test(err.message) && err.retryAfter <= 60);
+    assert.equal(hits, 3, 'no call while paused');
+    gh.pausedUntil = Date.now() - 1;
+    assert.deepEqual(await gh.get('/repos/a/gladys-x'), { ok: true });
+  } finally {
+    server.close();
+  }
+});

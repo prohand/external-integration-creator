@@ -639,8 +639,8 @@ test('Mes intégrations: a published integration without request to Claude costs
     const before = gh.requests.length;
     const list = (await world.call('GET', 'features?force=1')).body;
     assert.equal(list[results[0].id].where, 'main');
-    const read = gh.requests.slice(before).map((r) => r.path).filter((p) => p.startsWith('/repos/alice/gladys-calm'));
-    assert.deepEqual(read, ['/repos/alice/gladys-calm/contents/gladys-assistant-integration.json']);
+    // One GraphQL call (manifest and claude.yml together), nothing else.
+    assert.deepEqual(gh.requests.slice(before).map((r) => `${r.method} ${r.path}`), ['POST /graphql']);
   } finally {
     await world.close();
   }
@@ -854,6 +854,35 @@ test('import: manifest and claude.yml of the whole batch are read in one call', 
     const integs = world.app.db.read().integrations;
     assert.equal(integs.find((i) => i.repoName === 'gladys-avec').claude, true);
     assert.equal(integs.find((i) => i.repoName === 'gladys-sans').claude, false);
+  } finally {
+    await world.close();
+  }
+});
+
+test('claude.yml added to a repository after its import: Claude is turned on, with its tracking issue', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    gh.addRepo('alice/gladys-tard', { 'gladys-assistant-integration.json': withFeatures(TEMPLATE_MANIFEST, {}) });
+    const { results } = (await world.call('POST', 'import', { repos: ['alice/gladys-tard'] })).body;
+    const id = results[0].id;
+    const integ = () => world.app.db.read().integrations.find((i) => i.id === id);
+    assert.equal(integ().claude, false);
+    assert.equal(integ().issueNumber, null);
+
+    gh.commitTo('alice/gladys-tard', 'main', { '.github/workflows/claude.yml': 'name: Claude\n' });
+    await world.call('GET', 'features?force=1');
+    assert.equal(integ().claude, true);
+    assert.ok(integ().issueNumber > 0, 'tracking issue created');
+    assert.equal(gh.repos.get('alice/gladys-tard').issues.at(-1).title, 'Suivi External Integration Studio');
+
+    // Removed: Claude is turned off (the issue stays).
+    const files = { ...gh.filesOf(gh.repos.get('alice/gladys-tard')) };
+    delete files['.github/workflows/claude.yml'];
+    gh.repos.delete('alice/gladys-tard');
+    gh.addRepo('alice/gladys-tard', files);
+    await world.call('GET', 'features?force=1');
+    assert.equal(integ().claude, false);
   } finally {
     await world.close();
   }

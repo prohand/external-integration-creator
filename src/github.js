@@ -90,7 +90,13 @@ function rateLimitMessage(limit, per, resetAt) {
 // The background loops stop below RESERVE_CALLS (lowQuota), so that what a
 // person clicks still has calls left; they start again after the reset.
 export const RESERVE_CALLS = 500;
-const quotas = new Map(); // token -> { remaining, limit, resetAt (ms) }
+const quotas = new Map(); // "resource token" -> { remaining, limit, resetAt (ms) }
+// The quotas followed: REST (« core »), GraphQL (files read together) and search.
+export const QUOTA_RESOURCES = ['core', 'graphql', 'search'];
+// Secondary rate limit: waits of this length at most are done here, then the
+// call is sent again; a longer one is said to the caller (never a page stuck a minute).
+export const SECONDARY_WAIT_MS = 15_000;
+const SECONDARY_TRIES = 2;
 
 // Who spends the quota: each call counted in the quota (a 304 is not) is noted
 // with its source, the label given by withSource() to the work around it
@@ -216,7 +222,12 @@ class EtagStore {
 export const READ_FILES_CHUNK = 40;
 
 export class GitHub {
-  constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = true, onlyGladys = false, allowRepos = [], source = null } = {}) {
+  constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = true, onlyGladys = false, allowRepos = [], source = null, secondaryWaitMs = SECONDARY_WAIT_MS } = {}) {
+    this.secondaryWaitMs = secondaryWaitMs;
+    this.sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Secondary rate limit: no call before this time (ms), GitHub asks to stop meanwhile.
+    this.pausedUntil = 0;
+    this.pauseMessage = '';
     this.apiUrl = apiUrl;
     this.source = source; // label of its calls when no withSource() is around them
     // onlyGladys: every /repos/{owner}/{repo} call is refused unless the name starts
@@ -251,12 +262,13 @@ export class GitHub {
     return (typeof this.tokenSource === 'function' ? this.tokenSource() : this.tokenSource) || '';
   }
 
-  /** Last known quota of this token: { remaining, limit, resetAt } or null. */
-  quota() {
-    const q = quotas.get(this.token);
+  /** Last known quota of this token (REST by default, or 'graphql', 'search'): { remaining, limit, resetAt } or null. */
+  quota(resource = 'core') {
+    const key = `${resource} ${this.token}`;
+    const q = quotas.get(key);
     if (!q) return null;
     if (q.resetAt && Date.now() >= q.resetAt) {
-      quotas.delete(this.token);
+      quotas.delete(key);
       return null;
     }
     return q;
@@ -276,11 +288,12 @@ export class GitHub {
   }
 
   noteQuota(headers) {
-    if (!this.token || (headers.get('x-ratelimit-resource') ?? 'core') !== 'core') return;
+    const resource = headers.get('x-ratelimit-resource') ?? 'core';
+    if (!this.token || !QUOTA_RESOURCES.includes(resource)) return;
     const remaining = Number(headers.get('x-ratelimit-remaining'));
     const reset = Number(headers.get('x-ratelimit-reset'));
     if (!Number.isFinite(remaining) || headers.get('x-ratelimit-remaining') === null) return;
-    quotas.set(this.token, { remaining, limit: Number(headers.get('x-ratelimit-limit')) || null, resetAt: reset ? reset * 1000 : null });
+    quotas.set(`${resource} ${this.token}`, { remaining, limit: Number(headers.get('x-ratelimit-limit')) || null, resetAt: reset ? reset * 1000 : null });
   }
 
   /**
@@ -290,7 +303,30 @@ export class GitHub {
    * `missFor`: a 404 of this GET is remembered this long (ms) and answered without
    *   any call meanwhile; a write to the same repository forgets it.
    */
-  async request(method, path, { body, allow = [], simulate, accept, raw = false, missFor = 0 } = {}) {
+  async request(method, path, opts = {}) {
+    for (let tries = 0; ; tries += 1) {
+      // Paused by a secondary rate limit: a short rest is waited for, a long one is said at once (no call).
+      const rest = this.pausedUntil - Date.now();
+      if (rest > 0 && !(this.dryRun && !['GET', 'HEAD'].includes(method))) {
+        if (rest > this.secondaryWaitMs) {
+          throw new GitHubError(this.pauseMessage.replace(/\d+ s\.$/, `${Math.ceil(rest / 1000)} s.`), { status: 403, method, path, retryAfter: Math.ceil(rest / 1000) });
+        }
+        await this.sleep(rest);
+        this.pausedUntil = 0;
+      }
+      try {
+        return await this.once(method, path, opts);
+      } catch (err) {
+        if (!err.retryAfter) throw err;
+        this.pausedUntil = Math.max(this.pausedUntil, Date.now() + err.retryAfter * 1000);
+        this.pauseMessage = err.message;
+        if (tries >= SECONDARY_TRIES || err.retryAfter * 1000 > this.secondaryWaitMs) throw err;
+      }
+    }
+  }
+
+  /** One try of request(). */
+  async once(method, path, { body, allow = [], simulate, accept, raw = false, missFor = 0 } = {}) {
     this.guard(method, path);
     const write = !['GET', 'HEAD'].includes(method);
     if (write && this.dryRun) {

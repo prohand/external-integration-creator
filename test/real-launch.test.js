@@ -374,6 +374,13 @@ test('watch mode « issues et pull requests »: each new issue and PR is subscri
     await world.app.threads.checkAll();
     assert.deepEqual(world.github.requests.slice(before).map((r) => r.path), ['/search/issues', '/search/issues']);
 
+    // The date of the check is kept with the integration: after a restart (a new watcher), still no read.
+    const { ThreadWatcher } = await import('../src/live/threads.js');
+    const restarted = new ThreadWatcher({ db: world.app.db, ghFor: world.app.threads.ghFor });
+    before = world.github.requests.length;
+    await restarted.checkAll();
+    assert.deepEqual(world.github.requests.slice(before).map((r) => r.path), ['/search/issues', '/search/issues']);
+
     // A new issue: found by the search, the repository is read, the issue subscribed.
     repo.issues.push({ number: 9, title: 'Question', created_at: new Date().toISOString() });
     await world.app.threads.checkAll();

@@ -9,7 +9,11 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Cache } from './cache.js';
 import { STORE_CATEGORIES } from './categories.js';
-import { GitHub, callsLastHour, withSource } from './github.js';
+import { timingSafeEqual } from 'node:crypto';
+import { GitHub, QUOTA_RESOURCES, RESERVE_CALLS, callsLastHour, withSource } from './github.js';
+import { Alerts } from './ops/alerts.js';
+import { Backups } from './ops/backup.js';
+import { Health, prometheusText } from './ops/health.js';
 import { GithubCache, tokenFingerprint } from './github-cache.js';
 import { checkToken } from './github-check.js';
 import { log, registerSecret } from './log.js';
@@ -32,7 +36,7 @@ import {
 } from './sources/forum.js';
 import { extractClaims, fetchTopicPosts } from './sources/forum-topic.js';
 import { ThreadWatcher } from './live/threads.js';
-import { AutoPilot } from './live/autopilot.js';
+import { AutoPilot, MAX_FIX_REQUESTS } from './live/autopilot.js';
 import {
   claudeMdWithFeatures,
   featuresRequestText,
@@ -43,7 +47,7 @@ import {
 import { MISS_MS, claudeRunsOf } from './live/dev.js';
 import { FINISH_TEXT, MANIFEST as FEATURES_MANIFEST, featuresPending, finishFeatures, readFeatures } from './live/features.js';
 import { openThreads } from './live/inbox.js';
-import { CLAUDE_WORKFLOW, MAX_PAGES, acceptInvitation, findCandidates, findShared, importFields, listInvitations } from './live/import.js';
+import { CLAUDE_WORKFLOW, MAX_PAGES, acceptInvitation, trackingIssue, findCandidates, findShared, importFields, listInvitations } from './live/import.js';
 import { sealSecret } from './crypto.js';
 import { PUBLISH_STEPS } from './publish/steps.js';
 import { fetchStoreIndex } from './sources/store.js';
@@ -298,6 +302,107 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   });
 
   /** A launched (not simulated) integration with its tracking issue. */
+  // --- exploitation: health, alerts sent outside the app, backups ---------------------
+  const health = new Health();
+  const alerts = new Alerts({
+    db,
+    timeoutMs: config.httpTimeoutMs,
+    target: () => ({
+      url: db.state.secrets?.alertUrl || '',
+      format: db.state.settings?.alertFormat ?? DEFAULT_SETTINGS.alertFormat,
+      token: db.state.secrets?.alertToken || '',
+    }),
+  });
+  const backups = new Backups({ dataDir: config.dataDir, keep: config.backupKeep });
+  /** Today's backup of state.json, when not done yet (called at start, then every hour). */
+  const runBackup = () =>
+    health
+      .track('sauvegarde', () => backups.run())
+      .then((name) => {
+        if (name) log.info(`Sauvegarde écrite : ${name}`);
+        return alerts.clear('backup');
+      })
+      .catch((err) => {
+        log.warn(`Sauvegarde de state.json en échec : ${err.message}`);
+        return alerts.notify('backup', { title: 'Sauvegarde en échec', message: `La sauvegarde automatique de state.json a échoué : ${err.message}` });
+      });
+
+  // What needs a person on one integration: said once a day at most, until it is over.
+  const INTEG_ALERTS = {
+    'claude-stopped': 'Claude s’est arrêté sur une erreur. Ouvrez la page de suivi (« Relancer Claude »).',
+    'claude-limit': 'Limite d’abonnement Claude atteinte : Claude reprendra quand elle sera passée.',
+    'ci-failed': `La CI échoue encore après ${MAX_FIX_REQUESTS} demandes de correction à Claude : à regarder à la main.`,
+    'publish-error': 'La publication de la nouvelle version a échoué. Ouvrez la page de suivi.',
+  };
+  async function alertOutcome(integ, outcome) {
+    for (const kind of Object.keys(INTEG_ALERTS)) if (kind !== outcome) await alerts.clear(`${kind}:${integ.id}`);
+    if (!INTEG_ALERTS[outcome]) return;
+    await alerts.notify(`${outcome}:${integ.id}`, {
+      title: `${integ.displayName} (${integ.owner}/${integ.repoName})`,
+      message: INTEG_ALERTS[outcome],
+      link: `${config.githubWebUrl}/${integ.owner}/${integ.repoName}`,
+    });
+  }
+  /** GitHub quota of a token under the reserve: the background loops wait, said once per reset. */
+  async function alertQuotas() {
+    if (!alerts.enabled) return;
+    for (const client of ghClients.values()) {
+      const q = client.token ? client.quota() : null;
+      if (!q || q.remaining >= RESERVE_CALLS) continue;
+      await alerts.notify(`quota:${tokenFingerprint(client.token)}:${q.resetAt ?? ''}`, {
+        title: 'Quota GitHub presque épuisé',
+        message:
+          `Il reste ${q.remaining} appels${q.limit ? ` sur ${q.limit}` : ''} pour un jeton GitHub : les boucles automatiques attendent` +
+          `${q.resetAt ? ` la remise à zéro de ${new Date(q.resetAt).toLocaleTimeString('fr-FR')}` : ' la remise à zéro'}.`,
+      });
+    }
+  }
+  /** Numbers for /metrics (Prometheus). */
+  function metrics() {
+    const integrations = db.state.integrations ?? [];
+    const real = integrations.filter((i) => !i.simulate);
+    const quota = (field) =>
+      [...ghClients.values()]
+        .filter((c) => c.token)
+        .flatMap((c) => QUOTA_RESOURCES.map((resource) => ({ labels: { resource, token: tokenFingerprint(c.token) }, value: c.quota(resource)?.[field] })));
+    const loops = (pick) => [...health.loops].map(([loop, l]) => ({ labels: { loop }, value: pick(l) }));
+    const memory = process.memoryUsage();
+    return prometheusText([
+      { name: 'eis_info', help: 'Version of the app.', values: [{ labels: { version: APP_VERSION }, value: 1 }] },
+      { name: 'eis_uptime_seconds', help: 'Seconds since the app started.', values: [{ value: Math.round((Date.now() - health.startedAt) / 1000) }] },
+      { name: 'eis_memory_rss_bytes', help: 'Memory used by the process.', values: [{ value: memory.rss }] },
+      { name: 'eis_heap_used_bytes', help: 'JavaScript heap used.', values: [{ value: memory.heapUsed }] },
+      { name: 'eis_state_write_ok', help: '1 when the last write of state.json went through.', values: [{ value: db.lastError ? 0 : 1 }] },
+      {
+        name: 'eis_integrations',
+        help: 'Integrations in the app.',
+        values: [
+          { labels: { kind: 'real' }, value: real.length },
+          { labels: { kind: 'simulated' }, value: integrations.length - real.length },
+          { labels: { kind: 'published' }, value: real.filter((i) => i.release).length },
+          { labels: { kind: 'autopilot_error' }, value: real.filter((i) => i.autopilot?.last?.outcome === 'error').length },
+        ],
+      },
+      {
+        name: 'eis_github_calls_last_hour',
+        help: 'GitHub REST calls of the last hour, by source; counted="no": answered 304, free.',
+        values: callsLastHour().flatMap((c) => [
+          { labels: { source: c.source, counted: 'yes' }, value: c.count },
+          { labels: { source: c.source, counted: 'no' }, value: c.free },
+        ]),
+      },
+      { name: 'eis_github_quota_remaining', help: 'Calls left before the reset, by quota and token (fingerprint).', values: quota('remaining') },
+      { name: 'eis_github_quota_limit', help: 'Size of the quota, by quota and token (fingerprint).', values: quota('limit') },
+      { name: 'eis_loop_runs_total', help: 'Passes of each background loop.', type: 'counter', values: loops((l) => l.runs) },
+      { name: 'eis_loop_errors_total', help: 'Failed passes of each background loop.', type: 'counter', values: loops((l) => l.errors) },
+      { name: 'eis_loop_last_run_timestamp_seconds', help: 'End of the last pass of each background loop.', values: loops((l) => (l.lastAt ? Math.round(l.lastAt / 1000) : NaN)) },
+      { name: 'eis_alerts_sent_total', help: 'Alerts sent.', type: 'counter', values: [{ value: alerts.sent }] },
+      { name: 'eis_alerts_failed_total', help: 'Alerts that could not be sent.', type: 'counter', values: [{ value: alerts.failed }] },
+      { name: 'eis_backup_last_timestamp_seconds', help: 'Last backup of state.json.', values: [{ value: backups.lastAt ? Math.round(backups.lastAt / 1000) : NaN }] },
+      { name: 'eis_backup_ok', help: '1 when the last backup went through (or backups are off).', values: [{ value: backups.lastError ? 0 : 1 }] },
+    ]);
+  }
+
   function realInteg(id, { needIssue = true } = {}) {
     const integ = runner.find(id);
     if (integ.simulate) throw new ApiError(409, 'Simulation : il n’y a pas de développement réel à suivre.');
@@ -328,6 +433,10 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       owner: await resolveOwner(who.user.id),
       // Last known GitHub quota of this token (null before the first call): { remaining, limit, resetAt }.
       githubQuota: ghFor(who.user.id).quota(),
+      // Same for the two other quotas the app uses: GraphQL (files read together) and search.
+      githubQuotas: { graphql: ghFor(who.user.id).quota('graphql'), search: ghFor(who.user.id).quota('search') },
+      alertsSet: alerts.enabled,
+      backup: { keep: config.backupKeep, lastAt: backups.lastAt ? new Date(backups.lastAt).toISOString() : null, error: backups.lastError },
       // Who spent it: calls of the last hour by source (« Fin automatique », « Mes intégrations »…).
       githubCalls: callsLastHour(githubTokenFor(who.user.id)),
       claudeTokenSet: Boolean(claudeTokenFor(who.user.id)),
@@ -399,15 +508,31 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       if (wanted) await checkReference(wanted, a.user.id);
       const result = await saveSettings(db, body ?? {});
       forgetGithub();
-      for (const name of ['githubToken', 'claudeToken']) {
+      const audited = { githubToken: 'Jeton GitHub', claudeToken: 'Jeton Claude', alertUrl: 'Adresse des alertes', alertToken: 'Jeton des alertes' };
+      for (const name of Object.keys(audited)) {
         if (body?.[name] !== undefined) {
-          await auth.audit(`${name === 'githubToken' ? 'Jeton GitHub' : 'Jeton Claude'} ${body[name] ? 'modifié' : 'effacé'}`, {
+          await auth.audit(`${audited[name]} ${body[name] ? 'modifié' : 'effacé'}`, {
             actor: a.user.username,
             ip: client.ip,
           });
         }
       }
       return result;
+    },
+    { role: 'admin' },
+  );
+
+  // « Envoyer une alerte d’essai »: the service answers, or the reason is said.
+  router.post(
+    '/api/alerts/test',
+    async () => {
+      if (!alerts.enabled) throw new ApiError(400, 'Aucune adresse d’alerte réglée : enregistrez-la d’abord.');
+      try {
+        await alerts.send({ title: 'External Integration Studio', message: 'Alerte d’essai : les alertes arrivent bien ici.' });
+      } catch (err) {
+        throw new ApiError(502, `Alerte d’essai non envoyée : ${err.message}.`);
+      }
+      return { ok: true };
     },
     { role: 'admin' },
   );
@@ -1117,9 +1242,10 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   const featuresOf = (integ, { baseManifest, ...opts } = {}) =>
     featuresCache.get(`features:${integ.id}`, () => readFeatures(ghFor(integ.launchedBy?.id), integ, { baseManifest }), opts);
   /**
-   * Manifests (default branch) of `list`, read together: one GraphQL call for 40
+   * Manifests (default branch) of `list`, read together: one GraphQL call for 20
    * repositories instead of one REST call each. Map: id -> text, or null (no manifest);
-   * no entry when not known (read alone, as before).
+   * no entry when not known (read alone, as before). In the same call: whether
+   * each repository has claude.yml (see refreshClaude).
    */
   async function baseManifests(list) {
     const found = new Map();
@@ -1130,15 +1256,50 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       byClient.get(gh).push(integ);
     }
     for (const [gh, group] of byClient) {
-      if (group.length < 2 || !gh.token) continue; // one repository: its usual read (free when unchanged)
+      if (!gh.token) continue;
       const texts = await gh
-        .readFiles(group.map((i) => ({ owner: i.owner, repo: i.repoName, path: FEATURES_MANIFEST, ref: i.defaultBranch || 'main' })))
+        .readFiles(
+          group.flatMap((i) =>
+            [FEATURES_MANIFEST, CLAUDE_WORKFLOW].map((path) => ({ owner: i.owner, repo: i.repoName, path, ref: i.defaultBranch || 'main' })),
+          ),
+        )
         .catch(() => []);
+      const changed = [];
       group.forEach((integ, n) => {
-        if (texts[n] !== undefined) found.set(integ.id, texts[n]);
+        if (texts[2 * n] !== undefined) found.set(integ.id, texts[2 * n]);
+        const yml = texts[2 * n + 1];
+        if (yml !== undefined && Boolean(integ.claude) !== (yml !== null)) changed.push([integ, yml !== null]);
       });
+      await refreshClaude(gh, changed);
     }
     return found;
+  }
+
+  /**
+   * claude.yml added to (or removed from) a repository since its import or its
+   * launch: « Claude sur le dépôt » follows, and the tracking issue of the
+   * requests to Claude is found or created.
+   */
+  async function refreshClaude(gh, changed) {
+    for (const [integ, claude] of changed) {
+      if (runner.active.has(integ.id)) continue; // launch running: claude.yml is being written
+      let issue = null;
+      if (claude && !integ.issueNumber) {
+        issue = await trackingIssue(gh, integ.owner, integ.repoName).catch((err) => {
+          log.warn(`${integ.owner}/${integ.repoName} : issue de suivi non créée (${err.message})`);
+          return null;
+        });
+      }
+      await patchInteg(integ.id, (target) => {
+        target.claude = claude;
+        if (issue) {
+          target.issueNumber = issue.number;
+          target.links = { ...target.links, issue: issue.url };
+        }
+      });
+      Object.assign(integ, { claude, ...(issue ? { issueNumber: issue.number } : {}) });
+      log.info(`${integ.owner}/${integ.repoName} : ${claude ? 'claude.yml trouvé, Claude activé' : 'plus de claude.yml, Claude désactivé'}`);
+    }
   }
   /** GitHub answers 404 for the repository of `integ`: deleted (or no longer reachable with the token). */
   const repoGone = async (integ) => {
@@ -1157,13 +1318,14 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const force = query.get('force') === '1';
     const list = db.read().integrations.filter((i) => !i.simulate && i.repoCreated);
     const out = {};
-    const queue = [...list];
     // « Actualiser »: what was not found a moment ago is asked again.
     if (force) for (const integ of list) ghFor(integ.launchedBy?.id).forgetMissing(`/repos/${integ.owner}/${integ.repoName}`);
     // Only those to read again (the others are still in the 15 minutes cache).
     const manifests = await withSource('Mes intégrations', () =>
       baseManifests(list.filter((i) => force || !featuresCache.fresh(`features:${i.id}`))),
     );
+    // Read again: « Claude sur le dépôt » may have changed just above.
+    const queue = db.read().integrations.filter((i) => !i.simulate && i.repoCreated);
     const worker = async () => {
       for (let integ = queue.shift(); integ; integ = queue.shift()) {
         const request = integ.featuresRequest ? { ...integ.featuresRequest, pending: featuresPending(integ) } : null;
@@ -1508,6 +1670,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
       target.featuresFinish = { ...result.memo, last, ...(followed && featuresPending(target) ? { follow: true } : {}) };
     });
     featuresCache.clear(`features:${integ.id}`);
+    await alertOutcome(integ, result.outcome === 'ci-failed' ? '' : result.outcome); // ci-failed here: already said to Claude, not given up
     return last;
   }
 
@@ -1545,6 +1708,7 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     tick() {
       if (config.dryRun) return Promise.resolve();
       this.running ??= Promise.all([
+        alertQuotas().catch(() => {}),
         this.queue(),
         withSource('suivi « Terminer »', () => this.follow().then(() => announceUpdateBatches()))
           .catch((err) => log.warn(`Suivi « Terminer » : ${err.message}`)),
@@ -1615,6 +1779,11 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
         if (Date.now() - lastAt < FOLLOW_EVERY_MS) return null;
         return finishFeaturesOf(integ, { merge: autopilot.mode() === 'merge' });
       },
+    },
+    // « ci-failed » is also said while Claude fixes it: an alert only once the app has given up.
+    onOutcome: (integ, outcome) => {
+      const asks = db.state.integrations.find((i) => i.id === integ.id)?.autopilot?.fixAsks ?? 0;
+      return alertOutcome(integ, outcome === 'ci-failed' && asks < MAX_FIX_REQUESTS ? '' : outcome);
     },
     featuresEligible: (integ) =>
       Boolean(integ.release) && featuresPending(integ) && !runner.active.has(integ.id) && !publisher.active.has(integ.id),
@@ -1736,7 +1905,15 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     const client = clientInfo(req, config.trustProxy);
 
     // Health check: always answered, without auth or base path (Docker).
-    if (path === '/healthz') return send(req, res, 200, { ok: true });
+    // 503 when the state cannot be saved any more (disk full, rights): the container is shown unhealthy.
+    if (path === '/healthz') return db.lastError ? send(req, res, 503, { ok: false, error: 'state.json non enregistré' }) : send(req, res, 200, { ok: true });
+    // Numbers for a monitoring tool (Prometheus format): only with METRICS_TOKEN set, and given by the caller.
+    if (path === '/metrics') {
+      const given = Buffer.from(String(req.headers.authorization ?? '').replace(/^Bearer /i, ''));
+      const wanted = Buffer.from(config.metricsToken);
+      if (!config.metricsToken || given.length !== wanted.length || !timingSafeEqual(given, wanted)) return send(req, res, 404, { error: 'Introuvable' });
+      return send(req, res, 200, metrics(), { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' });
+    }
 
     // DNS rebinding guard: a page of another site that resolves to this
     // server must not be able to call the API as same-origin.
@@ -1830,5 +2007,10 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
     claudeCheck.close();
   });
 
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, githubCache, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads, autopilot, featuresLoop };
+  // Passes of the background loops, counted for /metrics.
+  health.wrap('fin automatique', autopilot, 'checkAll');
+  health.wrap('suivi des issues et PR', threads, 'checkAll');
+  health.wrap('file et suivi « Terminer »', featuresLoop, 'tick');
+
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, githubCache, monitor, auth, claudeSetup, claudeCheck, resumeBatches, threads, autopilot, featuresLoop, health, alerts, backups, runBackup };
 }

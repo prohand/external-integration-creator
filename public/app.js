@@ -3292,7 +3292,30 @@ async function showSettings() {
     ['reglages-claude', 'Claude'],
     ['reglages-auto', 'Automatisation'],
     ['reglages-forum', 'Forum'],
+    ['reglages-alertes', 'Alertes'],
   ];
+  // The two other GitHub quotas the app uses (files read together, search).
+  const otherQuota = (label, q) =>
+    q
+      ? {
+          label,
+          value: `${q.remaining}${q.limit ? ` / ${q.limit}` : ''}${q.resetAt ? ` · remis à zéro à ${fmtTime(new Date(q.resetAt).toISOString())}` : ''}`,
+          tone: q.limit && q.remaining < q.limit / 10 ? 'warn' : 'ok',
+        }
+      : null;
+  const alertResult = h('div');
+  const testAlert = async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    alertResult.replaceChildren(loading('Envoi…'));
+    try {
+      await api('alerts/test', { method: 'POST' });
+      alertResult.replaceChildren(h('div', { class: 'alert alert-ok' }, 'Alerte d’essai envoyée : vérifiez qu’elle est bien arrivée.'));
+    } catch (err) {
+      alertResult.replaceChildren(errorBox(err.message));
+    }
+    button.disabled = false;
+  };
   const summary = h(
     'nav',
     { class: 'section-nav', 'aria-label': 'Sections des réglages' },
@@ -3330,6 +3353,19 @@ async function showSettings() {
             label: 'Appels GitHub (dernière heure)',
             // count: counted in the 5 000; free: unchanged answers (304), not counted.
             value: s.githubCalls.map((c) => `${c.source} : ${c.count}${c.free ? ` (+${c.free} gratuits)` : ''}`).join(' · '),
+          }
+        : null,
+      otherQuota('Quota GraphQL restant (lectures groupées)', s.githubQuotas?.graphql),
+      otherQuota('Quota de recherche restant (par minute)', s.githubQuotas?.search),
+      s.backup
+        ? {
+            label: 'Sauvegarde automatique',
+            value: !s.backup.keep
+              ? 'Désactivée (BACKUP_KEEP=0)'
+              : s.backup.error
+                ? `En échec : ${s.backup.error}`
+                : `${s.backup.lastAt ? `Dernière : ${formatDate(s.backup.lastAt)}` : 'Pas encore faite'} · ${s.backup.keep} gardées`,
+            tone: s.backup.error ? 'warn' : s.backup.keep && s.backup.lastAt ? 'ok' : undefined,
           }
         : null,
       { label: 'Cache des sources', value: `${s.cacheMinutes} min` },
@@ -3470,6 +3506,36 @@ async function showSettings() {
         }),
         // Accounts turned off (NO_PASSWORD): no « Mon compte », the forum account is here.
         authDisabled() ? forumAccount({ showTopic: false, onChange: async () => { state.status = await api('status'); } }) : null,
+      ),
+      h('fieldset', { id: 'reglages-alertes' }, h('legend', {}, 'Alertes'),
+        h('p', { class: 'muted small' },
+          'Un message est envoyé hors de l’appli quand quelque chose demande votre attention : Claude arrêté sur une erreur ou sur la limite de l’abonnement, CI encore en échec après 3 demandes de correction, publication en échec, quota GitHub presque épuisé, sauvegarde en échec. La même alerte part une fois par jour au plus.'),
+        secretField(
+          'Adresse des alertes',
+          'alertUrl',
+          settings.alertUrlSet,
+          `ntfy : l’adresse du sujet (ex. https://ntfy.sh/mon-sujet). Webhook : son adresse complète. Jamais réaffichée${settings.alertUrlHint ? ` (réglée : ${settings.alertUrlHint})` : ''}. Vide = pas d’alerte.`,
+          values,
+        ),
+        field('Format', choice('alertFormat', [
+          ['ntfy', 'ntfy'],
+          ['json', 'Webhook JSON (Slack, Mattermost, Discord, autre)'],
+        ]), {
+          hint: 'Webhook JSON : une requête POST avec les champs title, message, link, et text / content (le message entier).',
+        }),
+        secretField(
+          'Jeton des alertes',
+          'alertToken',
+          settings.alertTokenSet,
+          'Facultatif : envoyé dans l’en-tête « Authorization: Bearer … » (sujet ntfy protégé, webhook avec jeton).',
+          values,
+        ),
+        admin
+          ? h('div', {},
+              h('button', { class: 'button', type: 'button', disabled: !settings.alertUrlSet, onclick: testAlert }, 'Envoyer une alerte d’essai'),
+              settings.alertUrlSet ? null : h('span', { class: 'muted small' }, ' Enregistrez d’abord l’adresse.'),
+              alertResult)
+          : null,
       ),
       message,
       saveBar,

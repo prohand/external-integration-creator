@@ -4,10 +4,11 @@
 // participation and @mentions), and the account of the GitHub token is
 // subscribed to each issue and pull request of the repository, as they come
 // (tracking issue, Claude's pull request, Dependabot security updates,
-// contributions…). Checked every 30 minutes: the first pass reads every
-// repository; the next ones ask GitHub's search which repositories got a new
-// issue or pull request (2 queries per owner, on the search's own quota) and
-// read only those.
+// contributions…). Checked every 30 minutes: a repository is read once, then
+// GitHub's search says which repositories got a new issue or pull request
+// (2 queries per owner, on the search's own quota) and only those are read.
+// The date of the last check is kept with each integration (watchCheckedAt):
+// a restart does not read every repository again.
 // -----------------------------------------------------------------------------
 
 import { withSource } from '../github.js';
@@ -19,6 +20,8 @@ export const THREADS_POLL_MS = 30 * 60_000;
 const SEARCH_DELAY_MS = 2_100;
 // The search looks further back than the last pass (its index can be late).
 const SEARCH_MARGIN_MS = 60 * 60_000;
+// Last check older than this (app stopped for long): the repository is read, not searched.
+const SEARCH_MAX_AGE_MS = 7 * 24 * 3600_000;
 
 const SUBSCRIBE = `mutation($id: ID!) {
   updateSubscription(input: { subscribableId: $id, state: SUBSCRIBED }) { subscribable { viewerSubscription } }
@@ -32,8 +35,6 @@ export class ThreadWatcher {
    */
   constructor({ db, ghFor, gh, intervalMs = THREADS_POLL_MS, searchDelayMs = SEARCH_DELAY_MS }) {
     this.searchDelayMs = searchDelayMs;
-    this.checked = new Map(); // client -> start (ms) of its last pass without error
-    this.known = new Set(); // ids read or cleared by the search at the last pass
     this.db = db;
     this.ghFor = ghFor ?? (() => gh);
     this.intervalMs = intervalMs;
@@ -70,29 +71,31 @@ export class ThreadWatcher {
       const started = Date.now();
       // Few GitHub calls left: wait for the reset (what a person clicks goes first).
       const list = this.targets().filter((integ) => this.ghFor(integ).token && !this.ghFor(integ).lowQuota?.());
-      const created = await this.createdSearch(list);
-      const failed = new Set();
-      const known = new Set();
+      const created = await this.createdSearch(list, started);
+      const ok = [];
       for (const integ of list) {
-        const gh = this.ghFor(integ);
-        const found = created.get(gh);
-        known.add(integ.id);
-        // Nothing created there since the last pass (said by the search): no call.
-        // Always read: a repository not in the last pass, or when the search failed.
-        if (found && this.known.has(integ.id) && !found.has(`${integ.owner}/${integ.repoName}`.toLowerCase())) continue;
-        try {
-          await this.check(integ);
-        } catch (err) {
-          log.warn(`Suivi des issues et PR de ${integ.owner}/${integ.repoName} : ${err.message}`);
-          if (err.status === 404) await this.save(integ.id, { watchStopped: 'Dépôt introuvable' });
-          else {
-            failed.add(gh);
-            known.delete(integ.id); // read again at the next pass, whatever the search says
+        const found = created.get(this.ghFor(integ));
+        // Nothing created there since its last check (said by the search): no call.
+        // Always read: a repository never checked (or long ago), or when the search failed.
+        const searched = found && this.searchable(integ, started);
+        if (!searched || found.has(`${integ.owner}/${integ.repoName}`.toLowerCase())) {
+          try {
+            await this.check(integ);
+          } catch (err) {
+            log.warn(`Suivi des issues et PR de ${integ.owner}/${integ.repoName} : ${err.message}`);
+            if (err.status === 404) await this.save(integ.id, { watchStopped: 'Dépôt introuvable' });
+            continue; // its date is not moved: looked at again from the same point
           }
         }
+        ok.push(integ.id);
       }
-      this.known = known;
-      for (const gh of created.keys()) if (!failed.has(gh)) this.checked.set(gh, started);
+      // One write for the whole pass.
+      const at = new Date(started).toISOString();
+      if (ok.length) {
+        await this.db.update((state) => {
+          for (const integ of state.integrations) if (ok.includes(integ.id)) integ.watchCheckedAt = at;
+        });
+      }
     }).finally(() => {
       this.running = null;
     });
@@ -102,24 +105,21 @@ export class ThreadWatcher {
   /**
    * Repositories with an issue or a pull request created since the last pass, per
    * client: Map client -> Set of "owner/repo" (lower case), or null when not known
-   * (first pass, search failed): every repository is read.
+   * (search failed): every repository is read. Clients without any repository checked yet have no entry.
    */
-  async createdSearch(list) {
-    const owners = new Map(); // client -> owners
-    for (const integ of list) {
+  async createdSearch(list, now = Date.now()) {
+    const owners = new Map(); // client -> { owners, oldest check (ms) }
+    for (const integ of list.filter((i) => this.searchable(i, now))) {
       const gh = this.ghFor(integ);
-      if (!owners.has(gh)) owners.set(gh, new Set());
-      owners.get(gh).add(String(integ.owner).toLowerCase());
+      if (!owners.has(gh)) owners.set(gh, { set: new Set(), oldest: Infinity });
+      const entry = owners.get(gh);
+      entry.set.add(String(integ.owner).toLowerCase());
+      entry.oldest = Math.min(entry.oldest, new Date(integ.watchCheckedAt).getTime());
     }
     const found = new Map();
     let searches = 0;
-    for (const [gh, set] of owners) {
-      const last = this.checked.get(gh);
-      if (!last) {
-        found.set(gh, null);
-        continue;
-      }
-      const since = new Date(last - SEARCH_MARGIN_MS).toISOString();
+    for (const [gh, { set, oldest }] of owners) {
+      const since = new Date(oldest - SEARCH_MARGIN_MS).toISOString();
       try {
         const repos = new Set();
         for (const owner of set) {
@@ -133,6 +133,12 @@ export class ThreadWatcher {
       }
     }
     return found;
+  }
+
+  /** Checked not long ago: the search can say whether something was created since. */
+  searchable(integ, now = Date.now()) {
+    const at = integ.watchCheckedAt ? new Date(integ.watchCheckedAt).getTime() : NaN;
+    return Number.isFinite(at) && now - at < SEARCH_MAX_AGE_MS && at <= now;
   }
 
   /** Subscribes to the issues and pull requests created since the last pass. */
