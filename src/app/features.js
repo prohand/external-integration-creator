@@ -105,6 +105,9 @@ export function installFeatures(app) {
   // list shows the last values at once while they are read again.
   const featuresFile = join(config.dataDir, 'features-cache.json');
   const READ_PACK = 20; // repositories per pack: their manifests in one GraphQL call
+  // Past the 15 minutes, a repository is read again only if it got a push since; once a day anyway.
+  const FULL_READ_MS = 24 * 3600_000;
+  const CLOCK_SLACK_MS = 5 * 60_000; // clocks of GitHub and of the server
   const readErrors = new Map(); // id -> { error, gone } (nothing read)
   const readWarnings = new Map(); // id -> message (an older value is shown)
   let readJob = null; // { promise, done, total }
@@ -131,7 +134,41 @@ export function installFeatures(app) {
   }
 
   /** Reads the integrations of `stale` (own repositories first), 4 at a time. */
-  async function readAll(stale, force) {
+  /**
+   * Of `stale`, the repositories to read again: a value read less than a day ago is kept when
+   * the repository got no push since (its date asked to GitHub, 50 repositories a call).
+   */
+  async function changedSince(stale) {
+    const byClient = new Map();
+    const recent = stale.filter((i) => {
+      const kept = featuresCache.peek(`features:${i.id}`);
+      const readAt = Date.parse(kept?.value?.checkedAt ?? '');
+      return kept && Number.isFinite(readAt) && Date.now() - readAt < FULL_READ_MS;
+    });
+    for (const integ of recent) {
+      const gh = ghFor(integ.launchedBy?.id);
+      if (!byClient.has(gh)) byClient.set(gh, []);
+      byClient.get(gh).push(integ);
+    }
+    const unchanged = new Set();
+    for (const [gh, group] of byClient) {
+      if (!gh.token) continue;
+      const pushed = await withSource('Mes intégrations', () => gh.reposPushedAt(group.map((i) => ({ owner: i.owner, repo: i.repoName })))).catch(() => []);
+      group.forEach((integ, n) => {
+        const kept = featuresCache.peek(`features:${integ.id}`);
+        if (pushed[n] !== undefined && pushed[n] < Date.parse(kept.value.checkedAt) - CLOCK_SLACK_MS) {
+          featuresCache.put(`features:${integ.id}`, kept.value, Date.now()); // nothing pushed: still right
+          unchanged.add(integ.id);
+        }
+      });
+    }
+    return stale.filter((i) => !unchanged.has(i.id));
+  }
+
+  async function readAll(all, force) {
+    // Read again only what changed (a push since), unless « Actualiser ».
+    const stale = force ? all : await changedSince(all);
+    if (readJob) readJob.done += all.length - stale.length;
     // By packs of READ_PACK repositories (one GraphQL call for their manifests, then the
     // rest): the page fills as it goes, and what is read is saved now and then.
     const started = Date.now();

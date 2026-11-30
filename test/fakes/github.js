@@ -133,6 +133,7 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     const commitSha = sha(`${treeSha}:${message}`);
     commits.set(commitSha, { tree: treeSha, parents: [repo.refs[branch]], message });
     repo.refs[branch] = commitSha;
+    repo.pushedAt = new Date().toISOString();
     return commitSha;
   };
   // What the dispatched workflows do (overridable per test).
@@ -207,6 +208,7 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     const list = commits.map((message, i) => ({ sha: sha(`${branch}:${message}:${i}`), message, date: new Date(Date.now() + i * 1000).toISOString() }));
     repo.branchInfo[branch] = { commits: list, files };
     repo.refs[branch] = list.at(-1).sha;
+    repo.pushedAt = new Date().toISOString();
     return list;
   };
 
@@ -258,6 +260,17 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     }
     if (method === 'GET' && path === '/user/subscriptions') return { body: [] };
     if (method === 'POST' && path === '/graphql') {
+      // Last push of many repositories (GitHub.reposPushedAt): rN: repository(…) { pushedAt }
+      if (/\{ pushedAt \}/.test(body.query)) {
+        fake.pushedQueries = [...(fake.pushedQueries ?? []), body.variables];
+        if (fake.graphqlDown) return { status: 502, body: { message: 'Bad Gateway' } };
+        const data = {};
+        for (let n = 0; body.variables[`o${n}`] !== undefined; n += 1) {
+          const repo = repoOf(`${body.variables[`o${n}`]}/${body.variables[`n${n}`]}`);
+          data[`r${n}`] = repo && !repo.deleted ? { pushedAt: repo.pushedAt ?? '2026-01-01T00:00:00Z' } : null;
+        }
+        return { body: { data } };
+      }
       // Branches of many repositories (GitHub.readBranches): rN: repository(…) { refs(refPrefix: "refs/heads/" …) … }
       if (/\brefs\(refPrefix: "refs\/heads\/"/.test(body.query)) {
         fake.branchQueries = [...(fake.branchQueries ?? []), body.variables];
@@ -516,6 +529,7 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     if (rest === '/git/refs' && method === 'POST') {
       if (!/^refs\/.+\/.+/.test(body.ref ?? '')) return { status: 422, body: { message: 'Reference name is invalid' } };
       repo.refs[body.ref.replace(/^refs\/heads\//, '')] = body.sha;
+      repo.pushedAt = new Date().toISOString();
       return { status: 201, body: { ref: body.ref } };
     }
     if (/^\/actions\/runs\/\d+\/rerun$/.test(rest) && method === 'POST') {
@@ -546,11 +560,13 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       const name = decodeURIComponent(m[1]);
       if (!(name in repo.refs)) return { status: 422, body: { message: 'Reference does not exist' } };
       delete repo.refs[name];
+      repo.pushedAt = new Date().toISOString();
       delete repo.branchInfo[name];
       return { status: 204, body: '' };
     }
     if ((m = /^\/git\/refs\/heads\/(.+)$/.exec(rest)) && method === 'PATCH') {
       repo.refs[decodeURIComponent(m[1])] = body.sha;
+      repo.pushedAt = new Date().toISOString();
       return { body: { object: { sha: body.sha } } };
     }
 
