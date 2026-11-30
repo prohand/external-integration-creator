@@ -134,7 +134,8 @@ export function installCore(app) {
   // account stays known; without it every repository looked like « mine » and
   // « En collaboration » fell to 0.
   const knownLogins = new Map();
-  async function resolveOwner(userId, { strict = false } = {}) {
+  /** `known`: only an account already known (configured, remembered), never a call to GitHub. */
+  async function resolveOwner(userId, { strict = false, known = false } = {}) {
     const configured = ownerSettingFor(userId);
     if (configured) return configured;
     const token = githubTokenFor(userId);
@@ -148,6 +149,7 @@ export function installCore(app) {
       knownLogins.set(key, saved.login);
       return saved.login;
     }
+    if (known) return null;
     try {
       const { value } = await shortCache.get(`github:user:${key}`, () => ghFor(userId).get('/user'));
       knownLogins.set(key, value.login);

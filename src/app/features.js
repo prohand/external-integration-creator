@@ -4,6 +4,9 @@
 // on the shared `app` object.
 // -----------------------------------------------------------------------------
 
+import { readFileSync } from 'node:fs';
+import { rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Cache } from '../cache.js';
 import { withSource } from '../github.js';
 import { log } from '../log.js';
@@ -15,7 +18,7 @@ import { ApiError } from '../web.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installFeatures(app) {
-  const { alertOutcome, alertQuotas, announceUpdateBatches, config, db, ghFor, groupUpdates, openClaudePr, postClaudeMessage, publisher, realInteg, router, runner, startPublication } = app;
+  const { alertOutcome, alertQuotas, announceUpdateBatches, config, db, ghFor, groupUpdates, openClaudePr, postClaudeMessage, publisher, realInteg, resolveOwner, router, runner, startPublication } = app;
 
   // --- scene triggers, scene actions and widgets (« Mes intégrations ») ---
   // Read from each repository's manifest (Claude's open pull request first).
@@ -96,34 +99,113 @@ export function installFeatures(app) {
     follow: Boolean(integ.featuresFinish?.follow),
   });
 
-  router.get('/api/features', async ({ query }) => {
-    const force = query.get('force') === '1';
-    const list = db.read().integrations.filter((i) => !i.simulate && i.repoCreated);
-    const out = {};
-    // « Actualiser »: what was not found a moment ago is asked again.
-    if (force) for (const integ of list) ghFor(integ.launchedBy?.id).forgetMissing(`/repos/${integ.owner}/${integ.repoName}`);
-    // Only those to read again (the others are still in the 15 minutes cache).
-    const manifests = await withSource('Mes intégrations', () =>
-      baseManifests(list.filter((i) => force || !featuresCache.fresh(`features:${i.id}`))),
-    );
-    // Read again: « Claude sur le dépôt » may have changed just above.
-    const queue = db.read().integrations.filter((i) => !i.simulate && i.repoCreated);
+  // --- reading every repository: in the background, shown as it goes ----------------------
+  // Hundreds of repositories (collaborations) take minutes: the page gets what is known at
+  // once, then asks again while a read runs. Kept on disk: after a restart (update), the
+  // list shows the last values at once while they are read again.
+  const featuresFile = join(config.dataDir, 'features-cache.json');
+  const readErrors = new Map(); // id -> { error, gone } (nothing read)
+  const readWarnings = new Map(); // id -> message (an older value is shown)
+  let readJob = null; // { promise, done, total }
+  try {
+    const saved = JSON.parse(readFileSync(featuresFile, 'utf8'));
+    for (const [id, value, fetchedAt] of Array.isArray(saved?.entries) ? saved.entries : []) {
+      if (typeof id === 'string' && value && typeof fetchedAt === 'number') featuresCache.put(`features:${id}`, value, fetchedAt);
+    }
+  } catch {
+    // first start, or an unreadable file: read from GitHub
+  }
+  async function saveFeatures() {
+    const entries = db.read().integrations
+      .map((i) => [i.id, featuresCache.peek(`features:${i.id}`)])
+      .filter(([, kept]) => kept)
+      .map(([id, kept]) => [id, kept.value, kept.fetchedAt]);
+    const tmp = `${featuresFile}.tmp`;
+    try {
+      await writeFile(tmp, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
+      await rename(tmp, featuresFile);
+    } catch (err) {
+      log.warn(`Cache de Mes intégrations non enregistré : ${err.message}`);
+    }
+  }
+
+  /** Reads the integrations of `stale` (own repositories first), 4 at a time. */
+  async function readAll(stale, force) {
+    const manifests = await withSource('Mes intégrations', () => baseManifests(stale));
+    const queue = stale.map((i) => i.id);
     const worker = async () => {
-      for (let integ = queue.shift(); integ; integ = queue.shift()) {
-        const request = integ.featuresRequest ? { ...integ.featuresRequest, pending: featuresPending(integ) } : null;
-        try {
-          const { value, stale, error } = await featuresOf(integ, { force, baseManifest: manifests.get(integ.id) });
-          out[integ.id] = { ...value, request, ...queueView(integ), finish: finishView(integ), warning: stale ? error.message : null };
-        } catch (err) {
-          // Only for something not found (404, or no manifest): no extra call when GitHub fails (rate limit…).
-          const notFound = !err.status || err.status === 404;
-          const gone = notFound && !ghFor(integ.launchedBy?.id).lowQuota() ? await repoGone(integ).catch(() => false) : false;
-          out[integ.id] = { error: gone ? 'Dépôt introuvable sur GitHub (supprimé ?).' : err.message, gone, request, ...queueView(integ), finish: finishView(integ) };
+      for (let id = queue.shift(); id; id = queue.shift()) {
+        // Read again: « Claude sur le dépôt » may have changed just above.
+        const integ = db.read().integrations.find((i) => i.id === id);
+        if (integ) {
+          try {
+            const { stale: old, error } = await featuresOf(integ, { force, baseManifest: manifests.get(integ.id) });
+            readErrors.delete(id);
+            if (old) readWarnings.set(id, error.message);
+            else readWarnings.delete(id);
+          } catch (err) {
+            // Only for something not found (404, or no manifest): no extra call when GitHub fails (rate limit…).
+            const notFound = !err.status || err.status === 404;
+            const gone = notFound && !ghFor(integ.launchedBy?.id).lowQuota() ? await repoGone(integ).catch(() => false) : false;
+            readErrors.set(id, { error: gone ? 'Dépôt introuvable sur GitHub (supprimé ?).' : err.message, gone });
+          }
         }
+        if (readJob) readJob.done += 1;
       }
     };
     await withSource('Mes intégrations', () => Promise.all(Array.from({ length: 4 }, worker)));
+    await saveFeatures();
+  }
+
+  /** Starts a read of what is not fresh (everything with `force`), unless one runs. */
+  function startRead(list, force, owner) {
+    if (readJob) return readJob;
+    const own = (i) => !owner || String(i.owner).toLowerCase() === owner.toLowerCase();
+    const stale = list.filter((i) => force || !featuresCache.fresh(`features:${i.id}`)).sort((a, b) => Number(own(b)) - Number(own(a)));
+    if (!stale.length) return null;
+    const job = { done: 0, total: stale.length };
+    job.promise = readAll(stale, force)
+      .catch((err) => log.warn(`Lecture de Mes intégrations interrompue : ${err.message}`))
+      .finally(() => {
+        if (readJob === job) readJob = null;
+      });
+    readJob = job;
+    return job;
+  }
+
+  /** What is known of each integration (no call to GitHub). */
+  function featuresView(list) {
+    const out = {};
+    for (const integ of list) {
+      const request = integ.featuresRequest ? { ...integ.featuresRequest, pending: featuresPending(integ) } : null;
+      const kept = featuresCache.peek(`features:${integ.id}`);
+      const failed = readErrors.get(integ.id);
+      if (kept) out[integ.id] = { ...kept.value, request, ...queueView(integ), finish: finishView(integ), warning: readWarnings.get(integ.id) ?? null };
+      else if (failed) out[integ.id] = { ...failed, request, ...queueView(integ), finish: finishView(integ) };
+    }
     return out;
+  }
+
+  // ?progress=1 (the page): answers within a few seconds with { features, progress }, the
+  // rest being read meanwhile. Without it: waits for the whole read (scripts, tests).
+  router.get('/api/features', async ({ query, auth: who }) => {
+    const force = query.get('force') === '1';
+    const progress = query.get('progress') === '1';
+    const list = db.read().integrations.filter((i) => !i.simulate && i.repoCreated);
+    // « Actualiser »: what was not found a moment ago is asked again.
+    if (force) for (const integ of list) ghFor(integ.launchedBy?.id).forgetMissing(`/repos/${integ.owner}/${integ.repoName}`);
+    // Own repositories read first: the account of the token if already known (no call for it).
+    const owner = who?.user ? await resolveOwner(who.user.id, { known: true }).catch(() => null) : null;
+    const job = startRead(list, force, owner);
+    if (job && !progress) await job.promise;
+    else if (job) {
+      let timer;
+      await Promise.race([job.promise, new Promise((r) => { timer = setTimeout(r, 3000); })]);
+      clearTimeout(timer);
+    }
+    const features = featuresView(db.read().integrations.filter((i) => !i.simulate && i.repoCreated));
+    if (!progress) return features;
+    return { features, progress: readJob ? { done: readJob.done, total: readJob.total } : null };
   });
 
   // « Demander à Claude »: CLAUDE.md gets the rules, then an @claude message on the tracking issue.

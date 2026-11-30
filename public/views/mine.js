@@ -13,19 +13,36 @@ import { branchesSummary, branchesToSort, deleteBranches, loadBranches, renderBr
 import { onServices, serviceProblem } from './services.js';
 import { hm as hourMinute, onQuota, openQuotaPop, quotaShort } from './quota.js';
 
+let featuresTimer = null;
+
+/**
+ * Features of the repositories. The server answers within a few seconds with what it
+ * knows, and reads the rest in the background (hundreds of repositories take minutes):
+ * asked again every 4 seconds while it reads, the progress shown above the list.
+ */
 export async function loadMineFeatures({ force = false, again = false } = {}) {
   if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
+  clearTimeout(featuresTimer);
   try {
-    mine.features = await api(`features${force ? '?force=1' : ''}`);
+    const { features, progress } = await api(`features?progress=1${force ? '&force=1' : ''}`);
+    mine.features = features;
+    mine.featuresProgress = progress;
     mine.featuresError = null;
   } catch (err) {
     mine.featuresError = err.message;
+    mine.featuresProgress = null;
   }
-  // A repository created while the page loaded has no answer yet: asked once more a bit
-  // later (only it is read, the others are kept by the server), then « non lu ».
-  const unread = mine.list.filter((i) => !i.simulate && i.repoCreated && !mine.features[i.id]);
-  mine.featuresUnread = again || mine.featuresError ? new Set(unread.map((i) => i.id)) : new Set();
-  if (unread.length && !again && !mine.featuresError) setTimeout(() => loadMineFeatures({ again: true }), 15_000);
+  const onPage = () => location.hash.startsWith('#/mes-integrations');
+  if (mine.featuresProgress) {
+    mine.featuresUnread = new Set();
+    featuresTimer = setTimeout(() => onPage() && loadMineFeatures(), 4000);
+  } else {
+    // A repository created while the page loaded has no answer yet: asked once more a bit
+    // later (only it is read, the others are kept by the server), then « non lu ».
+    const unread = mine.list.filter((i) => !i.simulate && i.repoCreated && !mine.features[i.id]);
+    mine.featuresUnread = again || mine.featuresError ? new Set(unread.map((i) => i.id)) : new Set();
+    if (unread.length && !again && !mine.featuresError) featuresTimer = setTimeout(() => onPage() && loadMineFeatures({ again: true }), 15_000);
+  }
   renderMineList();
 }
 
