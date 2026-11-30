@@ -99,8 +99,8 @@ export function statTiles(items) {
   return h(
     'dl',
     { class: 'stat-tiles' },
-    items.filter(Boolean).map(({ label, value, tone }) =>
-      h('div', { class: `stat-tile${tone ? ` stat-${tone}` : ''}` }, h('dt', {}, label), h('dd', {}, value)),
+    items.filter(Boolean).map(({ label, value, tone, hint }) =>
+      h('div', { class: `stat-tile${tone ? ` stat-${tone}` : ''}` }, h('dt', {}, label), h('dd', {}, value), hint ? h('p', { class: 'stat-hint' }, hint) : null),
     ),
   );
 }

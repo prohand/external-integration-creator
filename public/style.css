@@ -1910,17 +1910,67 @@ code.secret {
   font-size: 0.85rem;
 }
 
-/* « Qui utilise les appels GitHub ? » (Réglages): numbers lined up on the right. */
-.calls-panel {
+/* Réglages: « Quotas GitHub », one bar per quota, then who used the REST calls. */
+.quota-panel {
   margin: 0 0 1.25rem;
 }
 
-.calls-panel summary {
+.quota-panel h2 {
+  margin: 0 0 0.25rem;
+}
+
+.quota-panel > p {
+  margin: 0 0 0.75rem;
+}
+
+.quota-row {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.quota-row p {
+  margin: 0.3rem 0 0;
+}
+
+.quota-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-bar {
+  height: 6px;
+  margin-top: 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+}
+
+.quota-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--free);
+}
+
+.quota-row.is-low .quota-bar span {
+  background: var(--progress);
+}
+
+.calls-details {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+
+.calls-details summary {
   cursor: pointer;
 }
 
-.calls-panel > p {
-  margin: 0.75rem 0 0.5rem;
+.calls-details > p {
+  margin: 0.6rem 0 0.4rem;
 }
 
 .calls-table {
@@ -2315,6 +2365,13 @@ fieldset > p {
   border-radius: 50%;
   background: var(--tone);
   display: var(--tone-display, none);
+}
+
+.stat-hint {
+  margin: 0.2rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .stat-ok {
