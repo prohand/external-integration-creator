@@ -16,6 +16,11 @@ import { ApiError } from '../web.js';
 // Read with GraphQL (own quota), 20 repositories a call: kept 30 minutes, « Actualiser » forces.
 const BRANCHES_TTL_MS = 30 * 60_000;
 const READ_BRANCHES_PACK = 20; // repositories per GraphQL call
+// Past BRANCHES_TTL_MS, a repository is read again only if it got a push since (its date
+// asked to GitHub, 50 repositories a call); read again anyway once a day.
+const FULL_READ_MS = 24 * 3600_000;
+// Clocks of GitHub and of the server: a push this close to the read counts as « since ».
+const CLOCK_SLACK_MS = 5 * 60_000;
 // Branches deleted per call of « Supprimer la sélection » (the page sends the rest after: no long request).
 export const DELETE_BATCH_MAX = 25;
 // Branches of one deletion in the background (the page follows it).
@@ -51,8 +56,8 @@ export function installBranches(app) {
   const branchesFile = join(config.dataDir, 'branches-cache.json');
   try {
     const saved = JSON.parse(readFileSync(branchesFile, 'utf8'));
-    for (const [id, at, value] of Array.isArray(saved?.entries) ? saved.entries : []) {
-      if (typeof id === 'string' && typeof at === 'number' && value?.branches) known.set(id, { at, value });
+    for (const [id, at, value, readAt] of Array.isArray(saved?.entries) ? saved.entries : []) {
+      if (typeof id === 'string' && typeof at === 'number' && value?.branches) known.set(id, { at, readAt: typeof readAt === 'number' ? readAt : at, value });
     }
   } catch {
     // first start, or an unreadable file: read from GitHub
@@ -60,7 +65,7 @@ export function installBranches(app) {
   async function saveBranches() {
     const tmp = `${branchesFile}.tmp`;
     try {
-      await writeFile(tmp, JSON.stringify({ version: 1, entries: [...known].map(([id, { at, value }]) => [id, at, value]) }), { mode: 0o600 });
+      await writeFile(tmp, JSON.stringify({ version: 1, entries: [...known].map(([id, { at, value, readAt }]) => [id, at, value, readAt ?? at]) }), { mode: 0o600 });
       await rename(tmp, branchesFile);
     } catch (err) {
       log.warn(`Cache des branches non enregistré : ${err.message}`);
@@ -69,7 +74,11 @@ export function installBranches(app) {
 
   const isStale = (integ) => !(Date.now() - (known.get(integ.id)?.at ?? 0) < BRANCHES_TTL_MS);
 
-  /** Branches of `list` not read for 30 minutes (all with `force`), by packs of 20 (one GraphQL call each). */
+  /**
+   * Branches of `list` not checked for 30 minutes (all with `force`). A repository read less
+   * than a day ago is read again only if it got a push since (its date: one cheap GraphQL
+   * call per 50); the others by packs of 20 (one GraphQL call each).
+   */
   async function readMissing(list, force, onPack = () => {}) {
     const stale = list.filter((i) => force || isStale(i));
     const byClient = new Map();
@@ -79,11 +88,30 @@ export function installBranches(app) {
       byClient.get(gh).push(integ);
     }
     for (const [gh, group] of byClient) {
-      for (let at = 0; at < group.length; at += READ_BRANCHES_PACK) {
-        const pack = group.slice(at, at + READ_BRANCHES_PACK);
-        const read = gh.token ? await gh.readBranches(pack.map((i) => ({ owner: i.owner, repo: i.repoName, base: base(i) }))).catch(() => []) : [];
+      if (!gh.token) continue;
+      // Read less than a day ago: is there a push since?
+      const recent = force ? [] : group.filter((i) => Date.now() - (known.get(i.id)?.readAt ?? 0) < FULL_READ_MS);
+      const toRead = group.filter((i) => !recent.includes(i));
+      if (recent.length) {
+        const pushed = await gh.reposPushedAt(recent.map((i) => ({ owner: i.owner, repo: i.repoName }))).catch(() => []);
+        let unchanged = 0;
+        recent.forEach((integ, n) => {
+          const kept = known.get(integ.id);
+          if (pushed[n] !== undefined && kept && pushed[n] < kept.readAt - CLOCK_SLACK_MS) {
+            known.set(integ.id, { ...kept, at: Date.now() }); // nothing pushed: still right
+            unchanged += 1;
+          } else {
+            toRead.push(integ);
+          }
+        });
+        if (unchanged) onPack(unchanged);
+      }
+      for (let at = 0; at < toRead.length; at += READ_BRANCHES_PACK) {
+        const pack = toRead.slice(at, at + READ_BRANCHES_PACK);
+        const read = await gh.readBranches(pack.map((i) => ({ owner: i.owner, repo: i.repoName, base: base(i) }))).catch(() => []);
+        const now = Date.now();
         pack.forEach((integ, n) => {
-          if (read[n]) known.set(integ.id, { at: Date.now(), value: read[n] });
+          if (read[n]) known.set(integ.id, { at: now, readAt: now, value: read[n] });
         });
         onPack(pack.length);
       }

@@ -66,3 +66,65 @@ test('features: read by packs of 20 repositories (one GraphQL call each), the pa
     await world.close();
   }
 });
+
+test('after a restart: only the repositories pushed since are read again (branches and features)', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const world = await startWorld();
+  const gh = world.github;
+  const restart = async (fn) => {
+    const app = createApp({ config: world.app.config, db: world.app.db });
+    await app.auth.init();
+    await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+    try {
+      return await fn(`http://127.0.0.1:${app.server.address().port}/api`);
+    } finally {
+      app.server.closeAllConnections();
+      await new Promise((resolve) => app.server.close(resolve));
+    }
+  };
+  try {
+    const { body } = await world.call('POST', 'launches', { ...FORM, simulate: false });
+    await world.settle(body.id);
+    const repo = gh.repos.get('alice/gladys-oral-b');
+    repo.refs['old/x'] = repo.refs.main;
+    await world.call('GET', 'features?force=1');
+    await world.call('GET', 'branches?force=1');
+
+    // Caches older than their 30 / 15 minutes, read 10 minutes ago in full; last push an hour ago.
+    const dir = world.app.config.dataDir;
+    const age = (file, shape) => {
+      const saved = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+      saved.entries = saved.entries.map(shape);
+      writeFileSync(join(dir, file), JSON.stringify(saved));
+    };
+    const oldened = () => {
+      const now = Date.now();
+      age('branches-cache.json', ([id, , value]) => [id, now - 3600_000, value, now - 600_000]);
+      age('features-cache.json', ([id, value]) => [id, { ...value, checkedAt: new Date(now - 600_000).toISOString() }, now - 3600_000]);
+    };
+    repo.pushedAt = new Date(Date.now() - 3600_000).toISOString();
+    oldened();
+    const counts = () => [gh.branchQueries?.length ?? 0, gh.fileQueries?.length ?? 0, gh.pushedQueries?.length ?? 0];
+    let before = counts();
+    await restart(async (api) => {
+      await (await fetch(`${api}/features`)).json();
+      await (await fetch(`${api}/branches`)).json();
+    });
+    let after = counts();
+    assert.deepEqual([after[0] - before[0], after[1] - before[1]], [0, 0], 'nothing pushed: nothing read again');
+    assert.equal(after[2] - before[2], 2, 'only the dates of the last push (features, branches)');
+
+    // A push since: read again.
+    gh.pushBranch('alice/gladys-oral-b', 'claude/new', ['feat: x'], []);
+    oldened();
+    before = counts();
+    await restart(async (api) => {
+      const branches = await (await fetch(`${api}/branches`)).json();
+      assert.ok(branches[body.id].branches.some((b) => b.name === 'claude/new'));
+    });
+    after = counts();
+    assert.equal(after[0] - before[0], 1, 'the pushed repository read again');
+  } finally {
+    await world.close();
+  }
+});

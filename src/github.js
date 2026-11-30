@@ -225,6 +225,8 @@ export const READ_FILES_CHUNK = 40;
 // Repositories per GraphQL call of readBranches, and branches read in each.
 export const READ_BRANCHES_CHUNK = 20;
 export const BRANCHES_PER_REPO = 30;
+// Repositories per GraphQL call of reposPushedAt (one date each).
+export const PUSHED_AT_CHUNK = 50;
 
 export class GitHub {
   constructor({ apiUrl, token, dryRun = false, timeoutMs = 20_000, onSimulated, etags = true, onlyGladys = false, allowRepos = [], source = null, secondaryWaitMs = SECONDARY_WAIT_MS } = {}) {
@@ -628,6 +630,47 @@ export class GitHub {
             pr: b.associatedPullRequests?.nodes?.[0] ?? null,
           }));
         out[i] = { total: Math.max(0, (refs.totalCount ?? branches.length + 1) - 1), branches };
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Last push of many repositories (any branch: Claude's work, a merge, a new or deleted
+   * branch), read together with GraphQL: 50 repositories per call, the cheapest query.
+   * @param {{ owner: string, repo: string }[]} items
+   * @returns {Promise<(number|undefined)[]>} for each item: the time (ms), or undefined (not known).
+   */
+  async reposPushedAt(items) {
+    const out = new Array(items.length).fill(undefined);
+    if (this.dryRun) return out;
+    const allowed = [];
+    items.forEach((item, i) => {
+      try {
+        this.guard('GET', `/repos/${item.owner}/${item.repo}`);
+        allowed.push(i);
+      } catch {
+        // refused by the app's rule
+      }
+    });
+    for (let at = 0; at < allowed.length; at += PUSHED_AT_CHUNK) {
+      const chunk = allowed.slice(at, at + PUSHED_AT_CHUNK);
+      const variables = {};
+      const fields = chunk.map((i, n) => {
+        variables[`o${n}`] = items[i].owner;
+        variables[`n${n}`] = items[i].repo;
+        return `r${n}: repository(owner: $o${n}, name: $n${n}) { pushedAt }`;
+      });
+      const params = chunk.map((_, n) => `$o${n}: String!, $n${n}: String!`).join(', ');
+      let data;
+      try {
+        data = await this.graphql(`query(${params}) { ${fields.join(' ')} }`, variables, { partial: true });
+      } catch {
+        continue; // not known: read as before
+      }
+      chunk.forEach((i, n) => {
+        const t = Date.parse(data[`r${n}`]?.pushedAt ?? '');
+        if (Number.isFinite(t)) out[i] = t;
       });
     }
     return out;
