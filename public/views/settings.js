@@ -2,7 +2,7 @@
 // Settings page.
 // -----------------------------------------------------------------------------
 
-import { api, ask, errorBox, field, formatDate, h, loading, notify, pageHead, setView, statTiles } from '../ui.js';
+import { api, ask, errorBox, field, formatDate, h, loading, navId, notify, pageHead, setView, statTiles } from '../ui.js';
 import { authDisabled, claudeGenerator, claudeTester, isAdmin } from '../auth.js';
 import { forumAccount } from '../forum-account.js';
 import { renderChecks, state } from './shared.js';
@@ -156,6 +156,7 @@ function githubPanel(s) {
 }
 
 export async function showSettings() {
+  const nav = navId();
   closeStream();
   setView(pageHead({ title: 'Réglages communs' }), loading());
   let settings;
@@ -163,9 +164,10 @@ export async function showSettings() {
     // The status too: its GitHub calls and quotas change all the time (read at login otherwise).
     [settings, state.status] = await Promise.all([api('settings'), api('status').catch(() => state.status)]);
   } catch (err) {
-    setView(pageHead({ title: 'Réglages communs' }), errorBox(err.message));
+    if (nav === navId()) setView(pageHead({ title: 'Réglages communs' }), errorBox(err.message));
     return;
   }
+  if (nav !== navId()) return; // another page opened meanwhile
   const s = state.status;
   const admin = isAdmin();
   const values = {};

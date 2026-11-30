@@ -3,11 +3,12 @@
 // recovery code), first setup, "Mon compte" and "Utilisateurs" pages.
 // -----------------------------------------------------------------------------
 
-import { api, ask, errorBox, field, formatDate, h, icon, loading, notify, pageHead, setLoggedOutHandler, setView, statTiles } from './ui.js';
+import { api, ask, errorBox, field, formatDate, h, icon, loading, navId, notify, pageHead, setAuthView, setLoggedOutHandler, setView, statTiles } from './ui.js';
 import { qrSvg } from './qr.js';
 import { forumAccount } from './forum-account.js';
+import { state } from './views/shared.js';
 
-const auth = { me: null, onReady: null };
+const auth = { me: null, onReady: null, onLeave: null };
 
 export const currentUser = () => auth.me?.user ?? null;
 export const isAdmin = () => currentUser()?.role === 'admin';
@@ -198,6 +199,7 @@ function renderUserBox() {
 }
 
 async function logout() {
+  auth.onLeave?.(); // live streams closed, the pending answers not drawn
   await api('auth/logout', { method: 'POST' }).catch(() => {});
   auth.me = null;
   location.hash = '#/';
@@ -206,20 +208,23 @@ async function logout() {
 
 /**
  * Entry point: decides between setup, login, forced steps and the app.
- * `onReady` starts the app once the user is fully logged in.
+ * `onReady` starts the app once the user is fully logged in; `onLeave` clears what
+ * the app shows at logout (or when the session expires).
  */
-export async function authStart(onReady) {
+export async function authStart(onReady, onLeave) {
   if (onReady) auth.onReady = onReady;
+  if (onLeave) auth.onLeave = onLeave;
   setLoggedOutHandler(() => {
     if (auth.me?.user) {
       auth.me = null;
+      auth.onLeave?.();
       showLogin('Session expirée : reconnectez-vous.');
     }
   });
   try {
     await refreshMe();
   } catch (err) {
-    setView(errorBox(err.message));
+    setAuthView(errorBox(err.message));
     return;
   }
   if (auth.me.needsSetup) return showSetup();
@@ -240,7 +245,7 @@ async function loggedIn(result) {
 function authCard(title, ...children) {
   setLoggedOut(true);
   renderUserBox();
-  setView(
+  setAuthView(
     h(
       'section',
       { class: 'auth-card' },
@@ -466,7 +471,7 @@ function totpSetup(box, onEnabled) {
   withPassword((body) => api('account/totp/setup', { method: 'POST', body }))
     .then((setup) => {
       if (!setup) return box.replaceChildren();
-      const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 7, required: true, class: 'otp' });
+      const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 7, required: true, class: 'otp', 'aria-label': 'Code à 6 chiffres de l’application' });
       box.replaceChildren(
         h(
           'div',
@@ -556,7 +561,7 @@ function mfaSection(account, { onChange, forced = false }) {
   );
 
   // Passkeys.
-  const name = h('input', { type: 'text', placeholder: 'Nom (ex. Téléphone, YubiKey)', maxlength: 60 });
+  const name = h('input', { type: 'text', placeholder: 'Nom (ex. Téléphone, YubiKey)', 'aria-label': 'Nom de la clé d’accès', maxlength: 60 });
   const addPasskey = async (button) => {
     button.disabled = true;
     await run(async () => {
@@ -899,6 +904,7 @@ function githubSection(account, refresh) {
     autocomplete: 'off',
     spellcheck: 'false',
     placeholder: account.githubTokenSet ? `Réglé (${account.githubTokenHint}) : collez-en un autre pour le remplacer` : 'github_pat_…',
+    'aria-label': 'Jeton GitHub personnel',
   });
   const owner = h('input', { type: 'text', value: account.githubOwner, spellcheck: 'false', placeholder: 'Vide = le compte du jeton (ou le compte commun)' });
   const save = async (body) => {
@@ -970,6 +976,7 @@ function claudeSection(account, refresh) {
     autocomplete: 'off',
     spellcheck: 'false',
     placeholder: account.claudeTokenSet ? 'Réglé : collez-en un autre pour le remplacer' : 'Collez le jeton de « claude setup-token »',
+    'aria-label': 'Jeton Claude personnel',
   });
   const save = async (token) => {
     message.replaceChildren();
@@ -1049,17 +1056,21 @@ export async function showAccount() {
     return setView(pageHead({ title: 'Mon compte' }), h('div', { class: 'alert alert-info' }, 'Comptes désactivés (NO_PASSWORD=true) : c’est le reverse proxy qui authentifie.'));
   }
   const head = pageHead({ title: 'Mon compte', intro: 'Vos réglages à vous : sécurité, jetons GitHub et Claude, compte du forum et sessions.' });
+  const nav = navId();
   setView(head, loading());
   let account;
   try {
     account = await api('account');
   } catch (err) {
-    return setView(head, errorBox(err.message));
+    return nav === navId() ? setView(head, errorBox(err.message)) : undefined;
   }
+  if (nav !== navId()) return undefined; // another page opened meanwhile
   const refresh = async () => {
     await refreshMe().catch(() => {});
+    // The personal tokens change what the other pages offer (launch, Claude…).
+    state.status = await api('status').catch(() => state.status);
     renderUserBox();
-    showAccount();
+    if (nav === navId()) showAccount();
   };
   return setView(
     head,
@@ -1091,14 +1102,16 @@ export async function showUsers(notice) {
   }
   if (!isAdmin()) return setView(pageHead({ title: 'Utilisateurs' }), errorBox('Réservé aux administrateurs.'));
   const head = pageHead({ title: 'Utilisateurs', intro: 'Comptes, rôles, règles de sécurité et journal des actions sensibles.' });
+  const nav = navId();
   setView(head, loading());
   let data;
   let audit;
   try {
     [data, audit] = await Promise.all([api('users'), api('users/audit')]);
   } catch (err) {
-    return setView(head, errorBox(err.message));
+    return nav === navId() ? setView(head, errorBox(err.message)) : undefined;
   }
+  if (nav !== navId()) return undefined; // another page opened meanwhile
   const me = currentUser();
   const message = h('div', { class: 'notice' }, notice ?? null);
   // The page is redrawn after each change: the notice goes into the new one.

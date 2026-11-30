@@ -4,7 +4,7 @@
 // from what the server already keeps on each integration (no call to GitHub).
 // -----------------------------------------------------------------------------
 
-import { api, extLink, formatDate, h } from '../ui.js';
+import { api, extLink, formatDate, h, isLoggedOut } from '../ui.js';
 import { readPref, writePref } from './shared.js';
 import { claudeStopped, mine, renderMineList, retryClaude } from './mine-list.js';
 
@@ -163,7 +163,7 @@ export function followRequests() {
   if (!active) return;
   timer = setTimeout(async () => {
     timer = null;
-    if (!location.hash.startsWith('#/mes-integrations')) return;
+    if (!location.hash.startsWith('#/mes-integrations') || isLoggedOut()) return;
     try {
       mine.list = await api('launches');
       renderMineList();

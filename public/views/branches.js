@@ -3,7 +3,7 @@
 // « À faire » and its detail), with « Ouvrir la PR » and « Supprimer ».
 // -----------------------------------------------------------------------------
 
-import { api, ask, extLink, formatDate, h, notify, notifyError } from '../ui.js';
+import { api, ask, extLink, formatDate, h, isLoggedOut, notify, notifyError } from '../ui.js';
 import { mine } from './mine-list.js';
 import { updateTodo } from './mine.js';
 
@@ -27,7 +27,7 @@ export async function loadBranches({ force = false } = {}) {
   } catch {
     mine.branchesProgress = null; // out of reach: what was known stays, the next visit asks again
   }
-  if (mine.branchesProgress && location.hash.startsWith('#/mes-integrations')) branchesTimer = setTimeout(() => loadBranches(), 5000);
+  if (mine.branchesProgress && location.hash.startsWith('#/mes-integrations') && !isLoggedOut()) branchesTimer = setTimeout(() => loadBranches(), 5000);
   updateTodo();
 }
 
@@ -151,7 +151,7 @@ export async function followDeletion() {
     const wasRunning = mine.deleteJob && !mine.deleteJob.finishedAt;
     mine.deleteJob = job;
     if (job && !job.finishedAt) {
-      if (location.hash.startsWith('#/mes-integrations')) deletionTimer = setTimeout(followDeletion, 1500);
+      if (location.hash.startsWith('#/mes-integrations') && !isLoggedOut()) deletionTimer = setTimeout(followDeletion, 1500);
     } else if (job && wasRunning) {
       // Just over: the result, then the branches read again.
       const lines = job.kept.slice(0, 8).map((r) => `✗ ${r.repo} · ${r.branch} : ${r.message ?? r.outcome}`);

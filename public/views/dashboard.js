@@ -2,7 +2,7 @@
 // Dashboard: the ideas of the tracker in columns, the batch bar.
 // -----------------------------------------------------------------------------
 
-import { api, ask, errorBox, extLink, formatDate, h, notify, notifyError, pageHead, setView } from '../ui.js';
+import { api, ask, errorBox, extLink, formatDate, h, navId, notify, notifyError, pageHead, setView } from '../ui.js';
 import { BATCH_MAX, categoryLabel, defaultRepoName, normalize, state, writePref } from './shared.js';
 
 // --- dashboard -----------------------------------------------------------------
@@ -329,13 +329,18 @@ function renderDashboard() {
       class: 'button',
       type: 'button',
       onclick: async (e) => {
-        e.target.disabled = true;
-        e.target.textContent = 'Actualisation…';
+        const button = e.currentTarget;
+        const nav = navId();
+        button.disabled = true;
+        button.textContent = 'Actualisation…';
         try {
           state.dashboard = await api('refresh', { method: 'POST' });
-          renderDashboard();
+          if (nav === navId()) renderDashboard();
         } catch (err) {
-          setView(errorBox(err.message));
+          // The tracker read last time stays on screen.
+          notifyError(`Actualisation impossible : ${err.message}`);
+          button.disabled = false;
+          button.textContent = 'Actualiser';
         }
       },
     },
@@ -511,17 +516,22 @@ function resetLimits() {
 }
 
 export async function showDashboard() {
+  const nav = navId();
   if (!state.dashboard) {
     setView(h('p', { class: 'muted' }, 'Lecture du tracker…'));
+    let data;
     try {
-      state.dashboard = await api('dashboard');
+      data = await api('dashboard');
     } catch (err) {
+      if (nav !== navId()) return;
       setView(
         errorBox(err.message),
         h('button', { class: 'button', type: 'button', onclick: showDashboard }, 'Réessayer'),
       );
       return;
     }
+    if (nav !== navId()) return; // another page opened meanwhile
+    state.dashboard = data;
   }
   renderDashboard();
 }

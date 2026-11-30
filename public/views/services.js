@@ -3,7 +3,7 @@
 // the left menu on every page, and what the other pages say when it goes wrong.
 // -----------------------------------------------------------------------------
 
-import { api, h } from '../ui.js';
+import { api, h, isLoggedOut } from '../ui.js';
 import { state } from './shared.js';
 
 const NAMES = { github: 'GitHub', claude: 'Claude' };
@@ -77,11 +77,13 @@ function render() {
 
 /** Reads the state now, then every 5 minutes. */
 export async function loadServices() {
+  if (isLoggedOut()) return; // read again at the next login
   try {
     state.services = await api('services');
   } catch {
     // the app itself out of reach: the next read says it
   }
+  if (isLoggedOut()) return;
   render();
   for (const fn of listeners) fn();
   clearTimeout(timer);

@@ -3,7 +3,7 @@
 // the reminders and the forum batches.
 // -----------------------------------------------------------------------------
 
-import { api, ask, errorBox, extLink, formatDate, h, icon, loading, notify, notifyError, pageHead, setView } from '../ui.js';
+import { api, ask, errorBox, extLink, formatDate, h, icon, isLoggedOut, loading, navId, notify, notifyError, pageHead, setView } from '../ui.js';
 import { authDisabled } from '../auth.js';
 import { OVERALL_LABELS, state, statusBadge } from './shared.js';
 import { closeStream } from './dev.js';
@@ -33,7 +33,7 @@ export async function loadMineFeatures({ force = false, again = false } = {}) {
     mine.featuresError = err.message;
     mine.featuresProgress = null;
   }
-  const onPage = () => location.hash.startsWith('#/mes-integrations');
+  const onPage = () => location.hash.startsWith('#/mes-integrations') && !isLoggedOut();
   if (mine.featuresProgress) {
     mine.featuresUnread = new Set();
     featuresTimer = setTimeout(() => onPage() && loadMineFeatures(), 4000);
@@ -48,6 +48,7 @@ export async function loadMineFeatures({ force = false, again = false } = {}) {
 }
 
 export async function showMine() {
+  const nav = navId();
   closeStream();
   closeImport();
   const refreshButton = h(
@@ -92,16 +93,20 @@ export async function showMine() {
   );
   const head = () => pageHead({ title: 'Mes intégrations', actions: [refreshButton, importButton], meta: h('span', { id: 'mine-meta' }) });
   setView(head(), loading());
+  let list;
   try {
-    mine.list = await api('launches');
+    list = await api('launches');
   } catch (err) {
-    setView(head(), errorBox(err.message));
+    if (nav === navId()) setView(head(), errorBox(err.message));
     return;
   }
+  if (nav !== navId()) return; // another page opened meanwhile
   // Owner unknown (GitHub did not answer at login): asked again, or the « Les miens » filter would keep everything.
   if (!state.status?.owner) state.status = await api('status').catch(() => state.status);
-  mine.owner = state.status?.owner ?? null;
   const batches = await api('batches').catch(() => []);
+  if (nav !== navId()) return;
+  mine.list = list;
+  mine.owner = state.status?.owner ?? null;
   const batchList = batches.length
     ? h('section', { class: 'panel' },
         h('h2', {}, 'Lots récents'),
@@ -272,7 +277,7 @@ function batchSection(kind, batch, info) {
   const someReady = batch.pending.some((p) => !p.waiting);
   const checkedFirst = (p) => !p.waiting || !someReady;
   const chosen = new Set(batch.pending.filter(checkedFirst).map((p) => p.id));
-  const text = h('textarea', { rows: Math.min(14, 4 + batch.pending.length), spellcheck: 'true' });
+  const text = h('textarea', { rows: Math.min(14, 4 + batch.pending.length), spellcheck: 'true', 'aria-label': 'Message à poster sur le forum' });
   text.value = batch.message;
   const result = h('div');
   const post = h(
