@@ -212,3 +212,28 @@ test('PWA: the web manifest and its icons are served, also under BASE_PATH', asy
     }
   }
 });
+
+test('a request body that does not arrive in time is refused (408)', async () => {
+  const { PassThrough } = await import('node:stream');
+  const { readJsonBody } = await import('../src/web.js');
+  const req = new PassThrough();
+  req.headers = { 'content-type': 'application/json' };
+  req.write('{'); // one byte, then nothing
+  await assert.rejects(() => readJsonBody(req, 1000, 50), (err) => err.status === 408);
+});
+
+test('a live stream is closed once its session is no longer valid', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { Hub } = await import('../src/sse.js');
+  const hub = new Hub({ pingMs: 10 });
+  const req = new EventEmitter();
+  const res = Object.assign(new EventEmitter(), { writeHead() {}, write() {}, ended: false, end() { this.ended = true; } });
+  let valid = true;
+  hub.open(req, res, 'launch:x', [], { allowed: () => valid });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(res.ended, false);
+  valid = false; // logged out, session revoked, account disabled…
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(res.ended, true);
+  assert.equal(hub.count('launch:x'), 0);
+});

@@ -12,8 +12,11 @@ export class Hub {
     this.listeners = new Set(); // (channel, count) => void
   }
 
-  /** Opens an SSE stream on `res` and subscribes it to `channel`. */
-  open(req, res, channel, initial = []) {
+  /**
+   * Opens an SSE stream on `res` and subscribes it to `channel`. `allowed()`: checked at
+   * each ping; when it says no (session ended, account disabled), the stream is closed.
+   */
+  open(req, res, channel, initial = [], { allowed = null } = {}) {
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-cache, no-transform',
@@ -32,8 +35,18 @@ export class Hub {
     set.add(res);
     this.notify(channel);
 
-    const ping = setInterval(() => res.write(': ping\n\n'), this.pingMs);
+    let closed = false;
+    const ping = setInterval(() => {
+      if (allowed && !allowed()) {
+        close();
+        res.end();
+        return;
+      }
+      res.write(': ping\n\n');
+    }, this.pingMs);
     const close = () => {
+      if (closed) return;
+      closed = true;
       clearInterval(ping);
       set.delete(res);
       if (!set.size) this.channels.delete(channel);

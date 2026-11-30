@@ -17,7 +17,7 @@ import { REAL_LAUNCH_READY, card } from './shared.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installLaunches(app) {
-  const { BATCHES, announceReserve, board, checkBeforeAnnounce, checkReference, claudeSource, claudeTokenFor, config, db, depsFor, forumAuto, forumOf, forumTopicId, githubSource, githubTokenFor, hub, publisher, resolveOwner, router, runner, shortCache, willAnnounce } = app;
+  const { BATCHES, announceReserve, auth, board, checkBeforeAnnounce, checkReference, claudeSource, claudeTokenFor, config, db, depsFor, forumAuto, forumOf, forumTopicId, githubSource, githubTokenFor, hub, publisher, resolveOwner, router, runner, shortCache, willAnnounce } = app;
   // Defined by a part installed later: looked up when called.
   const claudeOptions = (...args) => app.claudeOptions(...args);
 
@@ -356,7 +356,7 @@ export function installLaunches(app) {
 
   router.get('/api/launches/:id/events', ({ req, res, params }) => {
     const integ = runner.view(runner.find(params.id));
-    hub.open(req, res, channelOf(params.id), [{ event: 'launch', data: integ }]);
+    hub.open(req, res, channelOf(params.id), [{ event: 'launch', data: integ }], { allowed: () => Boolean(auth.authenticate(req, { touch: false })) });
   });
 
   router.post('/api/launches/:id/steps/:step/retry', ({ params }) => {

@@ -304,9 +304,12 @@ export class AuthService {
     return user;
   }
 
-  /** Never removes, disables or demotes the last active administrator. */
-  checkLastAdmin(id, change) {
-    const admins = this.users().filter((u) => u.role === 'admin' && !u.disabled);
+  /**
+   * Never removes, disables or demotes the last active administrator. Checked again
+   * inside the write (`state`): two changes sent at once cannot both pass.
+   */
+  checkLastAdmin(id, change, state = this.state) {
+    const admins = (state.users ?? []).filter((u) => u.role === 'admin' && !u.disabled);
     if (admins.length === 1 && admins[0].id === id) {
       throw new ApiError(409, `Impossible : c’est le dernier administrateur actif (${change}).`);
     }
@@ -320,7 +323,10 @@ export class AuthService {
     if ((role !== undefined && role !== 'admin' && user.role === 'admin') || disabled === true) {
       this.checkLastAdmin(id, role !== undefined && role !== 'admin' ? 'changement de rôle' : 'désactivation');
     }
-    await this.updateUser(id, (u) => {
+    await this.updateUser(id, (u, s) => {
+      if ((role !== undefined && role !== 'admin' && u.role === 'admin') || disabled === true) {
+        this.checkLastAdmin(id, role !== undefined && role !== 'admin' ? 'changement de rôle' : 'désactivation', s);
+      }
       if (role !== undefined) u.role = role;
       if (disabled !== undefined) u.disabled = Boolean(disabled);
     });
@@ -338,6 +344,7 @@ export class AuthService {
     if (id === actor.id) throw new ApiError(409, 'Vous ne pouvez pas supprimer votre propre compte.');
     if (user.role === 'admin') this.checkLastAdmin(id, 'suppression');
     await this.db.update((s) => {
+      if (s.users.find((u) => u.id === id)?.role === 'admin') this.checkLastAdmin(id, 'suppression', s);
       s.users = s.users.filter((u) => u.id !== id);
       s.sessions = (s.sessions ?? []).filter((x) => x.userId !== id);
     });
@@ -430,14 +437,16 @@ export class AuthService {
     const ipKey = `ip:${client.ip}`;
     if (this.limiter.blocked(ipKey)) throw new ApiError(429, this.blockedMessage(ipKey));
     const user = this.findByName(username);
-    const userKey = user ? `user:${user.id}` : null;
-    if (userKey && this.limiter.blocked(userKey, { perKey: USER_MAX_FAILURES })) {
+    // An unknown name is counted too (by name): « Compte bloqué » after 20 failures
+    // whether the account exists or not, no hint about which names exist.
+    const userKey = user ? `user:${user.id}` : `name:${String(username ?? '').trim().toLowerCase().slice(0, 40)}`;
+    if (this.limiter.blocked(userKey, { perKey: USER_MAX_FAILURES })) {
       throw new ApiError(429, 'Compte bloqué temporairement après trop d’échecs : réessayez plus tard.');
     }
     // Counted before the password is checked (taken back when right): 40 requests sent at
     // once are not all checked, only as many as the limit allows.
     this.limiter.fail(ipKey);
-    if (userKey) this.limiter.fail(userKey, { useGlobal: false });
+    this.limiter.fail(userKey, { useGlobal: false });
     const ok = await verifyPassword(password, user?.passwordHash);
     if (!ok || !user || user.disabled) {
       this.audit('Échec de connexion', {
@@ -579,7 +588,8 @@ export class AuthService {
   }
 
   /** The user behind the request's cookie, or null. */
-  authenticate(req) {
+  /** `touch: false`: only checks (a live stream must not keep a session awake). */
+  authenticate(req, { touch = true } = {}) {
     if (this.disabled) {
       return { user: { id: 'proxy', username: 'reverse proxy', role: 'admin' }, access: 'full', virtual: true };
     }
@@ -591,6 +601,7 @@ export class AuthService {
     if (!session || !this.alive(session, t)) return null;
     const user = this.findUser(session.userId);
     if (!user || user.disabled) return null;
+    if (!touch) return { user, session, access: this.access(user) };
     this.seen.set(id, t);
     // Saved now and then, so that the idle timeout survives a restart.
     if (t - Date.parse(session.lastSeenAt) > 10 * 60_000) {

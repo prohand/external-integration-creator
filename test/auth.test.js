@@ -565,3 +565,52 @@ test('past the global limit, logins are slowed down, never refused', async () =>
   limiter.undo('ip:x');
   assert.equal(limiter.blocked('ip:x'), false, 'a failure counted in advance is taken back');
 });
+
+test('last administrator: two changes sent at once cannot both pass', async () => {
+  const app = await startApp(ACCOUNTS);
+  try {
+    await setupAdmin(app);
+    const bob = await app.auth.createUser({ username: 'bob', password: 'another long password', role: 'admin' }, { temporary: false });
+    const alice = app.auth.findByName('alice');
+    const actor = { username: 'alice' };
+    const both = await Promise.allSettled([
+      app.auth.updateRoleOrStatus(bob.id, { disabled: true }, actor),
+      app.auth.updateRoleOrStatus(alice.id, { role: 'member' }, actor),
+    ]);
+    assert.deepEqual(both.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    assert.equal(app.db.read().users.filter((u) => u.role === 'admin' && !u.disabled).length, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('an unknown name is blocked like an existing one: no hint about which names exist', async () => {
+  const app = await startApp(ACCOUNTS);
+  try {
+    await setupAdmin(app);
+    const answers = {};
+    for (const name of ['alice', 'nobody']) {
+      app.auth.limiter.reset();
+      for (let i = 0; i < 20; i += 1) app.auth.limiter.fail(name === 'alice' ? `user:${app.auth.findByName('alice').id}` : 'name:nobody', { useGlobal: false });
+      const res = await client(app).call('POST', 'auth/login', { username: name, password: 'whatever it is' });
+      answers[name] = [res.status, res.body.error];
+    }
+    assert.deepEqual(answers.nobody, answers.alice);
+    assert.equal(answers.alice[0], 429);
+  } finally {
+    await app.close();
+  }
+});
+
+test('passkey login: a few challenges per address, the others are not pushed out', async () => {
+  const app = await startApp(ACCOUNTS);
+  try {
+    await setupAdmin(app);
+    const c = client(app);
+    for (let i = 0; i < 12; i += 1) await c.call('POST', 'auth/passkey/options', {});
+    const kept = [...app.auth.challenges.items.values()].filter((v) => v.purpose === 'login');
+    assert.ok(kept.length <= 5, `${kept.length} challenges kept for one address`);
+  } finally {
+    await app.close();
+  }
+});

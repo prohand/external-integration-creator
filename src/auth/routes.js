@@ -23,6 +23,7 @@ import {
 
 const ISSUER = 'External Integration Studio';
 const FRESH_MS = 10 * 60_000; // "recent login": no password asked again
+const CHALLENGES_PER_IP = 5; // passkey login challenges kept per address
 const IP_HOST = /^(\d{1,3}(\.\d{1,3}){3}|\[.*\])$/;
 
 export function registerAuthRoutes(
@@ -159,7 +160,11 @@ export function registerAuthRoutes(
         allow = user.passkeys.map((p) => p.id);
       }
       const challenge = randomToken();
-      auth.challenges.set(challenge, { purpose: 'login', ticket, origin, rpId }, 5 * 60_000);
+      // A few challenges per address: a loop of calls cannot push out everybody else's
+      // (the store keeps 1000 at most, the oldest dropped first).
+      const mine = [...auth.challenges.items.entries()].filter(([, v]) => v.purpose === 'login' && v.ip === client.ip);
+      for (const [key] of mine.slice(0, Math.max(0, mine.length - CHALLENGES_PER_IP + 1))) auth.challenges.delete(key);
+      auth.challenges.set(challenge, { purpose: 'login', ticket, origin, rpId, ip: client.ip }, 5 * 60_000);
       return authenticationOptions({ rpId, challenge, allow });
     },
     PUBLIC,
