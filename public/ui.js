@@ -270,7 +270,7 @@ function messageBody(message) {
  * A notification in the corner of the page; closes by itself (errors and long
  * messages stay longer). tone: 'info' | 'ok' | 'warn' | 'error'.
  */
-export function notify(message, { tone = 'info', title, sticky = false } = {}) {
+export function notify(message, { tone = 'info', title, sticky = false, action = null } = {}) {
   const close = () => {
     el.classList.add('is-leaving');
     setTimeout(() => el.remove(), 200);
@@ -279,7 +279,9 @@ export function notify(message, { tone = 'info', title, sticky = false } = {}) {
   const el = h(
     'div',
     { class: `toast toast-${tone}`, role: tone === 'error' ? 'alert' : 'status' },
-    h('div', { class: 'toast-body' }, title ? h('p', { class: 'toast-title' }, title) : null, messageBody(message)),
+    h('div', { class: 'toast-body' }, title ? h('p', { class: 'toast-title' }, title) : null, messageBody(message),
+      // action: { label, onclick } — one button under the text (« Actualiser »…).
+      action ? h('button', { class: 'button small toast-action', type: 'button', onclick: action.onclick }, action.label) : null),
     h('button', { class: 'toast-close', type: 'button', 'aria-label': 'Fermer', onclick: close }, '×'),
   );
   toastHost().append(el);

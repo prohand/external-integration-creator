@@ -2,7 +2,7 @@
 // Page of a batch (#/lot/…).
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, extLink, formatDate, h, loading, navId, pageHead, setView } from '../ui.js';
+import { api, errorBox, extLink, formatDate, h, icon, loading, navId, pageHead, setView } from '../ui.js';
 import { OVERALL_LABELS, phaseBadge, statusBadge } from './shared.js';
 import { claudeStopped } from './mine-list.js';
 import { closeStream } from './dev.js';
@@ -43,7 +43,15 @@ export async function showBatch(id) {
   closeStream();
   clearTimeout(batchTimer); // left and opened again: one reading loop, not two
   const nav = navId();
-  const head = pageHead({ back: { href: '#/mes-integrations', label: 'Mes intégrations' }, title: 'Lot de lancements' });
+  // Launches over: the page is no longer read by itself (publications go on) — « Actualiser ».
+  let tick;
+  const refresh = h('button', {
+    class: 'button',
+    type: 'button',
+    title: 'Relit le lot (lancements, publications, message du forum)',
+    onclick: () => { clearTimeout(batchTimer); tick(); },
+  }, icon('refresh'), 'Actualiser');
+  const head = pageHead({ back: { href: '#/mes-integrations', label: 'Mes intégrations' }, title: 'Lot de lancements', actions: [refresh] });
   // A reading failed (server restarting, network): the page stays, read again a bit later.
   const notice = h('p', { class: 'alert alert-warn small', role: 'status', hidden: true });
   setView(head, notice, loading());
@@ -58,6 +66,7 @@ export async function showBatch(id) {
         back: { href: '#/mes-integrations', label: 'Mes intégrations' },
         title: `Lot de ${batch.launches.length} lancements${batch.simulate ? ' (simulation)' : ''}`,
         intro: `Lancé le ${formatDate(batch.createdAt)}${batch.launchedBy && !batch.launchedBy.virtual ? ` par ${batch.launchedBy.username}` : ''}. Les lancements se font l’un après l’autre.`,
+        actions: [refresh],
       }),
       h('div', { class: 'step-progress' },
         h('progress', { max: batch.launches.length, value: finished, 'aria-label': 'Lancements du lot' }),
@@ -91,13 +100,15 @@ export async function showBatch(id) {
     );
     return batch.status === 'done';
   };
-  const tick = async () => {
+  tick = async () => {
     batchTimer = null;
     if (nav !== navId()) return; // another page opened
     let batch;
+    refresh.disabled = true;
     try {
       batch = await api(`batches/${encodeURIComponent(id)}`);
     } catch (err) {
+      refresh.disabled = false;
       if (nav !== navId()) return;
       // Server or network out of reach: tried again. A refusal (lot not found…): said, no more reading.
       if (err.status && err.status < 500 && err.status !== 429) {
@@ -109,6 +120,7 @@ export async function showBatch(id) {
       batchTimer = setTimeout(tick, 5000);
       return;
     }
+    refresh.disabled = false;
     if (nav !== navId()) return;
     notice.hidden = true;
     if (!render(batch)) batchTimer = setTimeout(tick, 2000);

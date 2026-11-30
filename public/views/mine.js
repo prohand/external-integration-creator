@@ -62,6 +62,7 @@ export async function showMine() {
         try {
           mine.list = await api('launches');
           renderMineList();
+          api('batches').then((batches) => document.getElementById('mine-batches') && mine.drawBatches?.(batches)).catch(() => {});
           await loadMineFeatures({ force: true });
           renderForumBatch();
           renderWatchReminders();
@@ -128,10 +129,11 @@ export async function showMine() {
   mine.owner = state.status?.owner ?? null;
   // Above the list (at the bottom, hundreds of integrations had to be scrolled first), folded:
   // one line says what is still running; open or closed is remembered in this browser.
-  const batchesRunning = batches.filter((b) => b.status !== 'done' || (!b.simulate && b.progress?.total && b.progress.published < b.progress.total)).length;
-  const batchNames = (b) => `${b.launches.slice(0, 3).map((l) => l.displayName).join(', ')}${b.launches.length > 3 ? `… (+${b.launches.length - 3})` : ''}`;
-  const batchList = batches.length
-    ? h('details', { class: 'fold', open: readPref('batchesOpen') === '1', ontoggle: (e) => writePref('batchesOpen', e.currentTarget.open ? '1' : '0') },
+  const batchHost = h('div', { id: 'mine-batches' });
+  const drawBatches = (batches) => {
+    const batchesRunning = batches.filter((b) => b.status !== 'done' || (!b.simulate && b.progress?.total && b.progress.published < b.progress.total)).length;
+    const batchNames = (b) => `${b.launches.slice(0, 3).map((l) => l.displayName).join(', ')}${b.launches.length > 3 ? `… (+${b.launches.length - 3})` : ''}`;
+    batchHost.replaceChildren(...(batches.length ? [h('details', { class: 'fold', open: readPref('batchesOpen') === '1', ontoggle: (e) => writePref('batchesOpen', e.currentTarget.open ? '1' : '0') },
         h('summary', {},
           h('strong', {}, 'Lots récents'),
           h('span', { class: 'muted small' }, `${batches.length}${batchesRunning ? ` · ${batchesRunning} en cours` : ' · tous terminés'}`)),
@@ -140,8 +142,10 @@ export async function showMine() {
             h('span', { class: 'list-main' },
               h('a', { href: `#/lot/${b.id}`, title: b.launches.map((l) => l.displayName).join(', ') }, `Lot de ${b.launches.length} : ${batchNames(b)}`),
               h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ' · simulation' : ''}`)),
-            batchBadge(b)))))
-    : null;
+            batchBadge(b)))))] : []));
+  };
+  mine.drawBatches = drawBatches; // « Actualiser » draws them again
+  drawBatches(batches);
   const refilter = () => {
     mine.page = 0;
     renderMineList();
@@ -202,7 +206,7 @@ export async function showMine() {
   setView(
     head(),
     todo,
-    batchList,
+    batchHost,
     mine.list.length
       ? h('div', { class: 'mine-filters' },
           h('div', { class: 'seg', id: 'mine-tabs', role: 'group', 'aria-label': 'Filtrer par état' }),

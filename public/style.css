@@ -3133,6 +3133,10 @@ fieldset > p {
   font-size: 0.9rem;
 }
 
+.toast-action {
+  margin-top: 8px;
+}
+
 .toast-title {
   margin: 0 0 2px;
   font-weight: 600;

@@ -3,9 +3,9 @@
 // Its "Développement" tab and the page itself (showFollow) are in dev.js.
 // -----------------------------------------------------------------------------
 
-import { api, ask, extLink, formatDate, h, notifyError, pageHead, setView } from '../ui.js';
+import { api, ask, extLink, formatDate, h, icon, notifyError, pageHead, setView } from '../ui.js';
 import { OVERALL_LABELS, phaseBadge, renderChecks, statusBadge } from './shared.js';
-import { closeDevStream, openDevStream, renderDev } from './dev.js';
+import { closeDevStream, openDevStream, refreshFollow, renderDev } from './dev.js';
 
 // --- follow screen ---------------------------------------------------------------------
 
@@ -256,6 +256,13 @@ export function renderFollow() {
         sim ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
       ],
       meta: [h('code', {}, `${integ.owner}/${integ.repoName}`), ` · lancé le ${formatDate(integ.createdAt)}`],
+      // The page follows by itself (live streams); this reads everything again and reconnects.
+      actions: [h('button', {
+        class: 'button',
+        type: 'button',
+        title: 'Relit l’intégration et rouvre le suivi en direct',
+        onclick: (e) => { e.currentTarget.disabled = true; refreshFollow(); },
+      }, icon('refresh'), 'Actualiser')],
     }),
     linkItems.length ? h('p', { class: 'links' }, linkItems) : null,
     sim && linkItems.length ? h('p', { class: 'muted small' }, 'Simulation : ces liens ne mènent nulle part.') : null,
