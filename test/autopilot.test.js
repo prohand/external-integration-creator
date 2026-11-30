@@ -154,6 +154,15 @@ test('Claude stopped by the turn limit: resumed automatically (3 times at most),
     const snap = await world.app.monitor.poll(integ.id);
     assert.equal(snap.alerts[0].kind, 'max-turns');
     assert.match(snap.alerts[0].message, /limite de 40 tours/);
+
+    // « Relancer Claude » (Mes intégrations or Développement): « Claude arrêté » goes away at once.
+    const comments = repo.comments.length;
+    const retry = await world.call('POST', `launches/${integ.id}/dev/retry`);
+    assert.equal(retry.status, 200, JSON.stringify(retry.body));
+    assert.equal(repo.comments.length, comments + 1);
+    assert.match(repo.comments.at(-1).body, /^@claude Reprends le travail/);
+    const listed = (await world.call('GET', 'launches')).body.find((i) => i.id === integ.id);
+    assert.equal(listed.autopilot.last.outcome, 'claude-resume-sent');
   } finally {
     await world.close();
   }

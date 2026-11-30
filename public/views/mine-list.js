@@ -43,6 +43,35 @@ export function canAskFeatures(integ) {
   return Boolean(!integ.simulate && integ.claude && integ.issueNumber && f && !f.error && f.missing?.length && !f.queued);
 }
 
+/**
+ * Claude stopped on an error, or after 3 automatic resumes: nothing moves until
+ * someone looks. Known from the last pass of the automatic end (no GitHub call):
+ * the first development, or a « Demander à Claude » request still pending.
+ */
+export function claudeStopped(integ) {
+  if (integ.simulate) return false;
+  const pending = integ.featuresRequest && (!integ.release?.at || integ.release.at < integ.featuresRequest.at);
+  const last = pending ? integ.featuresFinish?.last : !integ.release ? integ.autopilot?.last : null;
+  return last?.outcome === 'claude-stopped';
+}
+
+/** « Relancer Claude » after a stop: a message on the tracking issue, asking it to go on. */
+export async function retryClaude(integ, button) {
+  if (!(await ask(`Relancer Claude sur « ${integ.displayName} » ? Il reprend là où il s’est arrêté (un message dans l’issue de suivi).`, { ok: 'Relancer' }))) return;
+  if (button) button.disabled = true;
+  try {
+    const done = await api(`launches/${integ.id}/dev/retry`, { method: 'POST' });
+    notify(done.simulated ? 'Mode simulation : rien n’a été envoyé.' : 'Claude relancé : il reprend son travail.', { title: integ.displayName, tone: done.simulated ? 'warn' : 'ok' });
+    if (!done.simulated) {
+      mine.list = await api('launches');
+      renderMineList();
+    }
+  } catch (err) {
+    notifyError(err.message);
+    if (button) button.disabled = false;
+  }
+}
+
 /** Published, Claude asked, new version not out yet: « Terminer » (pull request, merge, publication). */
 export function canFinish(integ) {
   const f = mine.features[integ.id];
@@ -107,6 +136,8 @@ export function mineMatches(integ, { ignorePhase = false } = {}) {
       if (!mine.features[integ.id]?.missing?.length) return false;
     } else if (mine.phase === 'pending') {
       if (!canFinish(integ)) return false;
+    } else if (mine.phase === 'stopped') {
+      if (!claudeStopped(integ)) return false;
     } else if (mine.phase && phaseOf(integ) !== mine.phase) {
       return false;
     }
@@ -123,7 +154,10 @@ export function mineMatches(integ, { ignorePhase = false } = {}) {
 function featCell(integ) {
   if (integ.simulate || !integ.repoCreated) return h('span', { class: 'muted small' }, '—');
   const f = mine.features[integ.id];
-  if (!f) return h('span', { class: 'muted small' }, mine.featuresError ? '?' : 'lecture…');
+  if (!f) {
+    if (mine.featuresUnread?.has(integ.id)) return h('span', { class: 'muted small', title: 'Pas de réponse pour ce dépôt : « Actualiser » le relit.' }, 'non lu');
+    return h('span', { class: 'muted small' }, mine.featuresError ? '?' : 'lecture…');
+  }
   if (f.gone) return h('span', { class: 'feat feat-missing', title: f.error }, 'Dépôt supprimé');
   if (f.error && /^Limite (d'appels|secondaire)|injoignable/.test(f.error)) return h('span', { class: 'muted small', title: f.error }, 'GitHub indisponible');
   if (f.error) return h('span', { class: 'muted small', title: f.error }, 'Manifeste illisible');
@@ -201,9 +235,14 @@ async function askFeatures(integ, button, { quiet = false } = {}) {
 
 function mineRow(integ) {
   const repoUrl = integ.links?.repo || (integ.repoCreated ? `https://github.com/${integ.owner}/${integ.repoName}` : null);
-  // One strong button per row: « Terminer » when Claude's work waits, else the first request.
+  // One strong button per row: « Terminer » when Claude's work waits, « Relancer Claude »
+  // after a stop, else the first request.
   const finishable = canFinish(integ);
-  const askButton = canAskFeatures(integ)
+  const stopped = claudeStopped(integ);
+  const retryButton = stopped
+    ? h('button', { class: 'button small button-primary', type: 'button', onclick: (e) => retryClaude(integ, e.currentTarget) }, 'Relancer Claude')
+    : null;
+  const askButton = !stopped && canAskFeatures(integ)
     ? h(
         'button',
         {
@@ -217,7 +256,7 @@ function mineRow(integ) {
             if (await askFeatures(integ, button)) renderMineList();
           },
         },
-        mine.features[integ.id].request ? 'Relancer Claude' : 'Demander à Claude',
+        mine.features[integ.id].request ? 'Redemander à Claude' : 'Demander à Claude',
       )
     : null;
   const finish = finishable
@@ -307,6 +346,9 @@ function mineRow(integ) {
         { class: 'mine-state' },
         phaseBadge(integ),
         integ.simulate ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
+        stopped
+          ? h('span', { class: 'badge st st-error', title: 'Claude s’est arrêté sur une erreur, ou après 3 relances automatiques : il n’avance plus tout seul. « Suivi » montre son exécution.' }, 'Claude arrêté')
+          : null,
       ),
       claudeLine(integ),
     ),
@@ -320,6 +362,7 @@ function mineRow(integ) {
         'div',
         { class: 'mine-actions' },
         finish,
+        retryButton,
         askButton,
         // Links kept together: below the button when the column is narrow.
         h('span', { class: 'mine-links' },
@@ -367,6 +410,7 @@ export function renderMineList() {
     { key: '', label: 'Toutes', n: base.length },
     { key: 'missing', label: 'À compléter', n: featuresRead ? base.filter((i) => mine.features[i.id]?.missing?.length).length : '…' },
     { key: 'pending', label: 'Mise à jour à publier', n: base.filter(canFinish).length, optional: true },
+    { key: 'stopped', label: 'Claude arrêté', n: base.filter(claudeStopped).length, optional: true },
     { key: 'running', label: 'En cours', n: count('running'), optional: true },
     { key: 'dev', label: 'En développement', n: count('dev') },
     { key: 'published', label: 'Publiées', n: count('published') },
