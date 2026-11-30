@@ -354,9 +354,9 @@ async function stepActionsPermissions(ctx) {
     can_approve_pull_request_reviews: true,
     ...settings.actions,
   };
-  // Claude (claude.yml, GITHUB_TOKEN) opens its pull requests itself: GitHub refuses
-  // it unless « Allow GitHub Actions to create and approve pull requests » is on,
-  // whatever the reference repository says.
+  // The app opens Claude's pull requests (with the user's token). Kept on all the same,
+  // whatever the reference repository says: a repository whose CLAUDE.md is older still
+  // has Claude open them itself (claude.yml, GITHUB_TOKEN), refused by GitHub otherwise.
   const forced = Boolean(ctx.integ.claude && !body.can_approve_pull_request_reviews);
   if (forced) body.can_approve_pull_request_reviews = true;
   await ctx.gh.put(`${repoPath(ctx.integ)}/actions/permissions/workflow`, body);

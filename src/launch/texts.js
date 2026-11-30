@@ -263,7 +263,7 @@ ${OPTIONAL_FEATURES_RULE}
 - \`widgets\` : au moins un widget de tableau de bord qui montre l'essentiel de l'intégration (état, dernières valeurs, raccourcis).
 - Coder chaque entrée avec les fonctions du SDK prévues pour ça (voir son README) : un déclencheur doit vraiment être émis, une action vraiment exécutée, un widget vraiment rempli.
 - Les tester avec le faux Gladys du SDK, et les décrire dans les 4 fichiers \`docs/*.md\` (section « Scènes et tableaux de bord »).
-- Seule exception : le service n'a vraiment aucun événement, aucune commande ou rien à afficher. L'expliquer alors dans la pull request.
+- Seule exception : le service n'a vraiment aucun événement, aucune commande ou rien à afficher. L'expliquer alors dans ton compte rendu final.
 `;
 }
 
@@ -272,7 +272,7 @@ export function manifestRules() {
   return `Manifeste : transports, pays et langues (obligatoire) :
 
 - \`transports\` : \`["local"]\`, \`["cloud"]\` ou les deux, selon ce que l'intégration utilise vraiment (local = réseau de la maison, cloud = service en ligne). Ne jamais garder la valeur du modèle sans vérifier. Avec les deux, Gladys affiche le choix « préférer la connexion locale » (clé \`GLADYS_PREFER_LOCAL\`) : le code doit le lire.
-- \`countries\` : codes pays ISO à 2 lettres (\`["FR", "BE"]\`) quand le service ne marche que dans certains pays (fournisseur d'énergie, opérateur, service national…). Sinon pas de champ (= monde entier) et le dire dans la pull request. Avec \`countries\`, \`gladys_version\` doit valoir au moins \`>=5.3.0\`.
+- \`countries\` : codes pays ISO à 2 lettres (\`["FR", "BE"]\`) quand le service ne marche que dans certains pays (fournisseur d'énergie, opérateur, service national…). Sinon pas de champ (= monde entier) et le dire dans ton compte rendu final. Avec \`countries\`, \`gladys_version\` doit valoir au moins \`>=5.3.0\`.
 - Langues : chaque texte multilingue du manifeste (\`description\`, \`label\`, \`placeholder\`, options, sections, déclencheurs, actions, widgets…) en \`en\`, \`fr\`, \`de\` et \`es\`. Pareil pour les textes montrés par le code (contenu des widgets, messages), quand le SDK le permet.
 - \`SECURITY.md\` : le garder juste pour cette intégration (nom, lien vers l'onglet Security du dépôt).
 `;
@@ -333,7 +333,7 @@ Vérifie aussi le manifeste :
 
 ${body(manifestRules)}
 
-Mets à jour en même temps \`gladys-assistant-integration.json\`, le code, les tests, les 4 fichiers \`docs/*.md\` et la section \`## [Unreleased]\` de \`CHANGELOG.md\`. Lance \`npm run format\`, \`npm run lint\` et \`npm test\`, puis ouvre une pull request.
+Mets à jour en même temps \`gladys-assistant-integration.json\`, le code, les tests, les 4 fichiers \`docs/*.md\` et la section \`## [Unreleased]\` de \`CHANGELOG.md\`. Lance \`npm run format\`, \`npm run lint\` et \`npm test\`, puis pousse ta branche. N'ouvre pas de pull request : External Integration Studio l'ouvre.
 `;
 }
 
@@ -381,7 +381,8 @@ Règles pour ce projet :
 - Ne pas modifier \`version\` ni \`docker_image\` : le workflow Release s'en charge.
 - Tenir à jour \`docs/fr.md\`, \`docs/en.md\`, \`docs/de.md\` et \`docs/es.md\` (300 caractères minimum chacune) et la section \`## [Unreleased]\` de \`CHANGELOG.md\`.
 - Avant chaque push : \`npm run format\`, \`npm run lint\` et \`npm test\`.
-- Travailler sur une branche et ouvrir une pull request ; ne jamais pousser sur la branche principale.
+- Travailler sur une branche et la pousser ; ne jamais pousser sur la branche principale.
+- Ne pas ouvrir de pull request : External Integration Studio l'ouvre (ouverte par le workflow, sa CI attendrait l'approbation d'un mainteneur).
 `;
 }
 
@@ -589,7 +590,7 @@ export const ISSUE_CHECKLIST = [
   'Actions de scène (`scene_actions`) propres à l’intégration, testées (sauf type `calendar` ou `ai` ; facultatif hors type `device`)',
   'Widget(s) de tableau de bord (`widgets`) propres à l’intégration, testés (sauf type `calendar` ou `ai` ; facultatif hors type `device`)',
   '`transports` (`local` et/ou `cloud`) vérifiés',
-  '`countries` déclarés si le service est limité à certains pays (sinon expliqué dans la PR)',
+  '`countries` déclarés si le service est limité à certains pays (sinon expliqué dans le compte rendu de Claude)',
   'Tous les textes du manifeste en `en`, `fr`, `de` et `es`',
   '`SECURITY.md` propre à l’intégration',
   'Tests à jour (`npm test`)',
@@ -613,7 +614,7 @@ export function issueBody({ displayName, description, spec, claude, autoFilled }
     ? ['Descriptions fr, de et es rédigées dans le manifeste (10 à 100 caractères)', ...ISSUE_CHECKLIST]
     : ISSUE_CHECKLIST;
   const intro = claude
-    ? "@claude Développe cette intégration Gladys avec le SDK officiel `@gladysassistant/integration-sdk`, en suivant le cahier des charges ci-dessous et les règles de `CLAUDE.md` (section « SDK des intégrations externes Gladys »). Travaille sur une branche, ouvre une pull request quand les tests passent, et coche la check-list au fur et à mesure.\n\n"
+    ? "@claude Développe cette intégration Gladys avec le SDK officiel `@gladysassistant/integration-sdk`, en suivant le cahier des charges ci-dessous et les règles de `CLAUDE.md` (section « SDK des intégrations externes Gladys »). Travaille sur une branche et pousse-la quand les tests passent (n'ouvre pas de pull request : External Integration Studio l'ouvre), et coche la check-list au fur et à mesure.\n\n"
     : '';
   return `${intro}## Intégration
 

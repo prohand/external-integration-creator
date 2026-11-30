@@ -233,7 +233,10 @@ export async function devSnapshot(gh, integ, memo = {}, known = {}) {
   const headSha = pr?.state === 'open' ? pr.head?.sha : snap.commits[0]?.sha;
   if (headSha) {
     const runs = (await gh.get(`${repo}/actions/runs?head_sha=${headSha}&per_page=20`)).workflow_runs ?? [];
-    const ci = runs.find((r) => r.path?.startsWith(CI_WORKFLOW));
+    // A pull request opened by Claude (GITHUB_TOKEN, github-actions[bot]) gets a CI run
+    // « awaiting approval from a maintainer » (conclusion action_required): it never runs
+    // by itself. Ignored here, so the CI is started by ensureBranchCi with the user's token.
+    const ci = runs.find((r) => r.path?.startsWith(CI_WORKFLOW) && r.conclusion !== 'action_required');
     if (ci) {
       snap.ci = { ...runView(ci), headSha, failures: [] };
       if (ci.conclusion === 'failure') {

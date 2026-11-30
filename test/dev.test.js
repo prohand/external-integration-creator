@@ -90,6 +90,12 @@ test('the development tab shows the plan, the run, the commits and starts the CI
     await world.app.monitor.poll(id);
     assert.equal(gh.requests.slice(before).filter((r) => /\/actions\/runs\/\d+\/jobs$/.test(r.path)).length, 1, 'read again after a minute');
 
+    // A CI run awaiting a maintainer's approval (pull request opened by Claude) is not a CI result.
+    gh.addRun(REPO, { path: '.github/workflows/ci.yml', head_sha: second.sha, conclusion: 'action_required', event: 'pull_request' });
+    const waiting = await world.app.monitor.poll(id);
+    assert.notEqual(waiting.ci.conclusion, 'action_required');
+    assert.deepEqual(waiting.alerts, []);
+
     // The CI result shows up, failing tests raise an alert.
     gh.addRun(REPO, {
       path: '.github/workflows/ci.yml',

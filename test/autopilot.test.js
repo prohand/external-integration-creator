@@ -230,3 +230,28 @@ test('an old error of the automatic end (rate limit…) is forgotten once a late
     await world.close();
   }
 });
+
+test('publish mode: Claude’s pull request is opened by the app once Claude has finished, never merged', async () => {
+  const world = await startWorld();
+  try {
+    const integ = await launched(world);
+    await world.call('PUT', 'settings', { autoPublish: 'publish' });
+    const repo = world.github.repos.get(REPO);
+    const check = () => world.app.autopilot.check(world.app.db.read().integrations.find((i) => i.id === integ.id));
+
+    world.github.pushBranch(REPO, BRANCH, ['feat: Oral-B client'], [{ filename: 'src/oralb.js', status: 'added', additions: 10, deletions: 0 }]);
+    const claudeRun = world.github.addRun(REPO, { path: '.github/workflows/claude.yml', status: 'in_progress', conclusion: null });
+    assert.equal(await check(), 'wait-merge', 'Claude still working: no pull request');
+    assert.equal(repo.pulls.filter((p) => p.head.ref === BRANCH).length, 0);
+
+    claudeRun.status = 'completed';
+    claudeRun.conclusion = 'success';
+    assert.equal(await check(), 'pr-opened');
+    const pr = repo.pulls.find((p) => p.head.ref === BRANCH);
+    assert.ok(pr && pr.state === 'open');
+    assert.equal(await check(), 'wait-merge');
+    assert.equal(pr.state, 'open', 'never merged in publish mode');
+  } finally {
+    await world.close();
+  }
+});
