@@ -133,7 +133,16 @@ export class AutoPilot {
       await this.actions.cleanBranches?.(integ);
       return 'publish';
     }
-    if (mode !== 'merge') return 'wait-merge';
+    if (mode !== 'merge') {
+      // Claude does not open its pull request (opened with GITHUB_TOKEN, its CI would wait
+      // for a maintainer's approval): opened here once Claude has finished.
+      if (snap.claudeRun?.status === 'completed' && snap.claudeRun.conclusion === 'success' && !snap.pr && snap.branch && snap.commits?.length) {
+        await this.actions.openPr(integ, snap);
+        log.info(`${repo} : pull request de Claude ouverte automatiquement`);
+        return 'pr-opened';
+      }
+      return 'wait-merge';
+    }
     if (snap.claudeRun && snap.claudeRun.status !== 'completed') return 'claude-working';
 
     // Claude stopped before the end: asked to go on (never merge unfinished work).
