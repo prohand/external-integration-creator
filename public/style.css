@@ -3815,6 +3815,25 @@ fieldset > p {
   white-space: nowrap;
 }
 
+/* A deletion of branches running on the server: its line in « À faire ». */
+.deletion-progress {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.deletion-progress p {
+  margin: 0;
+  flex: none; /* not the 320px basis of the other lines: here it would be a height */
+}
+
+.deletion-bar {
+  max-width: 560px;
+  margin-top: 0;
+}
+
 /* « Avant de lancer le lot »: each idea with what was found. */
 .batch-check {
   width: min(640px, calc(100vw - 2rem));

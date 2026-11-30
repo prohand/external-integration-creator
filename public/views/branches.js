@@ -93,10 +93,11 @@ export function safeBranches(items) {
 }
 
 /**
- * Deletes `items` ([{ integ, b }]) a few at a time, the progress on `button`. With
+ * Deletes `items` ([{ integ, b }]) in the background on the server, one after the other:
+ * the page follows it (« À faire » shows the progress) and can be left meanwhile. With
  * `safeOnly`, the server keeps a branch that got work since it was read.
  */
-export async function deleteBranches(items, { safeOnly = false, button } = {}) {
+export async function deleteBranches(items, { safeOnly = false } = {}) {
   if (!items.length) return;
   const work = items.filter(({ b }) => !SAFE.includes(b.state));
   const repos = new Set(items.map(({ integ }) => integ.id)).size;
@@ -105,43 +106,65 @@ export async function deleteBranches(items, { safeOnly = false, button } = {}) {
     work.length
       ? `Dont ${plural(work.length, 'branche')} avec du travail sans pull request : ce travail ne sera plus sur aucune branche.`
       : 'Toutes déjà fusionnées ou sans rien de plus que la branche principale : rien n’est perdu.',
-    'Chaque branche est relue juste avant : une branche dont la pull request est ouverte n’est jamais supprimée.',
+    'Chaque branche est relue juste avant : une branche dont la pull request est ouverte n’est jamais supprimée. La suppression continue même si vous quittez la page.',
   ].join('\n');
   if (!(await ask(question, { ok: `Supprimer (${items.length})`, danger: true }))) return;
-  const label = button?.textContent;
-  if (button) button.disabled = true;
-  const results = [];
-  let stopped = null;
   try {
-    for (let at = 0; at < items.length && !stopped; at += CHUNK) {
-      if (button) button.textContent = `Suppression… ${at} / ${items.length}`;
-      const chunk = items.slice(at, at + CHUNK);
-      const done = await api('branches/delete', { method: 'POST', body: { safeOnly, items: chunk.map(({ integ, b }) => ({ id: integ.id, branch: b.name })) } });
-      if (done.simulated) {
-        notify('Mode simulation : rien n’a été supprimé.', { tone: 'warn' });
-        return;
-      }
-      results.push(...done.results);
-      stopped = done.stopped;
+    const done = await api('branches/delete-job', { method: 'POST', body: { safeOnly, items: items.map(({ integ, b }) => ({ id: integ.id, branch: b.name })) } });
+    if (done.simulated) {
+      notify('Mode simulation : rien n’a été supprimé.', { tone: 'warn' });
+      return;
     }
+    mine.deleteJob = done.job;
+    for (const { integ, b } of items) mine.branchSel.delete(keyOf(integ, b));
+    updateTodo();
+    followDeletion();
   } catch (err) {
     notifyError(err.message);
-  } finally {
-    if (button) {
-      button.disabled = false;
-      button.textContent = label;
+  }
+}
+
+let deletionTimer = null;
+
+/** Follows the deletion running on the server (also after coming back to the page). */
+export async function followDeletion() {
+  clearTimeout(deletionTimer);
+  try {
+    const { job } = await api('branches/delete-job');
+    const wasRunning = mine.deleteJob && !mine.deleteJob.finishedAt;
+    mine.deleteJob = job;
+    if (job && !job.finishedAt) {
+      if (location.hash.startsWith('#/mes-integrations')) deletionTimer = setTimeout(followDeletion, 1500);
+    } else if (job && wasRunning) {
+      // Just over: the result, then the branches read again.
+      const lines = job.kept.slice(0, 8).map((r) => `✗ ${r.repo} · ${r.branch} : ${r.message ?? r.outcome}`);
+      if (job.keptCount > 8) lines.push(`✗ … et ${job.keptCount - 8} autres`);
+      notify([`${plural(job.deleted, 'branche supprimée', 'branches supprimées')}${job.keptCount ? `, ${job.keptCount} gardée${job.keptCount > 1 ? 's' : ''}` : ''}${job.stopped ? ` (arrêt : ${job.stopped})` : ''}.`, ...lines].join('\n'),
+        { tone: job.keptCount ? 'warn' : 'ok', title: 'Branches' });
+      await loadBranches();
     }
+  } catch {
+    // the server out of reach: tried again at the next visit
   }
-  if (results.length) {
-    const deleted = results.filter((r) => r.outcome === 'deleted' || r.outcome === 'gone');
-    const kept = results.filter((r) => !['deleted', 'gone'].includes(r.outcome));
-    for (const r of deleted) mine.branchSel.delete(`${r.id}|${r.branch}`);
-    const lines = kept.slice(0, 8).map((r) => `✗ ${r.repo} · ${r.branch} : ${r.message ?? r.outcome}`);
-    if (kept.length > 8) lines.push(`✗ … et ${kept.length - 8} autres`);
-    notify([`${plural(deleted.length, 'branche supprimée', 'branches supprimées')}${kept.length ? `, ${kept.length} gardée${kept.length > 1 ? 's' : ''}` : ''}${stopped ? ` (arrêt : ${stopped})` : ''}.`, ...lines].join('\n'),
-      { tone: kept.length ? 'warn' : 'ok', title: 'Branches' });
-  }
-  await loadBranches();
+  updateTodo();
+}
+
+/** « Suppression des branches : 12 / 45 », with a bar (null when none runs). */
+export function deletionProgress() {
+  const job = mine.deleteJob;
+  if (!job || job.finishedAt) return null;
+  const fill = h('span');
+  fill.style.width = `${job.total ? ((job.done / job.total) * 100).toFixed(1) : 0}%`;
+  const wait = job.waitingUntil ? Math.max(0, Math.ceil((new Date(job.waitingUntil).getTime() - Date.now()) / 1000)) : 0;
+  return {
+    title: `Suppression des branches : ${job.done} / ${job.total}`,
+    text: [
+      `${plural(job.deleted, 'supprimée', 'supprimées')}`,
+      job.keptCount ? `${job.keptCount} gardée${job.keptCount > 1 ? 's' : ''}` : null,
+      wait ? `GitHub demande une pause : reprise dans ${wait} s` : 'une à la fois, comme GitHub le demande ; vous pouvez quitter la page',
+    ].filter(Boolean).join(' · '),
+    bar: h('span', { class: 'quota-bar deletion-bar' }, fill),
+  };
 }
 
 /** The bar above the list: select the safe ones, delete the selection. */
@@ -151,7 +174,7 @@ function selectionBar(rows) {
   const safe = safeBranches(selectable);
   const redraw = () => updateTodo();
   const del = h('button', { class: 'button small button-danger', type: 'button', disabled: !chosen.length }, `Supprimer la sélection (${chosen.length})`);
-  del.onclick = () => deleteBranches(chosen, { button: del, safeOnly: chosen.every(({ b }) => SAFE.includes(b.state)) });
+  del.onclick = () => deleteBranches(chosen, { safeOnly: chosen.every(({ b }) => SAFE.includes(b.state)) });
   return h('div', { class: 'branches-bar' },
     h('button', { class: 'button small', type: 'button', disabled: !safe.length, onclick: () => { for (const r of safe) mine.branchSel.add(keyOf(r.integ, r.b)); redraw(); } },
       `Cocher les ${safe.length} sans risque`),

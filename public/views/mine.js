@@ -9,7 +9,7 @@ import { OVERALL_LABELS, state, statusBadge } from './shared.js';
 import { closeStream } from './dev.js';
 import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
-import { branchesSummary, branchesToSort, deleteBranches, loadBranches, renderBranches, safeBranches } from './branches.js';
+import { branchesSummary, branchesToSort, deleteBranches, deletionProgress, followDeletion, loadBranches, renderBranches, safeBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
 import { followRequests, renderRequests, requestsOf, requestsSummary } from './requests.js';
 import { hm as hourMinute, onQuota, openQuotaPop, quotaShort } from './quota.js';
@@ -182,6 +182,7 @@ export async function showMine() {
   loadMineFeatures();
   loadInvitations();
   loadBranches();
+  followDeletion(); // a deletion of branches still running: its progress again
 }
 
 /** Invitations to collaborate waiting on GitHub: a line of « À faire » (silent when GitHub refuses). */
@@ -413,6 +414,7 @@ export function updateTodo() {
   const stopped = list.filter(claudeStopped);
   const requests = requestsOf(list);
   const branches = branchesToSort(list);
+  const deleting = deletionProgress();
   const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
   const button = (label, onclick, primary = false) => h('button', { class: `button small${primary ? ' button-primary' : ''}`, type: 'button', onclick }, label);
   const showPhase = (phase) => () => {
@@ -527,14 +529,22 @@ export function updateTodo() {
           auto ? 'un seul message sera posté sur le forum, tout seul, quand le lot sera sorti' : 'un seul message à poster sur le forum quand le lot sera sorti',
           detailButton('forum', 'Voir'))
       : null,
-    branches.length
+    // A deletion of branches running on the server: its progress instead of the buttons.
+    deleting
+      ? h('div', { class: 'todo-row' },
+          h('span', { class: 'todo-dot dot-info', 'aria-hidden': 'true' }),
+          h('div', { class: 'deletion-progress' },
+            h('p', {}, h('strong', {}, deleting.title), h('span', { class: 'muted' }, ` — ${deleting.text}`)),
+            deleting.bar))
+      : null,
+    branches.length && !deleting
       ? line('info', `${plural(branches.length, 'branche')} à trier`,
           `sur ${plural(new Set(branches.map(({ integ }) => integ.id)).size, 'dépôt')} : ${branchesSummary(branches)}`,
           detailButton('branches', 'Voir'),
           safeBranches(branches).length
             ? (() => {
                 const safe = safeBranches(branches);
-                const b = button(`Supprimer les ${safe.length} sans risque`, () => deleteBranches(safe, { safeOnly: true, button: b }), true);
+                const b = button(`Supprimer les ${safe.length} sans risque`, () => deleteBranches(safe, { safeOnly: true }), true);
                 b.title = 'Déjà fusionnées, ou sans rien de plus que la branche principale : rien n’est perdu.';
                 return b;
               })()
