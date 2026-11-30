@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { randomUUID } from 'node:crypto';
+import { withSource } from '../github.js';
 import { log, redact } from '../log.js';
 import { ApiError } from '../web.js';
 import { STEPS } from './steps.js';
@@ -42,9 +43,11 @@ export class Runner {
    * @param {import('../db.js').Db} opts.db
    * @param {import('../sse.js').Hub} opts.hub
    * @param {(integ, log) => Promise<object>} opts.context - builds the step context
+   * @param {string} [opts.source] - label of the GitHub calls of the steps (Réglages, « Qui utilise les appels GitHub ? »)
    */
-  constructor({ db, hub, context, steps = STEPS, field = 'steps', label = 'Ce lancement' }) {
+  constructor({ db, hub, context, steps = STEPS, field = 'steps', label = 'Ce lancement', source = 'lancements' }) {
     this.db = db;
+    this.source = source;
     this.hub = hub;
     this.context = context;
     this.steps = steps;
@@ -192,7 +195,7 @@ export class Runner {
       try {
         const ctx = await this.context(draft, addLine);
         ctx.saveInteg = saveInteg;
-        const result = (await step.run(ctx)) ?? {};
+        const result = (await withSource(this.source, () => step.run(ctx))) ?? {};
         outcome = { status: result.status ?? 'done', message: result.message ?? '', data: result.data };
       } catch (err) {
         addLine(err.message, 'error');
