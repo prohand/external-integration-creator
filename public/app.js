@@ -14,6 +14,7 @@ import { showBatch } from './views/batch.js';
 import { loadThreads, showThreads } from './views/threads.js';
 import { showMine } from './views/mine.js';
 import { showSettings } from './views/settings.js';
+import { loadServices } from './views/services.js';
 
 /** Left menu (computer): folded to its icons, or open. Remembered in this browser. */
 function setupNavFold() {
@@ -98,6 +99,7 @@ async function onLoggedIn() {
   }
   route();
   if (state.status.githubTokenSet) loadThreads().catch(() => {}); // the counter of the menu
+  loadServices(); // state of GitHub and Claude, in the menu
 }
 
 authStart(onLoggedIn);

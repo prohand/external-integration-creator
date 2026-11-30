@@ -5,7 +5,9 @@
 // -----------------------------------------------------------------------------
 
 import { STORE_CATEGORIES } from '../categories.js';
+import { Cache } from '../cache.js';
 import { callsLastHour } from '../github.js';
+import { RELEVANT, fetchServiceStatus } from '../sources/services.js';
 import { checkToken } from '../github-check.js';
 import { KEYWORDS_MIN_GLADYS } from '../launch/files.js';
 import { OPTIONS, STEPS } from '../launch/steps.js';
@@ -23,7 +25,22 @@ export function installSettings(app) {
   // The GitHub calls are counted in memory: from this start on (said in Réglages).
   const startedAt = new Date().toISOString();
 
+  // State of GitHub and Claude (their status pages), kept 3 minutes: every page asks it.
+  const servicesCache = new Cache(3 * 60_000);
+  const serviceState = async (key, url) => {
+    try {
+      return (await servicesCache.get(key, () => fetchServiceStatus(url, RELEVANT[key], { timeoutMs: config.httpTimeoutMs }))).value;
+    } catch (err) {
+      return { level: 'unknown', url, components: [], incidents: [], error: err.message };
+    }
+  };
+
   // --- routes -------------------------------------------------------------------
+
+  router.get('/api/services', async () => {
+    const [github, claude] = await Promise.all([serviceState('github', config.githubStatusUrl), serviceState('claude', config.claudeStatusUrl)]);
+    return { github, claude };
+  });
 
   router.get('/api/status', async ({ auth: who }) => {
     const state = db.read();

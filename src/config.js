@@ -20,6 +20,9 @@ const DEFAULTS = {
   LOG_LEVEL: 'info',
   TRACKER_BASE_URL: 'https://william-de71.github.io/gladys-integrations-tracker',
   STORE_BASE_URL: 'https://integration-store-storage.gladysassistant.com',
+  // Status pages (Statuspage) of the two services the app relies on.
+  GITHUB_STATUS_URL: 'https://www.githubstatus.com',
+  CLAUDE_STATUS_URL: 'https://status.claude.com',
   FORUM_URL: 'https://community.gladysassistant.com',
   GITHUB_API_URL: 'https://api.github.com',
   GITHUB_WEB_URL: 'https://github.com',
@@ -120,6 +123,8 @@ export function loadConfig(env = process.env) {
     logLevel: get('LOG_LEVEL'),
     trackerBaseUrl: trimSlash(get('TRACKER_BASE_URL')),
     storeBaseUrl: trimSlash(get('STORE_BASE_URL')),
+    githubStatusUrl: trimSlash(get('GITHUB_STATUS_URL')),
+    claudeStatusUrl: trimSlash(get('CLAUDE_STATUS_URL')),
     forumUrl: trimSlash(get('FORUM_URL')),
     githubApiUrl: trimSlash(get('GITHUB_API_URL')),
     githubWebUrl: trimSlash(get('GITHUB_WEB_URL')),

@@ -1659,6 +1659,74 @@ progress::-moz-progress-bar {
   text-underline-offset: 3px;
 }
 
+/* State of GitHub and Claude (status pages): in the left menu, computers only. */
+.services {
+  display: none;
+}
+
+@media (min-width: 641px) {
+  body:not(.logged-out) .services:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    padding: 0.4rem 0.8rem;
+    font-size: 0.8rem;
+  }
+
+  body.nav-folded:not(.logged-out) .services:not([hidden]) {
+    flex-direction: column;
+    align-items: center;
+    padding: 0.4rem 0;
+  }
+
+  body.nav-folded .service-name,
+  body.nav-folded .service-text {
+    display: none;
+  }
+}
+
+.service {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.service:hover .service-name {
+  text-decoration: underline;
+}
+
+.service-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.service-ok .service-dot {
+  background: var(--free);
+}
+
+.service-info .service-dot {
+  background: var(--primary);
+}
+
+.service-warn .service-dot {
+  background: var(--progress);
+}
+
+.service-error .service-dot {
+  background: var(--error-text);
+}
+
+.service-warn .service-text,
+.service-error .service-text {
+  font-weight: 600;
+  color: var(--text);
+}
+
 body.logged-out .nav,
 body.logged-out #mode,
 body.logged-out .page-name {

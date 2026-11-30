@@ -574,6 +574,8 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 
 ## Supervision et alertes
 
+**État de GitHub et de Claude** : le menu de gauche montre une pastille pour chacun (vert : normal, orange : ralenti ou incident, rouge : panne), lue sur leurs pages d'état publiques ([githubstatus.com](https://www.githubstatus.com), [status.claude.com](https://status.claude.com)) toutes les 5 minutes. Seuls les services que l'appli utilise comptent : pour GitHub l'API, Actions, Git, Issues, Pull Requests, Packages et Webhooks ; pour Claude, Claude Code et l'API (un incident sur claude.ai ou Copilot n'est pas affiché). En cas de problème, une ligne s'ajoute dans **À faire**, et la page **Développement** le dit quand Claude s'est arrêté : relancer pendant un incident risque d'échouer encore. Le serveur doit pouvoir joindre ces deux adresses (`GITHUB_STATUS_URL`, `CLAUDE_STATUS_URL` pour les changer) ; sinon la pastille est grise (« état inconnu »).
+
 **Santé** : `GET /healthz` répond `200 {"ok":true}`, sans connexion. Il répond `503` quand `state.json` ne peut plus être enregistré (disque plein, droits) : Docker marque alors le conteneur « unhealthy ».
 
 **Métriques** (format Prometheus) : `GET /metrics`, seulement si `METRICS_TOKEN` est réglé dans `.env` (16 caractères minimum). L'appelant donne le jeton :

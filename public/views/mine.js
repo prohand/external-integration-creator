@@ -10,6 +10,7 @@ import { closeStream } from './dev.js';
 import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
 import { branchesSummary, branchesToSort, loadBranches, renderBranches } from './branches.js';
+import { onServices, serviceProblem } from './services.js';
 
 export async function loadMineFeatures({ force = false, again = false } = {}) {
   if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
@@ -372,6 +373,9 @@ function waitingBatchText(waiting) {
   return `${waiting.length > 1 ? 'leur' : 'son'} lot (${w.done} sur ${w.total} sortie${w.total > 1 ? 's' : ''})`;
 }
 
+// The state of GitHub and Claude is read every 5 minutes: « À faire » follows.
+onServices(() => updateTodo());
+
 /** « À faire » of « Mes intégrations »: one short line per thing to do, with its button. */
 export function updateTodo() {
   const box = document.getElementById('mine-todo');
@@ -446,7 +450,13 @@ export function updateTodo() {
     notAskable > 0 ? `${notAskable} à faire à la main (Claude non branché)` : null,
   ].filter(Boolean);
   const titled = (b, title) => { b.title = title; return b; };
+  const services = ['github', 'claude'].map(serviceProblem).filter(Boolean);
   const lines = [
+    // GitHub or Claude in trouble (their status pages): launches, CI or Claude may fail meanwhile.
+    ...services.map((p) =>
+      line(p.tone === 'error' ? 'error' : p.tone === 'info' ? 'info' : 'warn', `${p.name} : ${p.text}`,
+        `${p.details ? `${p.details}. ` : ''}${p.name === 'Claude' ? 'Claude peut s’arrêter en route' : 'lancements, CI et publications peuvent échouer'} : mieux vaut attendre la fin avant de relancer`,
+        h('a', { class: 'button small', href: p.url, target: '_blank', rel: 'noopener noreferrer' }, 'Page d’état ↗'))),
     missing.length
       ? line('warn', `${plural(missing.length, 'intégration')} à compléter`,
           `il manque des déclencheurs, actions, widgets ou textes en allemand/espagnol. ${missingParts.join(' · ')}`,
