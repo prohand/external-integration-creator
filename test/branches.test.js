@@ -91,3 +91,51 @@ test('branches: GraphQL down, nothing known and nothing shown (no REST call per 
     await world.close();
   }
 });
+
+test('« Supprimer la sélection »: branches read again first, safe ones deleted, the others kept', async () => {
+  const world = await startWorld();
+  try {
+    const { body } = await world.call('POST', 'launches', { ...FORM, simulate: false });
+    await world.settle(body.id);
+    const gh = world.github;
+    const repo = gh.repos.get(REPO);
+    repo.refs['old/a'] = repo.refs.main;
+    repo.refs['old/b'] = repo.refs.main;
+    const merged = gh.addPull(REPO, { title: 'Fix', branch: 'fix/merged' });
+    merged.state = 'closed';
+    merged.merged_at = new Date().toISOString();
+    gh.addPull(REPO, { title: 'Bump', branch: 'dependabot/x' });
+    gh.pushBranch(REPO, 'claude/work', ['feat: x'], []);
+    await world.call('GET', 'branches?force=1');
+    // Read as empty, then work pushed on it before the deletion: kept.
+    gh.pushBranch(REPO, 'old/b', ['feat: late'], []);
+
+    const item = (branch) => ({ id: body.id, branch });
+    const done = await world.call('POST', 'branches/delete', {
+      safeOnly: true,
+      items: ['old/a', 'fix/merged', 'old/b', 'dependabot/x', 'claude/work', 'main', 'old/none'].map(item),
+    });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    const outcomes = Object.fromEntries(done.body.results.map((r) => [r.branch, r.outcome]));
+    assert.deepEqual(outcomes, {
+      'old/a': 'deleted',
+      'fix/merged': 'deleted',
+      'old/b': 'refused',
+      'dependabot/x': 'refused',
+      'claude/work': 'refused',
+      main: 'refused',
+      'old/none': 'gone',
+    });
+    assert.ok(!('old/a' in repo.refs) && !('fix/merged' in repo.refs));
+    assert.ok('old/b' in repo.refs && 'dependabot/x' in repo.refs && 'claude/work' in repo.refs && 'main' in repo.refs);
+
+    // Chosen one by one (not « sans risque »): the work goes too, never an open pull request.
+    const chosen = await world.call('POST', 'branches/delete', { items: ['claude/work', 'dependabot/x'].map(item) });
+    assert.deepEqual(chosen.body.results.map((r) => [r.branch, r.outcome]), [['claude/work', 'deleted'], ['dependabot/x', 'refused']]);
+
+    const tooMany = await world.call('POST', 'branches/delete', { items: Array.from({ length: 26 }, (_, i) => item(`b${i}`)) });
+    assert.equal(tooMany.status, 400);
+  } finally {
+    await world.close();
+  }
+});

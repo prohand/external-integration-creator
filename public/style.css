@@ -3706,15 +3706,30 @@ fieldset > p {
 }
 
 .branches td:nth-child(1) {
-  width: 38%;
+  width: 3.4rem;
 }
 
 .branches td:nth-child(2) {
-  width: 28%;
+  width: 33%;
 }
 
 .branches td:nth-child(3) {
-  width: 15%;
+  width: 26%;
+}
+
+.branches td:nth-child(4) {
+  width: 16%;
+}
+
+.branches-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.25rem;
+}
+
+.branches .branch-check input {
+  margin: 0;
 }
 
 .branches .branch-name {
@@ -3753,13 +3768,26 @@ fieldset > p {
     padding: 0.1rem 0;
   }
 
-  .branches td:nth-child(2),
-  .branches td:nth-child(3) {
-    display: inline;
+  .branches td:nth-child(1),
+  .branches td:nth-child(2) {
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 0.5rem;
   }
 
-  .branches td:nth-child(3)::before {
-    content: ' · ';
+  /* The name fills its line: state and date go below it. */
+  .branches td:nth-child(2) {
+    width: calc(100% - 4rem) !important;
+    margin-right: 0;
+  }
+
+  .branches td:nth-child(3),
+  .branches td:nth-child(4) {
+    display: block;
+  }
+
+  .branches td:nth-child(4) {
+    font-size: 0.8rem;
   }
 
   .branches .branch-actions {
