@@ -356,7 +356,11 @@ function renderDashboard() {
   setView(
     pageHead({
       title: 'Tableau de bord',
-      intro: 'Choisissez une idée « Libre » et lancez-la. Les idées d’intégrations externes pour Gladys sont classées par état.',
+      intro: 'Choisissez une idée « Libre » et lancez-la. Les idées d’intégrations externes pour Gladys sont classées par état. Une idée absente du tracker : « Nouvelle intégration ».',
+      // An idea of your own, not in the tracker: the same form, empty.
+      actions: [
+        h('a', { class: 'button', href: '#/lancer/', title: 'Lancer une intégration qui n’est pas dans le tracker : vous remplissez le nom, les descriptions et le cahier des charges' }, 'Nouvelle intégration'),
+      ],
     }),
     h(
       'div',

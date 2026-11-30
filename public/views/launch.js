@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// Launch form of one idea.
+// Launch form of one idea, or of an idea of your own (no tracker key: empty form).
 // -----------------------------------------------------------------------------
 
 import { api, ask, errorBox, field, h, loading, navId, pageHead, setView } from '../ui.js';
@@ -330,9 +330,11 @@ export async function showLaunch(key) {
     }
   };
 
+  // An idea of your own: nothing filled, the descriptions and the specification are to write.
+  const ownIdea = !prefill.idea;
   const advanced = h(
     'details',
-    { class: 'advanced' },
+    { class: 'advanced', open: ownIdea },
     h('summary', {}, 'Avancé : descriptions, catégories, mots-clés, cahier des charges, options'),
     h(
       'fieldset',
@@ -374,7 +376,12 @@ export async function showLaunch(key) {
             form.spec = e.target.value;
           },
         }, form.spec),
-        { hint: 'Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.', error: errorEl('spec') },
+        {
+          hint: ownIdea
+            ? 'Ce que l’intégration doit faire (appareils, service, API, lien vers sa documentation) : c’est ce que Claude suit. Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.'
+            : 'Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.',
+          error: errorEl('spec'),
+        },
       ),
     ),
     h('fieldset', {}, h('legend', {}, 'Actions automatiques'),
@@ -401,8 +408,10 @@ export async function showLaunch(key) {
   setView(
     pageHead({
       back: { href: '#/', label: 'Tableau de bord' },
-      title: `Lancer ${prefill.displayName || 'une intégration'}`,
-      intro: prefill.idea?.description || null,
+      title: ownIdea ? 'Nouvelle intégration' : `Lancer ${prefill.displayName || 'une intégration'}`,
+      intro: ownIdea
+        ? 'Une idée hors du tracker : remplissez le nom, les descriptions, les catégories et le cahier des charges. Le nom est vérifié comme pour une idée du tracker (store, forum, GitHub).'
+        : prefill.idea?.description || null,
     }),
     h(
       'form',
@@ -422,7 +431,9 @@ export async function showLaunch(key) {
       h(
         'p',
         { class: 'muted small' },
-        'Le reste est rempli depuis le tracker. Claude rédige ensuite les vraies descriptions fr, de et es.',
+        ownIdea
+          ? 'Remplissez aussi le bloc Avancé ci-dessous : descriptions (4 langues), 1 à 3 catégories et le cahier des charges que Claude suivra.'
+          : 'Le reste est rempli depuis le tracker. Claude rédige ensuite les vraies descriptions fr, de et es.',
       ),
       // The options come before the button: they are seen before launching.
       advanced,
