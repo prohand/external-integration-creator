@@ -6,6 +6,7 @@ import { api, ask, errorBox, field, formatDate, h, loading, notify, pageHead, se
 import { authDisabled, claudeGenerator, claudeTester, isAdmin } from '../auth.js';
 import { forumAccount } from '../forum-account.js';
 import { renderChecks, state } from './shared.js';
+import { hm, num, quotaRow, takeQuotaScroll } from './quota.js';
 import { closeStream } from './dev.js';
 
 // --- settings ------------------------------------------------------------------------------
@@ -116,30 +117,8 @@ function tokenCheckBox() {
 }
 
 
-const num = (n) => n.toLocaleString('fr-FR');
-
 /** « 30/11 01:19 » */
 const shortDateTime = (iso) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
-
-const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
-
-/** One GitHub quota: what is left, a bar, and when it starts again. */
-function quotaRow(label, q, hint) {
-  if (!q) {
-    return h('div', { class: 'quota-row' },
-      h('div', { class: 'quota-head' }, h('strong', {}, label), h('span', { class: 'muted small' }, 'pas encore connu (aucun appel)')),
-      hint ? h('p', { class: 'muted small' }, hint) : null);
-  }
-  const share = q.limit ? Math.max(0, Math.min(1, q.remaining / q.limit)) : 1;
-  const low = share < 0.1;
-  return h('div', { class: `quota-row${low ? ' is-low' : ''}` },
-    h('div', { class: 'quota-head' },
-      h('strong', {}, label),
-      h('span', {}, h('strong', {}, num(q.remaining)), q.limit ? ` / ${num(q.limit)} restants` : ' restants',
-        q.resetAt ? h('span', { class: 'muted small' }, ` · remis à zéro à ${hm(new Date(q.resetAt).toISOString())}`) : null)),
-    h('div', { class: 'quota-bar', role: 'img', 'aria-label': `${Math.round(share * 100)} % restants` }, h('span', { style: `width: ${(share * 100).toFixed(1)}%` })),
-    hint ? h('p', { class: 'muted small' }, hint) : null);
-}
 
 /**
  * « Quotas GitHub »: the three quotas of the token, then who used the REST calls
@@ -461,4 +440,6 @@ export async function showSettings() {
       saveBar,
     ),
   );
+  // Opened from the panel of the menu (« Tout voir »): straight to the quotas.
+  if (takeQuotaScroll()) document.getElementById('reglages-quotas')?.scrollIntoView({ block: 'start' });
 }

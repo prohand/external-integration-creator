@@ -40,6 +40,28 @@ test('a real batch: ONE « Je prends » posted before the launches, then the lau
     // What comes next (badge « En développement »): not published yet.
     assert.deepEqual(done.launches.map((l) => [l.publish.status, l.release, l.simulate]), Array(3).fill([null, null, false]));
     assert.equal(topicPosts(world).length, before + 1, 'still one message');
+    // Launched, not published: the batch is not « Terminé », the release message waits.
+    assert.deepEqual(done.progress, { total: 3, published: 0, left: ['Oral-B', 'Météo Truc', 'Velux'], stopped: [], releaseMessage: 'waiting', releaseUrl: null });
+    assert.equal(done.launches.filter((l) => l.watchPending).length, 3, 'security alerts still to turn on');
+    // Two out of three published: the last one is said, still waiting.
+    await world.app.db.update((st) => {
+      for (const integ of st.integrations.filter((i) => done.launches.slice(0, 2).some((l) => l.id === i.id))) {
+        integ.release = { version: '1.1.0', at: new Date().toISOString() };
+        integ.watchManual = { doneAt: new Date().toISOString() };
+      }
+    });
+    const two = (await world.call('GET', `batches/${body.id}`)).body;
+    assert.deepEqual([two.progress.published, two.progress.left, two.progress.releaseMessage], [2, ['Velux'], 'waiting']);
+    assert.equal(two.launches.filter((l) => l.watchPending).length, 1);
+    // All out and announced: « posted », with the message.
+    await world.app.db.update((st) => {
+      for (const integ of st.integrations.filter((i) => done.launches.some((l) => l.id === i.id))) {
+        integ.release = { version: '1.1.0', at: new Date().toISOString() };
+        integ.forum = { ...integ.forum, released: { url: 'https://forum/t/1/600', version: '1.1.0' } };
+      }
+    });
+    const all = (await world.call('GET', `batches/${body.id}`)).body;
+    assert.deepEqual([all.progress.published, all.progress.releaseMessage, all.progress.releaseUrl], [3, 'posted', 'https://forum/t/1/600']);
     const launches = await Promise.all(done.launches.map(async (l) => (await world.call('GET', `launches/${l.id}`)).body));
     for (const integ of launches) {
       assert.equal(integ.links.forum, body.forum.url);

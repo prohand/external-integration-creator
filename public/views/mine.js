@@ -10,6 +10,8 @@ import { closeStream } from './dev.js';
 import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
 import { branchesSummary, branchesToSort, loadBranches, renderBranches } from './branches.js';
+import { onServices, serviceProblem } from './services.js';
+import { hm as hourMinute, onQuota, openQuotaPop, quotaShort } from './quota.js';
 
 export async function loadMineFeatures({ force = false, again = false } = {}) {
   if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
@@ -90,7 +92,7 @@ export async function showMine() {
             h('span', { class: 'list-main' },
               h('a', { href: `#/lot/${b.id}` }, `Lot de ${b.launches.length} : ${b.launches.map((l) => l.displayName).join(', ')}`),
               h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ' · simulation' : ''}`)),
-            statusBadge(b.status === 'done' ? 'done' : 'running', OVERALL_LABELS)))))
+            batchBadge(b)))))
     : null;
   const refilter = () => {
     mine.page = 0;
@@ -355,6 +357,15 @@ async function renderForumBatch() {
   updateTodo();
 }
 
+/** « Lancements en cours », « 4 / 5 publiées », « Tout publié » (not « Terminé » while some are in development). */
+function batchBadge(b) {
+  if (b.status !== 'done') return statusBadge('running', { running: 'Lancements en cours' });
+  const p = b.progress;
+  if (b.simulate || !p?.total) return statusBadge('done', OVERALL_LABELS);
+  if (p.published < p.total) return h('span', { class: 'badge st st-running', title: `Reste : ${p.left.join(', ')}` }, `${p.published} / ${p.total} publiée${p.published > 1 ? 's' : ''}`);
+  return statusBadge('done', { done: 'Tout publié' });
+}
+
 /** « leur lot (2 sur 5 sorties) », or « leurs lots » when they belong to several. */
 function waitingBatchText(waiting) {
   const totals = new Set(waiting.map((p) => `${p.waiting.done}/${p.waiting.total}`));
@@ -362,6 +373,10 @@ function waitingBatchText(waiting) {
   const [{ waiting: w }] = waiting;
   return `${waiting.length > 1 ? 'leur' : 'son'} lot (${w.done} sur ${w.total} sortie${w.total > 1 ? 's' : ''})`;
 }
+
+// The state of GitHub and Claude is read every 5 minutes: « À faire » follows.
+onServices(() => updateTodo());
+onQuota(() => updateTodo());
 
 /** « À faire » of « Mes intégrations »: one short line per thing to do, with its button. */
 export function updateTodo() {
@@ -437,7 +452,20 @@ export function updateTodo() {
     notAskable > 0 ? `${notAskable} à faire à la main (Claude non branché)` : null,
   ].filter(Boolean);
   const titled = (b, title) => { b.title = title; return b; };
+  const services = ['github', 'claude'].map(serviceProblem).filter(Boolean);
+  const short = quotaShort();
   const lines = [
+    // GitHub calls short: the automatic loops wait for the reset.
+    short
+      ? line('error', `GitHub : ${short.remaining.toLocaleString('fr-FR')} appels restants`,
+          `jusqu’à ${hourMinute(short.resetAt)} : sous ${short.reserve}, les boucles automatiques (fin automatique, suivi) attendent la remise à zéro, vos clics passent d’abord`,
+          button('Détail', (e) => { e.stopPropagation(); openQuotaPop(); }))
+      : null,
+    // GitHub or Claude in trouble (their status pages): launches, CI or Claude may fail meanwhile.
+    ...services.map((p) =>
+      line(p.tone === 'error' ? 'error' : p.tone === 'info' ? 'info' : 'warn', `${p.name} : ${p.text}`,
+        `${p.details ? `${p.details}. ` : ''}${p.name === 'Claude' ? 'Claude peut s’arrêter en route' : 'lancements, CI et publications peuvent échouer'} : mieux vaut attendre la fin avant de relancer`,
+        h('a', { class: 'button small', href: p.url, target: '_blank', rel: 'noopener noreferrer' }, 'Page d’état ↗'))),
     missing.length
       ? line('warn', `${plural(missing.length, 'intégration')} à compléter`,
           `il manque des déclencheurs, actions, widgets ou textes en allemand/espagnol. ${missingParts.join(' · ')}`,

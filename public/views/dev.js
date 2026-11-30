@@ -5,6 +5,7 @@
 
 import { api, emptyState, errorBox, extLink, formatDate, h, loading, notify, notifyError, setView } from '../ui.js';
 import { fmtTime } from './shared.js';
+import { serviceProblem } from './services.js';
 import { follow, renderFollow } from './follow.js';
 
 // --- "Développement" tab ---------------------------------------------------------------
@@ -217,6 +218,9 @@ export function renderDev() {
       a.message,
       ' ',
       a.url ? extLink(a.url, 'Voir l’exécution') : null,
+      // An incident on Claude (or GitHub Actions) can be the cause: relaunching now may stop again.
+      ...[serviceProblem('claude'), serviceProblem('github')].filter(Boolean).map((p) =>
+        h('p', { class: 'small' }, h('strong', {}, `Incident ${p.name} en cours`), ` (${p.details || p.text}) : c’est peut-être la cause, attendez sa fin avant de relancer. `, extLink(p.url, 'Page d’état'))),
       snap.claudeEnabled && snap.issue
         ? h(
             'div',

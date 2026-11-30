@@ -1659,6 +1659,248 @@ progress::-moz-progress-bar {
   text-underline-offset: 3px;
 }
 
+/* GitHub quota: a gauge in the menu (computers), a chip in the top bar (phones). */
+.quota-gauge {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.quota-gauge[hidden],
+body.logged-out .quota-gauge {
+  display: none;
+}
+
+.quota-gauge:hover {
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+}
+
+.quota-gauge-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.quota-gauge-value {
+  font-weight: 650;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.quota-gauge-limit {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.quota-gauge .quota-bar {
+  margin-top: 0;
+  height: 4px;
+}
+
+.quota-warn .quota-bar span {
+  background: var(--progress);
+}
+
+.quota-error {
+  border-color: color-mix(in srgb, var(--error-text) 45%, var(--border));
+}
+
+.quota-error .quota-bar span {
+  background: var(--error-text);
+}
+
+.quota-error .quota-gauge-value {
+  color: var(--error-text);
+}
+
+.quota-unknown .quota-bar span {
+  width: 0 !important;
+}
+
+@media (min-width: 641px) {
+  body.nav-folded .quota-gauge {
+    padding: 0.35rem 0.3rem;
+    align-items: center;
+  }
+
+  body.nav-folded .quota-gauge-label,
+  body.nav-folded .quota-gauge-limit {
+    display: none;
+  }
+
+  body.nav-folded .quota-gauge-value {
+    font-size: 0.68rem;
+  }
+
+  body.nav-folded .quota-gauge .quota-bar {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Phones: a small chip at the right of the top bar. */
+  .quota-gauge:not([hidden]) {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+    margin-left: auto;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+  }
+
+  #quota:not([hidden]) ~ .user-box {
+    margin-left: 0;
+  }
+
+  .quota-gauge-limit {
+    display: none;
+  }
+
+  .quota-gauge .quota-bar {
+    width: 32px;
+  }
+
+  .quota-gauge-head {
+    gap: 0.3rem;
+  }
+}
+
+/* The panel opened from the gauge (or from « À faire »). */
+.quota-pop {
+  position: fixed;
+  z-index: 60;
+  width: min(360px, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.9rem 1rem;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+.quota-pop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.quota-pop .quota-row {
+  padding: 0.45rem 0;
+}
+
+.quota-pop .alert {
+  margin: 0.2rem 0;
+}
+
+.quota-pop-top {
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border);
+}
+
+.quota-pop-top ul {
+  list-style: none;
+  margin: 0.3rem 0 0.2rem;
+  padding: 0;
+}
+
+.quota-pop-top li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.15rem 0;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .quota-pop {
+    top: 3.6rem;
+    left: 1rem;
+    right: 1rem;
+    width: auto;
+  }
+}
+
+/* State of GitHub and Claude (status pages): in the left menu, computers only. */
+.services {
+  display: none;
+}
+
+@media (min-width: 641px) {
+  body:not(.logged-out) .services:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    padding: 0.4rem 0.8rem;
+    font-size: 0.8rem;
+  }
+
+  body.nav-folded:not(.logged-out) .services:not([hidden]) {
+    flex-direction: column;
+    align-items: center;
+    padding: 0.4rem 0;
+  }
+
+  body.nav-folded .service-name,
+  body.nav-folded .service-text {
+    display: none;
+  }
+}
+
+.service {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.service:hover .service-name {
+  text-decoration: underline;
+}
+
+.service-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.service-ok .service-dot {
+  background: var(--free);
+}
+
+.service-info .service-dot {
+  background: var(--primary);
+}
+
+.service-warn .service-dot {
+  background: var(--progress);
+}
+
+.service-error .service-dot {
+  background: var(--error-text);
+}
+
+.service-warn .service-text,
+.service-error .service-text {
+  font-weight: 600;
+  color: var(--text);
+}
+
 body.logged-out .nav,
 body.logged-out #mode,
 body.logged-out .page-name {
@@ -1942,6 +2184,7 @@ code.secret {
 }
 
 .quota-bar {
+  display: block;
   height: 6px;
   margin-top: 0.4rem;
   border-radius: 999px;

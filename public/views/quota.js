@@ -1,0 +1,177 @@
+// -----------------------------------------------------------------------------
+// GitHub quotas at hand: a gauge in the menu (a chip in the top bar on phones),
+// a panel opened from it, and what « À faire » says when it gets short.
+// Read every minute from /api/quota: no call to GitHub (the server knows the
+// quotas from GitHub's answers).
+// -----------------------------------------------------------------------------
+
+import { api, h } from '../ui.js';
+import { state } from './shared.js';
+
+export const num = (n) => Number(n ?? 0).toLocaleString('fr-FR');
+export const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
+const resetOf = (q) => (q?.resetAt ? new Date(q.resetAt).toISOString() : null);
+
+/**
+ * A bar filled to `share` (0 to 1). Its width is set through the CSSOM: the
+ * Content-Security-Policy (style-src 'self') ignores a style attribute.
+ */
+export function shareBar(share, attrs = {}) {
+  const fill = h('span');
+  fill.style.width = `${(Math.max(0, Math.min(1, share)) * 100).toFixed(1)}%`;
+  return h('span', { class: 'quota-bar', ...attrs }, fill);
+}
+
+/** One GitHub quota: what is left, a bar, and when it starts again. */
+export function quotaRow(label, q, hint) {
+  if (!q) {
+    return h('div', { class: 'quota-row' },
+      h('div', { class: 'quota-head' }, h('strong', {}, label), h('span', { class: 'muted small' }, 'pas encore connu (aucun appel)')),
+      hint ? h('p', { class: 'muted small' }, hint) : null);
+  }
+  const share = q.limit ? Math.max(0, Math.min(1, q.remaining / q.limit)) : 1;
+  return h('div', { class: `quota-row${share < 0.1 ? ' is-low' : ''}` },
+    h('div', { class: 'quota-head' },
+      h('strong', {}, label),
+      h('span', {}, h('strong', {}, num(q.remaining)), q.limit ? ` / ${num(q.limit)} restants` : ' restants',
+        q.resetAt ? h('span', { class: 'muted small' }, ` · remis à zéro à ${hm(resetOf(q))}`) : null)),
+    shareBar(share, { role: 'img', 'aria-label': `${Math.round(share * 100)} % restants` }),
+    hint ? h('p', { class: 'muted small' }, hint) : null);
+}
+
+const REFRESH_MS = 60_000;
+const listeners = new Set();
+let timer = null;
+let pop = null;
+// « Tout voir » asked: Réglages scrolls to its « Quotas GitHub » block once drawn.
+let scrollWanted = false;
+
+/** Called again after each read (« À faire » redraws its line). */
+export function onQuota(fn) {
+  listeners.add(fn);
+}
+
+/** True once: Réglages was opened from the panel (« Tout voir »). */
+export function takeQuotaScroll() {
+  const wanted = scrollWanted;
+  scrollWanted = false;
+  return wanted;
+}
+
+/** REST calls short (below the reserve of the automatic loops): { remaining, resetAt }, else null. */
+export function quotaShort() {
+  const q = state.quota;
+  if (!q?.core || q.core.remaining >= q.reserve) return null;
+  return { remaining: q.core.remaining, resetAt: resetOf(q.core), reserve: q.reserve };
+}
+
+/** ok, warn (under 20 %), error (under the reserve), unknown. */
+function tone(q) {
+  if (!q?.core) return 'unknown';
+  if (q.core.remaining < q.reserve) return 'error';
+  if (q.core.limit && q.core.remaining < q.core.limit * 0.2) return 'warn';
+  return 'ok';
+}
+
+function renderGauge() {
+  const button = document.getElementById('quota');
+  if (!button) return;
+  const q = state.quota;
+  if (!q?.tokenSet) {
+    button.hidden = true;
+    return;
+  }
+  button.hidden = false;
+  const core = q.core;
+  const share = core?.limit ? Math.max(0, Math.min(1, core.remaining / core.limit)) : 1;
+  button.className = `quota-gauge quota-${tone(q)}`;
+  button.title = core
+    ? `Appels GitHub restants : ${num(core.remaining)} / ${num(core.limit)}${core.resetAt ? `, remis à zéro à ${hm(resetOf(core))}` : ''}. Cliquez pour le détail.`
+    : 'Appels GitHub : pas encore connus (aucun appel depuis le démarrage). Cliquez pour le détail.';
+  button.setAttribute('aria-expanded', String(Boolean(pop)));
+  button.replaceChildren(
+    h('span', { class: 'quota-gauge-head' },
+      h('span', { class: 'quota-gauge-label' }, 'API GitHub'),
+      h('span', { class: 'quota-gauge-value' }, core ? num(core.remaining) : '—', core?.limit ? h('span', { class: 'quota-gauge-limit' }, ` / ${num(core.limit)}`) : null)),
+    core ? shareBar(share, { 'aria-hidden': 'true' }) : shareBar(0, { 'aria-hidden': 'true' }),
+  );
+  if (pop) fillPop();
+}
+
+function fillPop() {
+  const q = state.quota ?? {};
+  const short = quotaShort();
+  pop.replaceChildren(...[
+    h('div', { class: 'quota-pop-head' },
+      h('strong', {}, 'Quotas GitHub'),
+      h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Fermer', onclick: closePop }, '✕')),
+    short ? h('p', { class: 'alert alert-warn small' }, `Sous ${num(short.reserve)} appels : les boucles automatiques attendent la remise à zéro, vos clics passent d’abord.`) : null,
+    quotaRow('REST (par heure)', q.core),
+    quotaRow('GraphQL (par heure)', q.graphql),
+    quotaRow('Recherche (par minute)', q.search),
+    h('div', { class: 'quota-pop-top' },
+      h('strong', { class: 'small' }, 'Plus gros consommateurs, dernière heure'),
+      q.top?.length
+        ? h('ul', {}, q.top.map((c) => h('li', {},
+            h('span', {}, c.source.charAt(0).toUpperCase() + c.source.slice(1)),
+            h('span', { class: 'muted' }, `${num(c.count)}${c.free ? ` (+${num(c.free)} gratuits)` : ''}`))))
+        : h('p', { class: 'muted small' }, 'Aucun appel pour l’instant.')),
+    h('a', { href: '#/reglages', class: 'small', onclick: () => { scrollWanted = true; closePop(); } }, 'Tout voir dans Réglages →'),
+  ].filter(Boolean));
+}
+
+function onOutside(e) {
+  if (pop && !pop.contains(e.target) && !document.getElementById('quota')?.contains(e.target)) closePop();
+}
+function onKey(e) {
+  if (e.key === 'Escape') closePop();
+}
+
+function closePop() {
+  if (!pop) return;
+  pop.remove();
+  pop = null;
+  document.removeEventListener('click', onOutside, true);
+  document.removeEventListener('keydown', onKey);
+  window.removeEventListener('hashchange', closePop);
+  document.getElementById('quota')?.setAttribute('aria-expanded', 'false');
+}
+
+/** The panel: the three quotas, the biggest users, a link to Réglages. */
+export function openQuotaPop() {
+  if (pop) return closePop();
+  const button = document.getElementById('quota');
+  pop = h('div', { class: 'quota-pop', role: 'dialog', 'aria-label': 'Quotas GitHub' });
+  fillPop();
+  document.body.append(pop);
+  // Computer: next to the gauge of the menu; phone: under the top bar (CSS).
+  const rect = button?.getBoundingClientRect();
+  if (rect && window.matchMedia('(min-width: 641px)').matches) {
+    pop.style.left = `${Math.round(rect.right + 10)}px`;
+    pop.style.top = `${Math.max(10, Math.round(Math.min(rect.top, window.innerHeight - pop.offsetHeight - 10)))}px`;
+  }
+  button?.setAttribute('aria-expanded', 'true');
+  document.addEventListener('click', onOutside, true);
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', closePop);
+  loadQuota(); // fresh numbers
+}
+
+/** Reads the quotas now, then every minute. */
+export async function loadQuota() {
+  try {
+    state.quota = await api('quota');
+  } catch {
+    // the app itself out of reach: the next read says it
+  }
+  renderGauge();
+  for (const fn of listeners) fn();
+  clearTimeout(timer);
+  timer = setTimeout(loadQuota, REFRESH_MS);
+}
+
+/** Once: the gauge opens the panel. */
+export function setupQuota() {
+  document.getElementById('quota')?.addEventListener('click', openQuotaPop);
+  loadQuota();
+}

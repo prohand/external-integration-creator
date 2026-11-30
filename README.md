@@ -271,6 +271,8 @@ Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 - pendant une **publication**, l'attente des workflows (contrôle du store, release) relit GitHub toutes les 10 secondes la première minute, puis toutes les 30 secondes, puis toutes les minutes après 5 minutes (`PUBLISH_POLL_SECONDS` règle la base) : un build Docker de 15 minutes coûte environ 25 appels au lieu de 90 ;
 - sous 500 appels restants, les boucles automatiques attendent la remise à zéro : les clics passent d'abord.
 
+**Toujours sous les yeux** : le menu de gauche montre une jauge **API GitHub** (appels REST restants, vert, orange sous 20 %, rouge sous 500) ; sur téléphone, une pastille en haut à droite. Un clic ouvre un panneau avec les trois quotas (REST, GraphQL, recherche), l'heure de remise à zéro et les plus gros consommateurs de l'heure, et un lien vers **Réglages**. Sous 500 appels, une ligne s'ajoute aussi dans **À faire**. Relu toutes les minutes, sans appel à GitHub (l'appli connaît les quotas par les réponses de GitHub).
+
 **Qui consomme ?** **Réglages** affiche **Appels GitHub (dernière heure)**, dans un tableau par origine (lancements, publications, fin automatique, Mes intégrations, import, clics et divers…), pour votre jeton : les appels comptés et, à côté, les réponses 304 gratuites. Les journaux donnent le même total une fois par heure, tous jetons confondus (« Appels GitHub de la dernière heure : … »).
 
 ---
@@ -371,6 +373,7 @@ Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez 
 - **Avant les lancements**, un seul message « Je prends : » avec la liste est posté dans le sujet du forum (case cochée par défaut en mode automatique, compte du forum connecté). Les noms sont vérifiés d'abord : si l'un est déjà pris, rien n'est lancé ni annoncé. Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
 - La case **Confier à Claude** peut être décochée : avec Claude, les dépôts sont développés en même temps, ce qui consomme vite les limites de l'abonnement.
 - La page du lot montre l'avancement ; les lots récents sont listés dans **Mes intégrations**. Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
+- Après les lancements, la page du lot suit les **publications** (« 4 / 5 publiées », ce qui reste, **Claude arrêté** s'il le faut) et le **message de sortie** sur le forum : un seul pour tout le lot, quand la dernière est publiée. Dans **Lots récents**, le badge dit « 4 / 5 publiées » tant que tout n'est pas sorti, puis « Tout publié ».
 
 ---
 
@@ -572,6 +575,8 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 ---
 
 ## Supervision et alertes
+
+**État de GitHub et de Claude** : le menu de gauche montre une pastille pour chacun (vert : normal, orange : ralenti ou incident, rouge : panne), lue sur leurs pages d'état publiques ([githubstatus.com](https://www.githubstatus.com), [status.claude.com](https://status.claude.com)) toutes les 5 minutes. Seuls les services que l'appli utilise comptent : pour GitHub l'API, Actions, Git, Issues, Pull Requests, Packages et Webhooks ; pour Claude, Claude Code et l'API (un incident sur claude.ai ou Copilot n'est pas affiché). En cas de problème, une ligne s'ajoute dans **À faire**, et la page **Développement** le dit quand Claude s'est arrêté : relancer pendant un incident risque d'échouer encore. Le serveur doit pouvoir joindre ces deux adresses (`GITHUB_STATUS_URL`, `CLAUDE_STATUS_URL` pour les changer) ; sinon la pastille est grise (« état inconnu »).
 
 **Santé** : `GET /healthz` répond `200 {"ok":true}`, sans connexion. Il répond `503` quand `state.json` ne peut plus être enregistré (disque plein, droits) : Docker marque alors le conteneur « unhealthy ».
 

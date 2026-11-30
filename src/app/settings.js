@@ -5,7 +5,9 @@
 // -----------------------------------------------------------------------------
 
 import { STORE_CATEGORIES } from '../categories.js';
-import { callsLastHour } from '../github.js';
+import { Cache } from '../cache.js';
+import { RESERVE_CALLS, callsLastHour } from '../github.js';
+import { RELEVANT, fetchServiceStatus } from '../sources/services.js';
 import { checkToken } from '../github-check.js';
 import { KEYWORDS_MIN_GLADYS } from '../launch/files.js';
 import { OPTIONS, STEPS } from '../launch/steps.js';
@@ -23,7 +25,40 @@ export function installSettings(app) {
   // The GitHub calls are counted in memory: from this start on (said in Réglages).
   const startedAt = new Date().toISOString();
 
+  // State of GitHub and Claude (their status pages), kept 3 minutes: every page asks it.
+  const servicesCache = new Cache(3 * 60_000);
+  const serviceState = async (key, url) => {
+    try {
+      return (await servicesCache.get(key, () => fetchServiceStatus(url, RELEVANT[key], { timeoutMs: config.httpTimeoutMs }))).value;
+    } catch (err) {
+      return { level: 'unknown', url, components: [], incidents: [], error: err.message };
+    }
+  };
+
   // --- routes -------------------------------------------------------------------
+
+  // Quotas of the token, for the gauge of the menu (asked every minute): what the app already
+  // knows from GitHub's answers, no call to GitHub.
+  router.get('/api/quota', ({ auth: who }) => {
+    const gh = ghFor(who.user.id);
+    const calls = callsLastHour(githubTokenFor(who.user.id));
+    return {
+      tokenSet: Boolean(githubTokenFor(who.user.id)),
+      core: gh.quota(),
+      graphql: gh.quota('graphql'),
+      search: gh.quota('search'),
+      // Below it, the automatic loops wait for the reset (the clicks go first).
+      reserve: RESERVE_CALLS,
+      top: calls.slice(0, 4),
+      total: calls.reduce((t, c) => ({ count: t.count + c.count, free: t.free + c.free }), { count: 0, free: 0 }),
+      startedAt,
+    };
+  });
+
+  router.get('/api/services', async () => {
+    const [github, claude] = await Promise.all([serviceState('github', config.githubStatusUrl), serviceState('claude', config.claudeStatusUrl)]);
+    return { github, claude };
+  });
 
   router.get('/api/status', async ({ auth: who }) => {
     const state = db.read();

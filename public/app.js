@@ -14,6 +14,8 @@ import { showBatch } from './views/batch.js';
 import { loadThreads, showThreads } from './views/threads.js';
 import { showMine } from './views/mine.js';
 import { showSettings } from './views/settings.js';
+import { loadServices } from './views/services.js';
+import { setupQuota } from './views/quota.js';
 
 /** Left menu (computer): folded to its icons, or open. Remembered in this browser. */
 function setupNavFold() {
@@ -80,6 +82,7 @@ function route() {
 }
 
 let routing = false;
+let quotaReady = false;
 
 /** Called once the user is logged in (and again after each new login). */
 async function onLoggedIn() {
@@ -98,6 +101,11 @@ async function onLoggedIn() {
   }
   route();
   if (state.status.githubTokenSet) loadThreads().catch(() => {}); // the counter of the menu
+  loadServices(); // state of GitHub and Claude, in the menu
+  if (!quotaReady) {
+    quotaReady = true;
+    setupQuota(); // GitHub quotas, in the menu (top bar on phones)
+  }
 }
 
 authStart(onLoggedIn);
