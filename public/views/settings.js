@@ -5,7 +5,7 @@
 import { api, ask, errorBox, field, formatDate, h, loading, notify, pageHead, setView, statTiles } from '../ui.js';
 import { authDisabled, claudeGenerator, claudeTester, isAdmin } from '../auth.js';
 import { forumAccount } from '../forum-account.js';
-import { fmtTime, renderChecks, state } from './shared.js';
+import { renderChecks, state } from './shared.js';
 import { closeStream } from './dev.js';
 
 // --- settings ------------------------------------------------------------------------------
@@ -118,33 +118,62 @@ function tokenCheckBox() {
 
 const num = (n) => n.toLocaleString('fr-FR');
 
-/**
- * GitHub calls of the last hour, one line per source (« fin automatique », « Mes intégrations »…).
- * count: taken from the 5 000 per hour; free: « nothing changed » answers (304), not counted.
- */
-function githubCallsTable(calls, total, startedAt) {
-  // Counted in memory: a restart (update) starts from zero. Said while it is less than an hour old.
-  const recent = startedAt && Date.now() - new Date(startedAt).getTime() < 3600_000;
-  const since = recent ? h('p', { class: 'muted small' }, `Compté depuis le redémarrage de l’appli à ${fmtTime(startedAt)} : le compteur repart de zéro à chaque redémarrage (mise à jour).`) : null;
-  if (!calls?.length) {
-    return h('div', { class: 'panel calls-panel' },
-      h('p', {}, h('strong', {}, 'Qui utilise les appels GitHub ? '), h('span', { class: 'muted' }, 'Aucun appel pour l’instant.')),
-      since);
+/** « 30/11 01:19 » */
+const shortDateTime = (iso) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+
+const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
+
+/** One GitHub quota: what is left, a bar, and when it starts again. */
+function quotaRow(label, q, hint) {
+  if (!q) {
+    return h('div', { class: 'quota-row' },
+      h('div', { class: 'quota-head' }, h('strong', {}, label), h('span', { class: 'muted small' }, 'pas encore connu (aucun appel)')),
+      hint ? h('p', { class: 'muted small' }, hint) : null);
   }
-  return h(
-    'details',
-    { class: 'panel calls-panel' },
-    h('summary', {}, h('strong', {}, 'Qui utilise les appels GitHub ?'), h('span', { class: 'muted small' }, ` dernière heure, votre jeton`)),
-    h('p', { class: 'muted small' },
-      h('strong', {}, 'Comptés'), ' : pris sur les 5 000 appels par heure permis par GitHub. ',
-      h('strong', {}, 'Gratuits'), ' : GitHub a répondu « rien n’a changé » (code 304), ce n’est pas compté.'),
-    since,
-    h('div', { class: 'table-wrap' },
-      h('table', { class: 'table table-compact calls-table' },
-        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Origine'), h('th', { scope: 'col' }, 'Comptés'), h('th', { scope: 'col' }, 'Gratuits'))),
-        h('tbody', {}, calls.map((c) => h('tr', {}, h('td', {}, c.source.charAt(0).toUpperCase() + c.source.slice(1)), h('td', {}, num(c.count)), h('td', { class: 'muted' }, c.free ? num(c.free) : '—')))),
-        h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Total'), h('th', {}, num(total.count)), h('th', {}, num(total.free)))))),
-  );
+  const share = q.limit ? Math.max(0, Math.min(1, q.remaining / q.limit)) : 1;
+  const low = share < 0.1;
+  return h('div', { class: `quota-row${low ? ' is-low' : ''}` },
+    h('div', { class: 'quota-head' },
+      h('strong', {}, label),
+      h('span', {}, h('strong', {}, num(q.remaining)), q.limit ? ` / ${num(q.limit)} restants` : ' restants',
+        q.resetAt ? h('span', { class: 'muted small' }, ` · remis à zéro à ${hm(new Date(q.resetAt).toISOString())}`) : null)),
+    h('div', { class: 'quota-bar', role: 'img', 'aria-label': `${Math.round(share * 100)} % restants` }, h('span', { style: `width: ${(share * 100).toFixed(1)}%` })),
+    hint ? h('p', { class: 'muted small' }, hint) : null);
+}
+
+/**
+ * « Quotas GitHub »: the three quotas of the token, then who used the REST calls
+ * (last hour, by source). count: taken from the 5 000 an hour; free: « nothing
+ * changed » answers (304), not counted.
+ */
+function githubPanel(s) {
+  const calls = s.githubCalls ?? [];
+  const total = calls.reduce((t, c) => ({ count: t.count + c.count, free: t.free + c.free }), { count: 0, free: 0 });
+  // Counted in memory: a restart (update) starts from zero. Said while it is less than an hour old.
+  const recent = s.startedAt && Date.now() - new Date(s.startedAt).getTime() < 3600_000;
+  const table = calls.length
+    ? h('div', { class: 'table-wrap' },
+        h('table', { class: 'table table-compact calls-table' },
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Origine'), h('th', { scope: 'col' }, 'Comptés'), h('th', { scope: 'col' }, 'Gratuits'))),
+          h('tbody', {}, calls.map((c) => h('tr', {}, h('td', {}, c.source.charAt(0).toUpperCase() + c.source.slice(1)), h('td', {}, num(c.count)), h('td', { class: 'muted' }, c.free ? num(c.free) : '—')))),
+          h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Total'), h('th', {}, num(total.count)), h('th', {}, num(total.free))))))
+    : null;
+  return h('section', { class: 'panel quota-panel', id: 'reglages-quotas' },
+    h('h2', {}, 'Quotas GitHub'),
+    h('p', { class: 'muted small' }, 'Votre jeton. Sous 500 appels restants, les boucles automatiques attendent la remise à zéro : vos clics passent d’abord.'),
+    quotaRow('Appels REST (par heure)', s.githubQuota),
+    quotaRow('Lectures groupées GraphQL (par heure)', s.githubQuotas?.graphql, 'Manifestes et branches de Mes intégrations, import.'),
+    quotaRow('Recherche (par minute)', s.githubQuotas?.search, 'Suivi des issues et pull requests, Dependabot.'),
+    h('details', { class: 'calls-details' },
+      h('summary', {},
+        h('strong', {}, 'Qui utilise les appels REST ? '),
+        h('span', { class: 'muted small' }, calls.length ? `${num(total.count)} comptés · ${num(total.free)} gratuits, dernière heure` : 'aucun appel pour l’instant')),
+      h('p', { class: 'muted small' },
+        h('strong', {}, 'Comptés'), ' : pris sur les 5 000 appels par heure. ',
+        h('strong', {}, 'Gratuits'), ' : GitHub a répondu « rien n’a changé » (code 304), ce n’est pas compté. ',
+        'Les appels faits avant un redémarrage de l’appli, ou par d’autres outils avec le même jeton, sont déduits des « restants » mais ne sont pas dans ce tableau.',
+        recent ? ` Compté depuis le redémarrage de l’appli à ${hm(s.startedAt)}.` : ''),
+      table));
 }
 
 export async function showSettings() {
@@ -212,15 +241,6 @@ export async function showSettings() {
     ['reglages-forum', 'Forum'],
     ['reglages-alertes', 'Alertes'],
   ];
-  // The two other GitHub quotas the app uses (files read together, search).
-  const otherQuota = (label, q) =>
-    q
-      ? {
-          label,
-          value: `${q.remaining}${q.limit ? ` / ${q.limit}` : ''}${q.resetAt ? ` · remis à zéro à ${fmtTime(new Date(q.resetAt).toISOString())}` : ''}`,
-          tone: q.limit && q.remaining < q.limit / 10 ? 'warn' : 'ok',
-        }
-      : null;
   const alertResult = h('div');
   const testAlert = async (e) => {
     const button = e.currentTarget;
@@ -241,7 +261,6 @@ export async function showSettings() {
       h('a', { href: `#/reglages`, onclick: (e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, label)),
   );
 
-  const callsTotal = (s.githubCalls ?? []).reduce((t, c) => ({ count: t.count + c.count, free: t.free + c.free }), { count: 0, free: 0 });
   setView(
     pageHead({
       title: 'Réglages communs',
@@ -259,37 +278,19 @@ export async function showSettings() {
     statTiles([
       { label: 'Jeton GitHub commun', value: settings.githubTokenSet ? 'Réglé' : 'Non réglé', tone: settings.githubTokenSet ? 'ok' : undefined },
       { label: 'Jeton Claude commun', value: settings.claudeTokenSet ? 'Réglé' : 'Non réglé', tone: settings.claudeTokenSet ? 'ok' : undefined },
-      { label: 'Mode simulation', value: s.dryRun ? 'Oui (DRY_RUN)' : 'Non', tone: s.dryRun ? 'warn' : undefined },
-      s.githubQuota
-        ? {
-            label: 'Appels GitHub restants',
-            value: `${s.githubQuota.remaining}${s.githubQuota.limit ? ` / ${s.githubQuota.limit}` : ''}${s.githubQuota.resetAt ? ` · remis à zéro à ${fmtTime(new Date(s.githubQuota.resetAt).toISOString())}` : ''}`,
-            tone: s.githubQuota.remaining < 500 ? 'warn' : 'ok',
-          }
-        : null,
-      s.githubTokenSet || s.githubCalls?.length
-        ? {
-            label: 'Appels GitHub (dernière heure)',
-            value: s.githubCalls?.length ? `${num(callsTotal.count)} comptés · ${num(callsTotal.free)} gratuits` : 'Aucun pour l’instant',
-          }
-        : null,
-      otherQuota('Quota GraphQL restant (lectures groupées)', s.githubQuotas?.graphql),
-      otherQuota('Quota de recherche restant (par minute)', s.githubQuotas?.search),
+      { label: 'Mode simulation', value: s.dryRun ? 'Oui' : 'Non', tone: s.dryRun ? 'warn' : undefined, hint: s.dryRun ? 'DRY_RUN : rien n’est créé' : null },
       s.backup
         ? {
-            label: 'Sauvegarde automatique',
-            value: !s.backup.keep
-              ? 'Désactivée (BACKUP_KEEP=0)'
-              : s.backup.error
-                ? `En échec : ${s.backup.error}`
-                : `${s.backup.lastAt ? `Dernière : ${formatDate(s.backup.lastAt)}` : 'Pas encore faite'} · ${s.backup.keep} gardées`,
+            label: 'Sauvegarde',
+            value: !s.backup.keep ? 'Désactivée' : s.backup.error ? 'En échec' : s.backup.lastAt ? shortDateTime(s.backup.lastAt) : 'Pas encore faite',
+            hint: !s.backup.keep ? 'BACKUP_KEEP=0' : s.backup.error ? s.backup.error : `${s.backup.keep} gardées`,
             tone: s.backup.error ? 'warn' : s.backup.keep && s.backup.lastAt ? 'ok' : undefined,
           }
         : null,
-      { label: 'Cache des sources', value: `${s.cacheMinutes} min` },
+      { label: 'Cache des sources', value: `${s.cacheMinutes} min`, hint: 'tracker, store, forum' },
       { label: 'Version', value: s.version },
     ]),
-    s.githubTokenSet || s.githubCalls?.length ? githubCallsTable(s.githubCalls, callsTotal, s.startedAt) : null,
+    s.githubTokenSet || s.githubQuota || s.githubCalls?.length ? githubPanel(s) : null,
     summary,
     tokenCheckBox(),
     admin ? null : h('div', { class: 'alert alert-info' }, 'Lecture seule : seuls les administrateurs modifient les réglages et les jetons.'),
