@@ -11,7 +11,7 @@ import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches
 import { closeImport, showImport } from './import.js';
 import { branchesSummary, branchesToSort, deleteBranches, deletionProgress, followDeletion, loadBranches, renderBranches, safeBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
-import { followRequests, renderRequests, requestsOf, requestsSummary } from './requests.js';
+import { followRequests, markSeen, renderRequests, requestsOf, requestsSummary, unseenDone } from './requests.js';
 import { hm as hourMinute, onQuota, openQuotaPop, quotaShort } from './quota.js';
 
 let featuresTimer = null;
@@ -407,6 +407,8 @@ export function updateTodo() {
   // Same filters as the list (« Les miens », type, search): the numbers match the tabs below.
   const list = mine.list.filter((i) => mineMatches(i, { ignorePhase: true }));
   const requests = requestsOf(list);
+  const activeRequests = requests.filter((r) => r.stage.key !== 'done');
+  const doneRequests = unseenDone(requests);
   // Requests in progress (queued, Claude at work, pull request, publication) or stopped are
   // followed on their own lines: not « à compléter » again, never asked twice.
   const followed = new Set(requests.filter((r) => !['done', 'error'].includes(r.stage.key)).map((r) => r.integ.id));
@@ -496,12 +498,19 @@ export function updateTodo() {
       line(p.tone === 'error' ? 'error' : p.tone === 'info' ? 'info' : 'warn', `${p.name} : ${p.text}`,
         `${p.details ? `${p.details}. ` : ''}${p.name === 'Claude' ? 'Claude peut s’arrêter en route' : 'lancements, CI et publications peuvent échouer'} : mieux vaut attendre la fin avant de relancer`,
         h('a', { class: 'button small', href: p.url, target: '_blank', rel: 'noopener noreferrer' }, 'Page d’état ↗')))),
-    // Requests sent with « Demander à Claude »: where each one stands.
-    ranked(requests.some((r) => ['stopped', 'error'].includes(r.stage.key)) ? 1 : 4, requests.length
+    // Requests sent with « Demander à Claude »: where the ones in progress stand.
+    ranked(requests.some((r) => ['stopped', 'error'].includes(r.stage.key)) ? 1 : 4, activeRequests.length
       ? line(requests.some((r) => ['stopped', 'error'].includes(r.stage.key)) ? 'error' : 'info',
-          `${plural(requests.length, 'demande')} à Claude`,
+          `${plural(activeRequests.length, 'demande')} à Claude en cours`,
           requestsSummary(requests),
           detailButton('requests', 'Suivre'))
+      : null),
+    // All finished (published): not a thing to do, a last green line until « Vu ».
+    ranked(7, !activeRequests.length && doneRequests.length
+      ? line('ok', `${plural(doneRequests.length, 'demande')} à Claude terminée${doneRequests.length > 1 ? 's' : ''}`,
+          `publiée${doneRequests.length > 1 ? 's' : ''} : ${doneRequests.slice(0, 3).map((r) => r.integ.displayName).join(', ')}${doneRequests.length > 3 ? '…' : ''}`,
+          detailButton('requests', 'Voir'),
+          button('Vu', () => { markSeen(doneRequests); updateTodo(); }))
       : null),
     ranked(3, missing.length
       ? line('warn', `${plural(missing.length, 'intégration')} à compléter`,
