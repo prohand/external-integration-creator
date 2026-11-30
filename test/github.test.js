@@ -359,3 +359,22 @@ test('secondary rate limit: a short wait is done and the call sent again; a long
     server.close();
   }
 });
+
+test('quota: answers in any order never make it go up within a window', () => {
+  const gh = new GitHub({ apiUrl: 'http://127.0.0.1:1', token: 'jitter-token' });
+  const reset = Math.floor(Date.now() / 1000) + 600;
+  const note = (remaining, at = reset) =>
+    gh.noteQuota(new Headers({ 'x-ratelimit-resource': 'graphql', 'x-ratelimit-remaining': String(remaining), 'x-ratelimit-limit': '5000', 'x-ratelimit-reset': String(at) }));
+  note(4650);
+  note(4660); // an older answer arriving last, or another server of GitHub
+  assert.equal(gh.quota('graphql').remaining, 4650);
+  note(4640);
+  note(4641, reset + 1); // same window, reset a second apart
+  assert.equal(gh.quota('graphql').remaining, 4640);
+  // A new window: starts again from what GitHub says.
+  note(4990, reset + 3600);
+  assert.equal(gh.quota('graphql').remaining, 4990);
+  // A late answer of the window before: ignored.
+  note(4600, reset);
+  assert.deepEqual([gh.quota('graphql').remaining, gh.quota('graphql').resetAt], [4990, (reset + 3600) * 1000]);
+});

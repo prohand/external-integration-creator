@@ -622,9 +622,10 @@ test('import: the GitHub hourly limit stops the import, the rest is not tried (n
     const { githubCalls } = (await world.call('GET', 'status')).body;
     assert.ok(githubCalls.find((c) => c.source === 'import')?.count > 0, JSON.stringify(githubCalls));
   } finally {
-    // The quota is shared by the clients of a token: given back for the next tests.
+    // The quota is shared by the clients of a token: given back for the next tests, like
+    // GitHub does at the reset (a new window; within one window it never goes up).
     gh.rateLimited = null;
-    gh.quotaHeaders = { 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '4999', 'x-ratelimit-resource': 'core', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 3600) };
+    gh.quotaHeaders = { 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '4999', 'x-ratelimit-resource': 'core', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 7200) };
     await new GitHub({ apiUrl: gh.url, token: 'test-token' }).get('/user');
     gh.quotaHeaders = null;
     await world.close();

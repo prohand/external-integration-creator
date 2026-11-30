@@ -93,6 +93,8 @@ export const RESERVE_CALLS = 500;
 const quotas = new Map(); // "resource token" -> { remaining, limit, resetAt (ms) }
 // The quotas followed: REST (« core »), GraphQL (files read together) and search.
 export const QUOTA_RESOURCES = ['core', 'graphql', 'search'];
+// Two answers of the same window can give reset times a second apart.
+const QUOTA_RESET_SLACK_MS = 2000;
 // Secondary rate limit: waits of this length at most are done here, then the
 // call is sent again; a longer one is said to the caller (never a page stuck a minute).
 export const SECONDARY_WAIT_MS = 15_000;
@@ -296,7 +298,17 @@ export class GitHub {
     const remaining = Number(headers.get('x-ratelimit-remaining'));
     const reset = Number(headers.get('x-ratelimit-reset'));
     if (!Number.isFinite(remaining) || headers.get('x-ratelimit-remaining') === null) return;
-    quotas.set(`${resource} ${this.token}`, { remaining, limit: Number(headers.get('x-ratelimit-limit')) || null, resetAt: reset ? reset * 1000 : null });
+    const key = `${resource} ${this.token}`;
+    const next = { remaining, limit: Number(headers.get('x-ratelimit-limit')) || null, resetAt: reset ? reset * 1000 : null };
+    // Answers sent together come back in any order, and GitHub's counters differ a little
+    // from one server to another: within one window (same reset time), the lowest is kept,
+    // so the number never goes up before the reset. An answer of an older window is ignored.
+    const known = quotas.get(key);
+    if (known?.resetAt && next.resetAt) {
+      if (next.resetAt < known.resetAt - QUOTA_RESET_SLACK_MS) return;
+      if (next.resetAt <= known.resetAt + QUOTA_RESET_SLACK_MS) next.remaining = Math.min(next.remaining, known.remaining);
+    }
+    quotas.set(key, next);
   }
 
   /**
