@@ -20,6 +20,9 @@ export function installSettings(app) {
   // Defined by a part installed later: looked up when called.
   const forumOf = (...args) => app.forumOf(...args);
 
+  // The GitHub calls are counted in memory: from this start on (said in Réglages).
+  const startedAt = new Date().toISOString();
+
   // --- routes -------------------------------------------------------------------
 
   router.get('/api/status', async ({ auth: who }) => {
@@ -39,6 +42,7 @@ export function installSettings(app) {
       backup: { keep: config.backupKeep, lastAt: backups.lastAt ? new Date(backups.lastAt).toISOString() : null, error: backups.lastError },
       // Who spent it: calls of the last hour by source (« Fin automatique », « Mes intégrations »…).
       githubCalls: callsLastHour(githubTokenFor(who.user.id)),
+      startedAt,
       claudeTokenSet: Boolean(claudeTokenFor(who.user.id)),
       claudeTokenSource: claudeSource(who.user.id),
       referenceRepo: state.settings.referenceRepo || '',

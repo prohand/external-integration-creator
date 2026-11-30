@@ -375,3 +375,14 @@ test('waiting for a workflow run: often at first, then less and less', () => {
   assert.equal(pollDelay(10_000, 2 * 60_000), 30_000);
   assert.equal(pollDelay(10_000, 10 * 60_000), 60_000);
 });
+
+test('Réglages: GitHub calls counted since the start of the app (said after a restart)', async () => {
+  const world = await startWorld();
+  try {
+    const status = (await world.call('GET', 'status')).body;
+    assert.ok(Array.isArray(status.githubCalls));
+    assert.ok(Date.now() - new Date(status.startedAt).getTime() < 60_000, 'start time of the app');
+  } finally {
+    await world.close();
+  }
+});

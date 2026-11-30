@@ -122,8 +122,15 @@ const num = (n) => n.toLocaleString('fr-FR');
  * GitHub calls of the last hour, one line per source (« fin automatique », « Mes intégrations »…).
  * count: taken from the 5 000 per hour; free: « nothing changed » answers (304), not counted.
  */
-function githubCallsTable(calls, total) {
-  if (!calls?.length) return null;
+function githubCallsTable(calls, total, startedAt) {
+  // Counted in memory: a restart (update) starts from zero. Said while it is less than an hour old.
+  const recent = startedAt && Date.now() - new Date(startedAt).getTime() < 3600_000;
+  const since = recent ? h('p', { class: 'muted small' }, `Compté depuis le redémarrage de l’appli à ${fmtTime(startedAt)} : le compteur repart de zéro à chaque redémarrage (mise à jour).`) : null;
+  if (!calls?.length) {
+    return h('div', { class: 'panel calls-panel' },
+      h('p', {}, h('strong', {}, 'Qui utilise les appels GitHub ? '), h('span', { class: 'muted' }, 'Aucun appel pour l’instant.')),
+      since);
+  }
   return h(
     'details',
     { class: 'panel calls-panel' },
@@ -131,6 +138,7 @@ function githubCallsTable(calls, total) {
     h('p', { class: 'muted small' },
       h('strong', {}, 'Comptés'), ' : pris sur les 5 000 appels par heure permis par GitHub. ',
       h('strong', {}, 'Gratuits'), ' : GitHub a répondu « rien n’a changé » (code 304), ce n’est pas compté.'),
+    since,
     h('div', { class: 'table-wrap' },
       h('table', { class: 'table table-compact calls-table' },
         h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Origine'), h('th', { scope: 'col' }, 'Comptés'), h('th', { scope: 'col' }, 'Gratuits'))),
@@ -144,7 +152,8 @@ export async function showSettings() {
   setView(pageHead({ title: 'Réglages communs' }), loading());
   let settings;
   try {
-    settings = await api('settings');
+    // The status too: its GitHub calls and quotas change all the time (read at login otherwise).
+    [settings, state.status] = await Promise.all([api('settings'), api('status').catch(() => state.status)]);
   } catch (err) {
     setView(pageHead({ title: 'Réglages communs' }), errorBox(err.message));
     return;
@@ -258,10 +267,10 @@ export async function showSettings() {
             tone: s.githubQuota.remaining < 500 ? 'warn' : 'ok',
           }
         : null,
-      s.githubCalls?.length
+      s.githubTokenSet || s.githubCalls?.length
         ? {
             label: 'Appels GitHub (dernière heure)',
-            value: `${num(callsTotal.count)} comptés · ${num(callsTotal.free)} gratuits`,
+            value: s.githubCalls?.length ? `${num(callsTotal.count)} comptés · ${num(callsTotal.free)} gratuits` : 'Aucun pour l’instant',
           }
         : null,
       otherQuota('Quota GraphQL restant (lectures groupées)', s.githubQuotas?.graphql),
@@ -280,7 +289,7 @@ export async function showSettings() {
       { label: 'Cache des sources', value: `${s.cacheMinutes} min` },
       { label: 'Version', value: s.version },
     ]),
-    githubCallsTable(s.githubCalls, callsTotal),
+    s.githubTokenSet || s.githubCalls?.length ? githubCallsTable(s.githubCalls, callsTotal, s.startedAt) : null,
     summary,
     tokenCheckBox(),
     admin ? null : h('div', { class: 'alert alert-info' }, 'Lecture seule : seuls les administrateurs modifient les réglages et les jetons.'),
