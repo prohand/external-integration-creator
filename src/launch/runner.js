@@ -17,6 +17,28 @@ const STEP_FIELDS = ['steps', 'publishSteps'];
 
 export const channelOf = (id) => `launch:${id}`;
 
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Writes into `target` only what changed from `before` to `after` (nested objects
+ * compared key by key): what the rest of the app changed meanwhile is kept. A step
+ * may run for minutes (store check, release), and its draft is a copy taken at its start.
+ */
+export function applyChanges(target, before, after) {
+  for (const key of new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])) {
+    if (STEP_FIELDS.includes(key)) continue;
+    const was = before?.[key];
+    const now = after?.[key];
+    if (!(key in (after ?? {}))) {
+      if (key in (before ?? {})) delete target[key];
+    } else if (isPlainObject(was) && isPlainObject(now) && isPlainObject(target[key])) {
+      applyChanges(target[key], was, now);
+    } else if (JSON.stringify(was) !== JSON.stringify(now)) {
+      target[key] = structuredClone(now);
+    }
+  }
+}
+
 export function emptySteps(defs = STEPS) {
   return Object.fromEntries(
     defs.map((s) => [s.id, { status: 'todo', message: '', log: [], startedAt: null, finishedAt: null }]),
@@ -55,6 +77,7 @@ export class Runner {
     this.label = label;
     this.active = new Map(); // id -> promise
     this.decorate = (view) => view; // adds the other runner's summary
+    this.busy = () => null; // the other runner: a message when it is running for this integration
     this.onChange = null; // replaces publish() when set
   }
 
@@ -143,6 +166,8 @@ export class Runner {
   retry(id, stepId) {
     const index = this.steps.findIndex((s) => s.id === stepId);
     if (index < 0) throw new ApiError(404, 'Étape inconnue.');
+    const other = this.busy(id);
+    if (other) throw new ApiError(409, other);
     const integ = this.find(id);
     if (!integ[this.field]) throw new ApiError(409, 'Rien à relancer.');
     const blocking = this.steps.slice(0, index).find(
@@ -185,11 +210,11 @@ export class Runner {
 
       integ = this.find(id);
       const draft = structuredClone(integ);
+      let saved = structuredClone(integ); // what the store holds of this step's work
       const saveInteg = () =>
         this.patchInteg(id, (target) => {
-          const fields = { ...draft };
-          for (const f of STEP_FIELDS) delete fields[f];
-          Object.assign(target, fields);
+          applyChanges(target, saved, draft);
+          saved = structuredClone(draft);
         });
       let outcome;
       try {

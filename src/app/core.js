@@ -219,6 +219,9 @@ export function installCore(app) {
   // One view and one SSE stream for both: launch + publication.
   runner.decorate = (view, integ) => ({ ...view, publish: publisher.summary(integ) });
   publisher.onChange = (id) => runner.publish(id);
+  // « Relancer » a step of one while the other runs: both would write the same integration.
+  runner.busy = (id) => (publisher.active.has(id) ? 'Publication en cours : attendez la fin.' : null);
+  publisher.busy = (id) => (runner.active.has(id) ? 'Le lancement est encore en cours.' : null);
 
   const monitor = new DevMonitor({
     hub,
