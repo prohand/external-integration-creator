@@ -1,0 +1,243 @@
+// -----------------------------------------------------------------------------
+// GitHub clients, sources (tracker, store, forum), dashboard, launch context and the runners.
+// One part of the application: see ../app.js, which installs the parts in order
+// on the shared `app` object.
+// -----------------------------------------------------------------------------
+
+import { Cache } from '../cache.js';
+import { GitHub } from '../github.js';
+import { GithubCache, tokenFingerprint } from '../github-cache.js';
+import { Runner } from '../launch/runner.js';
+import { searchIntegrationTopics, searchTopicMentions } from '../sources/forum.js';
+import { extractClaims, fetchTopicPosts } from '../sources/forum-topic.js';
+import { ThreadWatcher } from '../live/threads.js';
+import { PUBLISH_STEPS } from '../publish/steps.js';
+import { fetchStoreIndex } from '../sources/store.js';
+import { buildBoard, fetchTracker } from '../sources/tracker.js';
+import { loadRepoSettings } from '../settings.js';
+import { DevMonitor } from '../live/monitor.js';
+import { AuthService } from '../auth/service.js';
+import { ApiError, Router } from '../web.js';
+import { card } from './shared.js';
+
+/** @param {object} app - what the parts share (see ../app.js) */
+export function installCore(app) {
+  const { config, db, hub } = app;
+
+  const cache = new Cache(config.cacheTtlMs);
+  const shortCache = new Cache(60_000);
+  const auth = new AuthService({ config, db });
+  const router = new Router();
+  // The GitHub token is set on the web page only (Réglages), never in .env.
+  // GitHub token: the person's own (Mon compte), else the shared one (Réglages).
+  // Work on a launched integration uses the token of whoever launched it.
+  const githubToken = () => db.state.secrets?.githubToken || '';
+  const githubTokenFor = (userId) => (userId && auth.findUser(userId)?.githubToken) || githubToken();
+  const githubSource = (userId) =>
+    userId && auth.findUser(userId)?.githubToken ? 'personal' : githubToken() ? 'shared' : null;
+  const ownerSettingFor = (userId) => (userId && auth.findUser(userId)?.githubOwner) || db.state.settings?.owner || '';
+  // Security: the app only ever reaches repositories named gladys-… (and the official template).
+  const gladysOnly = { onlyGladys: true, allowRepos: [`${config.template.owner}/${config.template.repo}`] };
+  const ghClients = new Map();
+  // Answers of the conditional GETs, kept on disk across restarts.
+  const githubCache = new GithubCache(config.dataDir);
+  /**
+   * GitHub client with the token of a person (null = the shared token). One per
+   * person: its conditional GETs (304, free in the quota) serve every loop and page.
+   */
+  function ghFor(userId) {
+    const key = userId ?? '';
+    if (!ghClients.has(key)) {
+      const client = new GitHub({ apiUrl: config.githubApiUrl, token: () => githubTokenFor(userId), timeoutMs: config.httpTimeoutMs, ...gladysOnly });
+      ghClients.set(key, client);
+      githubCache.attach(key, client);
+    }
+    return ghClients.get(key);
+  }
+  const forgetGithub = () => {
+    shortCache.clearPrefix('github:user');
+    knownLogins.clear(); // another token: maybe another account
+    for (const client of ghClients.values()) client.etags?.clear?.();
+  };
+  // Claude: the personal token of the person (Mon compte), else the shared one (Réglages).
+  const claudeSource = (userId) =>
+    auth.findUser(userId)?.claudeToken ? 'personal' : db.state.secrets?.claudeToken ? 'shared' : null;
+  const claudeTokenFor = (userId) => auth.findUser(userId)?.claudeToken || db.state.secrets?.claudeToken || '';
+  const github = ghFor(null); // shared token
+
+  const sources = {
+    tracker: (opts) => cache.get('tracker', () => fetchTracker(config), opts),
+    store: (opts) => cache.get('store', () => fetchStoreIndex(config), opts),
+    forum: (term) =>
+      shortCache.get(`forum:${term.toLowerCase()}`, () => searchIntegrationTopics(config, term)),
+    mentions: (term) =>
+      shortCache.get(`mentions:${term.toLowerCase()}`, () =>
+        searchTopicMentions(config, forumTopicId(), term),
+      ),
+    // "Je prends X" of the community topic (only the new posts are downloaded).
+    claims: () => {
+      const id = forumTopicId();
+      return shortCache.get(`claims:${id}`, async () => {
+        if (!topicPosts.has(id)) topicPosts.set(id, new Map());
+        const posts = await fetchTopicPosts(config, id, topicPosts.get(id));
+        return extractClaims(posts, { forumUrl: config.forumUrl, topicId: id });
+      });
+    },
+  };
+  const topicPosts = new Map(); // topic id -> Map(post id -> post)
+
+  /** Community topic: the list of ideas, where launches are announced in batches. */
+  function forumTopicId() {
+    return db.state.settings?.forumTopic || loadRepoSettings().forum?.topic_id || 10385;
+  }
+  const forumTopicUrl = () => `${config.forumUrl}/t/${forumTopicId()}`;
+
+  /** Forum account name of a person (their own "Je prends" do not block them). */
+  function forumUserOf(userId) {
+    const own = auth.findUser(userId)?.forum?.username;
+    if (own) return own;
+    return db.state.secrets?.forumUserApiKey ? (db.state.settings?.forumUsername ?? '') : '';
+  }
+
+  async function board(opts) {
+    const result = await sources.tracker(opts);
+    return { result, board: buildBoard(result.value, db.read().reservations) };
+  }
+
+  async function dashboard(who, { force = false } = {}) {
+    const { result, board: b } = await board({ force });
+    if (force) sources.store({ force: true }).catch(() => {});
+    const columns = {};
+    for (const [name, items] of Object.entries(b.columns)) columns[name] = items.map(card);
+    return {
+      fetchedAt: new Date(result.fetchedAt).toISOString(),
+      stale: result.stale,
+      warning: result.error ? `Données en cache : ${result.error.message}` : null,
+      counts: b.counts,
+      columns,
+      hidden: hiddenIdeasOf(who),
+    };
+  }
+
+  // Ideas a person put aside (« Masquer »: Bluetooth, WebRTC… not for now). Per
+  // account, kept in the state: the same list on the phone and on the computer.
+  const HIDDEN_MAX = 5000;
+  const hiddenIdeasOf = (who) => db.state.hiddenIdeas?.[who.user.id] ?? [];
+
+  /** Target account of a person: their setting, the shared one, else the owner of their token. */
+  // `strict`: a GitHub failure (rate limit, token refused…) is thrown with its
+  // reason, instead of looking like a missing setting.
+  // The last account read for each token: when GitHub does not answer (rate
+  // limit…), the filters of « Mes intégrations » keep working with it.
+  // Also kept in the state (with a fingerprint of the token, never the token):
+  // after a restart (update of the app) while the GitHub limit is reached, the
+  // account stays known; without it every repository looked like « mine » and
+  // « En collaboration » fell to 0.
+  const knownLogins = new Map();
+  async function resolveOwner(userId, { strict = false } = {}) {
+    const configured = ownerSettingFor(userId);
+    if (configured) return configured;
+    const token = githubTokenFor(userId);
+    if (!token) return null;
+    const key = githubSource(userId) === 'personal' ? userId : 'shared';
+    // The account of a token does not change: read once (forgotten when a token changes).
+    if (knownLogins.has(key)) return knownLogins.get(key);
+    const fp = tokenFingerprint(token);
+    const saved = db.state.githubLogins?.[key];
+    if (saved?.token === fp && saved.login) {
+      knownLogins.set(key, saved.login);
+      return saved.login;
+    }
+    try {
+      const { value } = await shortCache.get(`github:user:${key}`, () => ghFor(userId).get('/user'));
+      knownLogins.set(key, value.login);
+      await db.update((state) => {
+        state.githubLogins = { ...state.githubLogins, [key]: { login: value.login, token: fp } };
+      });
+      return value.login;
+    } catch (err) {
+      if (knownLogins.has(key)) return knownLogins.get(key);
+      if (strict) throw new ApiError(502, `Compte GitHub du jeton illisible : ${err.message}`);
+      return null;
+    }
+  }
+
+  const checkDeps = {
+    board: async () => (await board()).board,
+    storeIndex: async () => (await sources.store()).value,
+    forumSearch: async (term) => (await sources.forum(term)).value,
+    forumMentions: async (term) => (await sources.mentions(term)).value,
+    forumClaims: async () => (await sources.claims()).value,
+    github,
+  };
+  const depsFor = (userId) => ({ ...checkDeps, github: ghFor(userId) });
+
+  const buildContext = async (integ, addLine) => {
+      const state = db.read();
+      return {
+        integ,
+        dryRun: Boolean(integ.simulate),
+        gh: new GitHub({
+          apiUrl: config.githubApiUrl,
+          token: () => githubTokenFor(integ.launchedBy?.id),
+          timeoutMs: config.httpTimeoutMs,
+          dryRun: Boolean(integ.simulate),
+          onSimulated: ({ method, path }) => addLine(`Simulation : ${method} ${path}`),
+          source: 'lancements et publications',
+          ...gladysOnly,
+        }),
+        config,
+        settings: { ...state.settings },
+        // The Claude token of whoever launched it (older launches: the shared one).
+        secrets: { ...state.secrets, claudeToken: claudeTokenFor(integ.launchedBy?.id) },
+        repoSettings: loadRepoSettings(),
+        deps: depsFor(integ.launchedBy?.id),
+        forumUser: forumUserOf(integ.launchedBy?.id),
+        template: config.template,
+        log: addLine,
+        db,
+      };
+  };
+
+  const runner = new Runner({ db, hub, context: buildContext });
+  // Watch mode « Issues et pull requests »: started by index.js (not in the tests).
+  const threads = new ThreadWatcher({ db, ghFor: (integ) => ghFor(integ.launchedBy?.id) });
+  const publisher = new Runner({
+    db,
+    hub,
+    context: buildContext,
+    steps: PUBLISH_STEPS,
+    field: 'publishSteps',
+    label: 'Cette publication',
+  });
+  // One view and one SSE stream for both: launch + publication.
+  runner.decorate = (view, integ) => ({ ...view, publish: publisher.summary(integ) });
+  publisher.onChange = (id) => runner.publish(id);
+
+  const monitor = new DevMonitor({
+    hub,
+    ghFor: (integ) => ghFor(integ.launchedBy?.id),
+    intervalMs: config.devPollMs,
+    findInteg: (id) => db.read().integrations.find((i) => i.id === id) ?? null,
+  });
+
+  /** A launched (not simulated) integration with its tracking issue. */
+  function realInteg(id, { needIssue = true } = {}) {
+    const integ = runner.find(id);
+    if (integ.simulate) throw new ApiError(409, 'Simulation : il n’y a pas de développement réel à suivre.');
+    if (needIssue && !integ.issueNumber) throw new ApiError(409, 'Pas d’issue de suivi pour cette intégration.');
+    return integ;
+  }
+
+  async function postClaudeMessage(integ, text) {
+    const clean = String(text ?? '').trim();
+    if (clean.length < 2 || clean.length > 5000) throw new ApiError(400, 'Message vide ou trop long (5000 caractères au plus).');
+    const body = /^@claude\b/i.test(clean) ? clean : `@claude ${clean}`;
+    if (config.dryRun) return { simulated: true, body };
+    const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/issues/${integ.issueNumber}/comments`, { body });
+    monitor.soon(integ.id);
+    return { url: data.html_url, body };
+  }
+
+  Object.assign(app, { HIDDEN_MAX, auth, board, cache, claudeSource, claudeTokenFor, dashboard, depsFor, forgetGithub, forumTopicId, forumTopicUrl, ghClients, ghFor, github, githubCache, githubSource, githubToken, githubTokenFor, monitor, ownerSettingFor, postClaudeMessage, publisher, realInteg, resolveOwner, router, runner, shortCache, sources, threads });
+}

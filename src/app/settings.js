@@ -1,0 +1,141 @@
+// -----------------------------------------------------------------------------
+// Routes: status, dashboard, settings, GitHub token check, test alert.
+// One part of the application: see ../app.js, which installs the parts in order
+// on the shared `app` object.
+// -----------------------------------------------------------------------------
+
+import { STORE_CATEGORIES } from '../categories.js';
+import { callsLastHour } from '../github.js';
+import { checkToken } from '../github-check.js';
+import { KEYWORDS_MIN_GLADYS } from '../launch/files.js';
+import { OPTIONS, STEPS } from '../launch/steps.js';
+import { DEFAULT_SETTINGS, publicSettings, saveSettings } from '../settings.js';
+import { parseReferenceRepo } from '../launch/reference.js';
+import { ApiError } from '../web.js';
+import { APP_VERSION, REAL_LAUNCH_READY } from './shared.js';
+
+/** @param {object} app - what the parts share (see ../app.js) */
+export function installSettings(app) {
+  const { HIDDEN_MAX, alerts, auth, backups, claudeSource, claudeTokenFor, config, dashboard, db, forgetGithub, forumTopicUrl, ghFor, github, githubSource, githubTokenFor, ownerSettingFor, resolveOwner, router } = app;
+  // Defined by a part installed later: looked up when called.
+  const forumOf = (...args) => app.forumOf(...args);
+
+  // --- routes -------------------------------------------------------------------
+
+  router.get('/api/status', async ({ auth: who }) => {
+    const state = db.read();
+    return {
+      version: APP_VERSION,
+      dryRun: config.dryRun,
+      realLaunch: REAL_LAUNCH_READY,
+      githubTokenSet: Boolean(githubTokenFor(who.user.id)),
+      githubTokenSource: githubSource(who.user.id),
+      owner: await resolveOwner(who.user.id),
+      // Last known GitHub quota of this token (null before the first call): { remaining, limit, resetAt }.
+      githubQuota: ghFor(who.user.id).quota(),
+      // Same for the two other quotas the app uses: GraphQL (files read together) and search.
+      githubQuotas: { graphql: ghFor(who.user.id).quota('graphql'), search: ghFor(who.user.id).quota('search') },
+      alertsSet: alerts.enabled,
+      backup: { keep: config.backupKeep, lastAt: backups.lastAt ? new Date(backups.lastAt).toISOString() : null, error: backups.lastError },
+      // Who spent it: calls of the last hour by source (« Fin automatique », « Mes intégrations »…).
+      githubCalls: callsLastHour(githubTokenFor(who.user.id)),
+      claudeTokenSet: Boolean(claudeTokenFor(who.user.id)),
+      claudeTokenSource: claudeSource(who.user.id),
+      referenceRepo: state.settings.referenceRepo || '',
+      forumTopicUrl: forumTopicUrl(),
+      forumAnnounce: state.settings.forumAnnounce ?? DEFAULT_SETTINGS.forumAnnounce,
+      forumReady: Boolean(forumOf(who)),
+      cacheMinutes: config.cacheTtlMs / 60_000,
+      categories: STORE_CATEGORIES,
+      options: OPTIONS,
+      steps: STEPS.map((s) => ({ id: s.id, title: s.title, essential: Boolean(s.essential), option: s.option ?? null })),
+      keywordsMinGladys: KEYWORDS_MIN_GLADYS,
+    };
+  });
+
+  router.get('/api/dashboard', ({ auth: who }) => dashboard(who));
+  // Forces a new download; the previous data stays available if it fails.
+  router.post('/api/refresh', ({ auth: who }) => dashboard(who, { force: true }));
+
+  // « Masquer » / « Réafficher » ideas of the dashboard: a personal view, open to viewers too.
+  router.put(
+    '/api/ideas/hidden',
+    async ({ body, auth: who }) => {
+      const keys = Array.isArray(body?.keys) ? [...new Set(body.keys.map(String).filter((k) => k && k.length <= 300))] : [];
+      if (!keys.length) throw new ApiError(400, 'Aucune idée choisie.');
+      const hide = body.hidden !== false;
+      return db.update((state) => {
+        const all = { ...state.hiddenIdeas };
+        const mine = new Set(all[who.user.id] ?? []);
+        for (const k of keys) {
+          if (hide) mine.add(k);
+          else mine.delete(k);
+        }
+        if (mine.size > HIDDEN_MAX) throw new ApiError(400, `${HIDDEN_MAX} idées masquées au plus.`);
+        if (mine.size) all[who.user.id] = [...mine];
+        else delete all[who.user.id];
+        state.hiddenIdeas = all;
+        return { hidden: [...mine] };
+      });
+    },
+    { role: 'viewer' },
+  );
+
+  router.get('/api/settings', () => publicSettings(db.read()));
+
+  // Probes the token rights without changing anything (see github-check.js).
+  // target 'shared': the shared token (Réglages); otherwise the token this person launches with.
+  router.post('/api/github/check', async ({ body, auth: who }) => {
+    forgetGithub();
+    if (body?.target === 'shared') return checkToken(github, { owner: db.read().settings.owner || null });
+    return checkToken(ghFor(who.user.id), { owner: ownerSettingFor(who.user.id) || null });
+  });
+  /** The reference repository must be readable with the GitHub token. */
+  async function checkReference(fullName, userId) {
+    if (!githubTokenFor(userId)) return;
+    const { status } = await ghFor(userId).request('GET', `/repos/${fullName}`, { allow: [404] }).catch((err) => {
+      throw new ApiError(400, `Dépôt de référence ${fullName} : ${err.message}`);
+    });
+    if (status === 404) {
+      throw new ApiError(400, `Dépôt de référence ${fullName} introuvable, ou pas accessible avec le jeton GitHub.`);
+    }
+  }
+
+  router.put(
+    '/api/settings',
+    async ({ body, auth: a, client }) => {
+      const wanted = body?.referenceRepo === undefined ? '' : parseReferenceRepo(body.referenceRepo);
+      if (wanted) await checkReference(wanted, a.user.id);
+      const result = await saveSettings(db, body ?? {});
+      forgetGithub();
+      const audited = { githubToken: 'Jeton GitHub', claudeToken: 'Jeton Claude', alertUrl: 'Adresse des alertes', alertToken: 'Jeton des alertes' };
+      for (const name of Object.keys(audited)) {
+        if (body?.[name] !== undefined) {
+          await auth.audit(`${audited[name]} ${body[name] ? 'modifié' : 'effacé'}`, {
+            actor: a.user.username,
+            ip: client.ip,
+          });
+        }
+      }
+      return result;
+    },
+    { role: 'admin' },
+  );
+
+  // « Envoyer une alerte d’essai »: the service answers, or the reason is said.
+  router.post(
+    '/api/alerts/test',
+    async () => {
+      if (!alerts.enabled) throw new ApiError(400, 'Aucune adresse d’alerte réglée : enregistrez-la d’abord.');
+      try {
+        await alerts.send({ title: 'External Integration Studio', message: 'Alerte d’essai : les alertes arrivent bien ici.' });
+      } catch (err) {
+        throw new ApiError(502, `Alerte d’essai non envoyée : ${err.message}.`);
+      }
+      return { ok: true };
+    },
+    { role: 'admin' },
+  );
+
+  Object.assign(app, { checkReference });
+}
