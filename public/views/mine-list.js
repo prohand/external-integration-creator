@@ -408,7 +408,8 @@ export function renderMineList() {
     || !list.some((i) => !i.simulate && i.repoCreated);
   const tabs = [
     { key: '', label: 'Toutes', n: base.length },
-    { key: 'missing', label: 'À compléter', n: featuresRead ? base.filter((i) => mine.features[i.id]?.missing?.length).length : '…' },
+    // While the repositories are read: the number so far, with « … ».
+    { key: 'missing', label: 'À compléter', n: featuresRead ? `${base.filter((i) => mine.features[i.id]?.missing?.length).length}${mine.featuresProgress ? '…' : ''}` : '…' },
     { key: 'pending', label: 'Mise à jour à publier', n: base.filter(canFinish).length, optional: true },
     { key: 'stopped', label: 'Claude arrêté', n: base.filter(claudeStopped).length, optional: true },
     { key: 'running', label: 'En cours', n: count('running'), optional: true },
@@ -450,7 +451,9 @@ export function renderMineList() {
   const meta = document.getElementById('mine-meta');
   if (meta) {
     const shared = list.filter((i) => !isOwnRepo(i)).length;
-    meta.textContent = `${list.length} intégration${list.length > 1 ? 's' : ''}${shared ? ` · ${list.length - shared} à ${mine.owner ?? 'vous'} · ${shared} en collaboration` : ''}`;
+    const reading = mine.featuresProgress;
+    meta.textContent = `${list.length} intégration${list.length > 1 ? 's' : ''}${shared ? ` · ${list.length - shared} à ${mine.owner ?? 'vous'} · ${shared} en collaboration` : ''}` +
+      (reading ? ` · lecture des dépôts sur GitHub : ${reading.done.toLocaleString('fr-FR')} / ${reading.total.toLocaleString('fr-FR')}` : '');
   }
   updateTodo();
 

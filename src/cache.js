@@ -42,6 +42,17 @@ export class Cache {
     return pending;
   }
 
+  /** The last value of `key`, even expired ({ value, fetchedAt }), or null: no load. */
+  peek(key) {
+    const entry = this.entries.get(key);
+    return entry?.value !== undefined ? { value: entry.value, fetchedAt: entry.fetchedAt } : null;
+  }
+
+  /** Puts a value read elsewhere (from disk after a restart), with its date. */
+  put(key, value, fetchedAt) {
+    this.entries.set(key, { value, fetchedAt });
+  }
+
   /** True when `key` has a value not expired yet (no load needed). */
   fresh(key) {
     const entry = this.entries.get(key);

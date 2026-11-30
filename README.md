@@ -409,6 +409,7 @@ La page **Mes intégrations** montre :
 - les liens **Suivi** et **Dépôt**.
 - un bouton **Retirer** sur chaque ligne (un doublon, un dépôt à ne plus suivre ici) : l'intégration quitte la liste, **rien n'est changé sur GitHub**. L'appli ne la suit plus (Claude, publication, issues et PR). Le dépôt reste proposé par **Importer**, mais **décoché** et marqué « Retiré » : il ne revient pas par erreur avec « Tout importer ». Le cocher et l'importer le reprend ;
 - **Dépôt supprimé** quand GitHub ne trouve plus le dépôt (404) : le même bouton le retire de la liste.
+- avec des centaines de dépôts, la lecture se fait **en arrière-plan** : la page montre tout de suite ce qui est connu, puis se complète (« lecture des dépôts sur GitHub : 340 / 1131 » en haut), vos dépôts d'abord. Les derniers résultats sont **gardés sur disque** (`features-cache.json` dans `/data`) : après un redémarrage ou une mise à jour, la liste s'affiche aussitôt, puis se met à jour.
 - **Claude arrêté** quand la fin automatique a vu Claude s'arrêter sur une erreur, ou après 3 relances sans finir : il n'avance plus tout seul. Le bouton **Relancer Claude** de la ligne lui demande de reprendre ; l'onglet **Claude arrêté** et une ligne de **À faire** les regroupent (sans appel GitHub de plus : c'est le dernier passage de la fin automatique).
 
 **Branches ouvertes** : dans **À faire**, « N branches à trier » ouvre la liste des branches de chaque dépôt (sauf la branche principale), avec leur état :
