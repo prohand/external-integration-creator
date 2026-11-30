@@ -350,7 +350,7 @@ Chaque personne met son propre jeton : ses lancements utilisent **son** abonneme
 
 Le test utilise un tout petit peu de l'abonnement. Un seul test à la fois, et jamais pendant une génération de jeton. La commande ne reçoit que le jeton à tester (ni le jeton GitHub, ni les mots de passe).
 
-À chaque lancement, l'appli enregistre le jeton de la personne qui lance comme secret `CLAUDE_CODE_OAUTH_TOKEN` dans le nouveau dépôt (chiffré avec la clé publique du dépôt). Le workflow `claude.yml` (`anthropics/claude-code-action@v1`) l'utilise. Sans jeton, les étapes liées à Claude sont simplement sautées. Changer de jeton ne modifie pas les dépôts déjà lancés.
+À chaque lancement, l'appli enregistre le jeton de la personne qui lance comme secret `CLAUDE_CODE_OAUTH_TOKEN` dans le nouveau dépôt (chiffré avec la clé publique du dépôt). Le workflow `claude.yml` (`anthropics/claude-code-action@v1`) l'utilise. Sans jeton, les étapes liées à Claude sont simplement sautées. Changer de jeton ne modifie pas les dépôts déjà lancés : pour eux, **Jeton Claude** dans **Mes intégrations** (voir plus bas).
 
 Bon à savoir :
 
@@ -429,6 +429,15 @@ Avant la version 0.13, les règles données à Claude lui faisaient retirer les 
 
 1. ajoute les nouvelles règles dans `CLAUDE.md` du dépôt ;
 2. écrit à Claude dans l'issue de suivi, en listant ce qui manque (et lui demande de vérifier `transports` et `countries`).
+
+**À compléter** ne compte que les intégrations **publiées** ou **importées**. Une intégration lancée ici et pas encore publiée est en premier développement : Claude y ajoute déjà déclencheurs, actions, widgets et langues (c'est dans la checklist de l'issue). L'appli refuse donc une deuxième demande sur elle.
+
+**Intégrations déjà développées** (importées, lancées avant, ou jeton expiré) :
+
+- **Brancher Claude** (sur la ligne, ou **Brancher Claude (N)** dans **À faire**) : pour un dépôt sans `claude.yml`. L'appli ajoute `.github/workflows/claude.yml` (mêmes versions d'actions que la CI du dépôt, tours, modèle et effort des **Réglages**), autorise les Actions à ouvrir des pull requests, enregistre votre jeton Claude comme secret `CLAUDE_CODE_OAUTH_TOKEN` et crée l'issue de suivi. Rien ne démarre : **Demander à Claude** ensuite.
+- **Jeton Claude** (sur la ligne, ou en haut de la page pour tous les dépôts affichés qui ont `claude.yml`) : enregistre votre jeton Claude comme secret `CLAUDE_CODE_OAUTH_TOKEN`, à la place de l'actuel. Utile après un jeton expiré, ou pour faire travailler Claude sur votre abonnement.
+
+Le jeton envoyé est le vôtre (**Mon compte**), sinon le jeton commun (**Réglages**). La file « une demande à la fois par abonnement » suit ensuite ce jeton. Les deux actions sont notées dans le journal d'audit ; à la limite de GitHub, le reste n'est pas tenté.
 
 **Suivre les demandes** : dans **À faire**, « N demandes à Claude » résume où elles en sont (en file, envoyées, en PR / CI, à fusionner, à regarder, publiées) ; **Suivre** ouvre la liste : chaque demande avec son étape, sa place dans la file (« 2ᵉ sur 3 » : une demande à la fois par abonnement Claude), la date d'envoi, le lien du message, et **Relancer Claude** quand il s'est arrêté. Les problèmes en premier ; les demandes publiées restent 3 jours dans la liste. Quand toutes sont terminées, la ligne de **À faire** passe en vert (« 5 demandes à Claude terminées ») et disparaît avec **Vu** (retenu dans ce navigateur). La liste se met à jour toute seule toutes les 30 secondes, sans appel GitHub (c'est ce que la file et la fin automatique ont déjà vu).
 

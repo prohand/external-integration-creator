@@ -7,7 +7,7 @@ import { api, ask, errorBox, extLink, formatDate, h, icon, isLoggedOut, loading,
 import { authDisabled } from '../auth.js';
 import { OVERALL_LABELS, state, statusBadge } from './shared.js';
 import { closeStream } from './dev.js';
-import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
+import { canAskFeatures, canFinish, claudeRepos, claudeStopped, claudeTarget, finishMany, mine, mineMatches, renderMineList, runBatch, toComplete, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
 import { branchesReading, branchesSummary, branchesToSort, deleteBranches, deletionProgress, followDeletion, loadBranches, renderBranches, safeBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
@@ -91,7 +91,26 @@ export async function showMine() {
     icon('download'),
     'Importer',
   );
-  const head = () => pageHead({ title: 'Mes intégrations', actions: [refreshButton, importButton], meta: h('span', { id: 'mine-meta' }) });
+  // « Jeton Claude » for the repositories shown (filters and tab), those with claude.yml.
+  const tokenButton = h(
+    'button',
+    {
+      class: 'button',
+      type: 'button',
+      title: 'Enregistre votre jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN des dépôts affichés (filtres et onglet) qui ont claude.yml. Remplace le secret actuel.',
+      onclick: (e) => {
+        const list = mine.list.filter((i) => mineMatches(i) && i.claude && claudeTarget(i));
+        if (!list.length) {
+          notify('Aucun dépôt affiché n’a claude.yml : « Brancher Claude » sur la ligne d’abord.', { tone: 'warn' });
+          return;
+        }
+        claudeRepos('secret', list, e.currentTarget);
+      },
+    },
+    icon('key'),
+    'Jeton Claude',
+  );
+  const head = () => pageHead({ title: 'Mes intégrations', actions: [refreshButton, tokenButton, importButton], meta: h('span', { id: 'mine-meta' }) });
   setView(head(), loading());
   let list;
   try {
@@ -152,6 +171,10 @@ export async function showMine() {
       'sans déclencheurs ni widgets, une intégration d’appareil ne sert ni dans les scènes ni sur les tableaux de bord (les calendriers et l’IA n’en ont pas). Les textes doivent aussi exister en allemand et en espagnol.'),
     h('li', {}, h('strong', {}, 'Demander à Claude : '),
       'met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Une demande à la fois par abonnement Claude, les autres attendent leur tour. « Redemander à Claude » refait la demande si Claude n’a rien fait.'),
+    h('li', {}, h('strong', {}, 'Brancher Claude : '),
+      'pour un dépôt sans Claude (pas de claude.yml) : ajoute claude.yml, autorise les Actions à ouvrir des pull requests, enregistre votre jeton Claude comme secret et crée l’issue de suivi. Rien ne démarre : « Demander à Claude » ensuite.'),
+    h('li', {}, h('strong', {}, 'Jeton Claude : '),
+      'enregistre votre jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN (sur la ligne, ou en haut pour tous les dépôts affichés). Utile après un jeton expiré, ou pour faire travailler Claude sur votre abonnement.'),
     h('li', {}, h('strong', {}, 'Relancer Claude : '),
       'quand Claude s’est arrêté (erreur, ou 3 relances automatiques sans finir) : il reprend son travail là où il s’est arrêté.'),
     h('li', {}, h('strong', {}, 'Terminer : '),
@@ -417,11 +440,13 @@ export function updateTodo() {
   // Requests in progress (queued, Claude at work, pull request, publication) or stopped are
   // followed on their own lines: not « à compléter » again, never asked twice.
   const followed = new Set(requests.filter((r) => !['done', 'error'].includes(r.stage.key)).map((r) => r.integ.id));
-  const missingAll = list.filter((i) => mine.features[i.id]?.missing?.length);
+  const missingAll = list.filter(toComplete);
   const missing = missingAll.filter((i) => !followed.has(i.id) && !mine.features[i.id].queued);
   const askable = missing.filter((i) => canAskFeatures(i) && !mine.features[i.id].request);
   const reaskable = missing.filter((i) => canAskFeatures(i) && mine.features[i.id].request);
-  const manual = missing.length - askable.length - reaskable.length;
+  // No claude.yml: « Brancher Claude » in batch, then « Demander à Claude ».
+  const unplugged = missing.filter((i) => !i.claude && claudeTarget(i));
+  const manual = missing.length - askable.length - reaskable.length - unplugged.length;
   const finishable = list.filter(canFinish);
   const stopped = list.filter(claudeStopped);
   const branches = branchesToSort(list);
@@ -483,7 +508,8 @@ export function updateTodo() {
   const missingParts = [
     askable.length ? `${askable.length} jamais demandée${askable.length > 1 ? 's' : ''} à Claude` : null,
     reaskable.length ? `${reaskable.length} déjà demandée${reaskable.length > 1 ? 's' : ''} sans résultat` : null,
-    manual > 0 ? `${manual} sans Claude sur le dépôt : à faire à la main` : null,
+    unplugged.length ? `${unplugged.length} sans Claude sur le dépôt : « Brancher Claude » d’abord` : null,
+    manual > 0 ? `${manual} à faire à la main` : null,
     inProgress ? `${inProgress} déjà en cours (voir « Demandes à Claude »)` : null,
   ].filter(Boolean);
   const titled = (b, title) => { b.title = title; return b; };
@@ -526,6 +552,10 @@ export function updateTodo() {
             : null,
           askable.length
             ? titled(button(`Demander à Claude (${askable.length})`, queue(askable, false), true), 'Jamais demandées : Claude ajoute ce qui manque dans chaque dépôt')
+            : null,
+          unplugged.length
+            ? titled(button(`Brancher Claude (${unplugged.length})`, (e) => claudeRepos('connect', unplugged, e.currentTarget), !askable.length),
+                'Sans claude.yml : ajoute claude.yml, votre jeton Claude comme secret et l’issue de suivi ; « Demander à Claude » ensuite')
             : null)
       : null),
     ranked(2, finishable.length

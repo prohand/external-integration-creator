@@ -172,6 +172,15 @@ test('« Mes intégrations » lists what each repository lacks and asks Claude t
     assert.equal(list[id].where, 'main');
     assert.equal(list[id].request, null);
 
+    // First development not published yet: Claude already works on them, no second request.
+    const early = await world.call('POST', `launches/${id}/features/request`);
+    assert.equal(early.status, 409);
+    assert.match(early.body.error, /Premier développement/);
+    assert.equal((await world.call('POST', 'features/queue', { ids: [id] })).status, 409);
+    await world.app.db.update((s) => {
+      s.integrations.find((i) => i.id === id).release = { version: '1.0.0', at: '2026-11-01T10:00:00Z' };
+    });
+
     const asked = await world.call('POST', `launches/${id}/features/request`);
     assert.equal(asked.status, 200, JSON.stringify(asked.body));
     assert.equal(asked.body.claudeMd, 'CLAUDE.md mis à jour');
@@ -551,6 +560,75 @@ test('existing Gladys repositories not launched here are imported, then updated 
     assert.notEqual(published.publish.status, 'error', JSON.stringify(published.publish.stepList.map((s) => [s.id, s.status, s.message])));
     const batch = (await world.call('GET', 'forum/batch')).body;
     assert.match(batch.release.message, /^\*\*Texecom\*\* : mise à jour en v\d+\.\d+\.\d+ \(avant : v1\.2\.0\) 🔄/);
+  } finally {
+    await world.close();
+  }
+});
+
+test('« Brancher Claude » and « Jeton Claude » on repositories already developed', async () => {
+  const world = await startWorld();
+  try {
+    const gh = world.github;
+    const manifest = { ...JSON.parse(TEMPLATE_MANIFEST), name: 'Paradox', version: '2.0.0' };
+    const repo = gh.addRepo('alice/gladys-paradox', {
+      'gladys-assistant-integration.json': withFeatures(JSON.stringify(manifest), {}),
+      '.github/workflows/ci.yml': 'jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v5\n      - uses: actions/setup-node@v6\n',
+    });
+    repo.readable = true; // our own repository: its Actions permissions can be read
+    // Imported without Claude: « Demander à Claude » unavailable.
+    const imported = await world.call('POST', 'import', { repos: ['alice/gladys-paradox'] });
+    const [result] = imported.body.results;
+    assert.match(result.message, /pas de claude\.yml/);
+    const id = result.id;
+    assert.equal((await world.call('POST', `launches/${id}/features/request`)).status, 409);
+
+    // No Claude token: nothing tried.
+    const none = await world.call('POST', 'features/claude-connect', { ids: [id] });
+    assert.equal(none.status, 400);
+    assert.match(none.body.error, /Aucun jeton Claude/);
+    assert.equal(gh.filesOf(repo)['.github/workflows/claude.yml'], undefined);
+
+    await world.call('PUT', 'settings', { claudeToken: 'sk-ant-oat01-x-0123456789abcdefABCDEF', claudeMaxTurns: 42 });
+    // « Jeton Claude » needs claude.yml first.
+    const early = await world.call('POST', 'features/claude-secret', { ids: [id] });
+    assert.equal(early.status, 200, JSON.stringify(early.body));
+    assert.equal(early.body.results[0].status, 'skipped');
+    assert.equal(repo.secrets.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+
+    const connected = await world.call('POST', 'features/claude-connect', { ids: [id] });
+    assert.equal(connected.status, 200, JSON.stringify(connected.body));
+    assert.equal(connected.body.results[0].status, 'updated', connected.body.results[0].message);
+    const yml = gh.filesOf(repo)['.github/workflows/claude.yml'];
+    assert.match(yml, /--max-turns 42/);
+    assert.match(yml, /uses: actions\/checkout@v5/, 'same action versions as the CI');
+    assert.match(yml, /secrets\.CLAUDE_CODE_OAUTH_TOKEN/);
+    assert.ok(repo.secrets.CLAUDE_CODE_OAUTH_TOKEN, 'secret saved');
+    assert.equal(repo.workflowPermissions.can_approve_pull_request_reviews, true);
+    assert.equal(repo.issues.length, 1, 'tracking issue');
+    assert.doesNotMatch(repo.issues[0].body, /@claude/, 'nothing starts');
+    const integ = (await world.call('GET', `launches/${id}`)).body;
+    assert.equal(integ.claude, true);
+    assert.equal(integ.issueNumber, repo.issues[0].number);
+    assert.equal(integ.maxTurns, 42);
+    assert.ok(integ.claudeSecretAt);
+
+    // Plugged in again: nothing done twice.
+    const again = await world.call('POST', 'features/claude-connect', { ids: [id] });
+    assert.equal(again.body.results[0].status, 'skipped');
+    assert.equal(repo.issues.length, 1);
+
+    // « Demander à Claude » now works.
+    assert.equal((await world.call('POST', `launches/${id}/features/request`)).status, 200);
+    assert.match(repo.comments.at(-1).body, /^@claude Il manque/);
+
+    // « Jeton Claude »: the secret replaced.
+    delete repo.secrets.CLAUDE_CODE_OAUTH_TOKEN;
+    const secret = await world.call('POST', 'features/claude-secret', { ids: [id] });
+    assert.equal(secret.body.updated, 1, JSON.stringify(secret.body));
+    assert.ok(repo.secrets.CLAUDE_CODE_OAUTH_TOKEN);
+
+    assert.equal((await world.call('POST', 'features/claude-secret', { ids: [] })).status, 400);
+    assert.equal((await world.call('POST', 'features/claude-secret', { ids: ['nope'] })).status, 404);
   } finally {
     await world.close();
   }

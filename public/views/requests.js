@@ -13,7 +13,8 @@ const DONE_SHOWN_MS = 3 * 24 * 3600_000; // published ones stay listed 3 days
 const REFRESH_MS = 30_000;
 
 // Same rule as the server (one request at a time per Claude subscription).
-const subscriptionOf = (integ) => (integ.claudeTokenSource === 'personal' ? `user:${integ.launchedBy?.id}` : 'shared');
+// Whose token is in the repository: the person who sent it (« Jeton Claude », « Brancher Claude »), else the launcher.
+const subscriptionOf = (integ) => (integ.claudeTokenSource === 'personal' ? `user:${integ.claudeTokenBy?.id ?? integ.launchedBy?.id}` : 'shared');
 const recent = (iso) => iso && Date.now() - new Date(iso).getTime() < DONE_SHOWN_MS;
 
 /** Where a request stands: { key, label, detail, tone }. */

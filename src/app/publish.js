@@ -138,5 +138,5 @@ export function installPublish(app) {
     return runner.view(runner.find(params.id));
   });
 
-  Object.assign(app, { claudeOptions, startPublication });
+  Object.assign(app, { allowActionsPrs, claudeOptions, startPublication });
 }
