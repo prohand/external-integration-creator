@@ -4,8 +4,8 @@
 // textContent (see `h()`), never with innerHTML.
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, newNav, setView } from './ui.js';
-import { authStart, currentUser, showAccount, showUsers } from './auth.js';
+import { api, errorBox, newNav, notify, setView } from './ui.js';
+import { authDisabled, authStart, currentUser, showAccount, showUsers } from './auth.js';
 import { readPref, state, writePref } from './views/shared.js';
 import { showDashboard } from './views/dashboard.js';
 import { showLaunch } from './views/launch.js';
@@ -17,6 +17,7 @@ import { showMine } from './views/mine.js';
 import { resetMine } from './views/mine-list.js';
 import { closeImport } from './views/import.js';
 import { showSettings } from './views/settings.js';
+import { showStats } from './views/stats.js';
 import { loadServices } from './views/services.js';
 import { loadQuota, setupQuota } from './views/quota.js';
 
@@ -54,6 +55,7 @@ function route() {
     issues: 'threads',
     suivi: 'mine',
     lot: 'mine',
+    statistiques: 'stats',
     reglages: 'settings',
     compte: 'account',
     utilisateurs: 'users',
@@ -79,6 +81,7 @@ function route() {
   if (page === 'mes-integrations') return showMine();
   if (page === 'issues') return showThreads();
   if (page === 'lot') return showBatch(decodeURIComponent(rest[0] ?? ''));
+  if (page === 'statistiques') return showStats();
   if (page === 'reglages') return showSettings();
   if (page === 'compte') return showAccount();
   if (page === 'utilisateurs') return showUsers();
@@ -109,6 +112,21 @@ function resetUserState() {
   follow.integ = null; // the follow page starts afresh (message draft included)
 }
 
+/** A token in its last 7 days: said once a day in this browser (the alerts say it too). */
+function warnTokens() {
+  const today = new Date().toDateString();
+  for (const [kind, view] of Object.entries({ GitHub: state.status.tokens?.github, Claude: state.status.tokens?.claude })) {
+    if (!view?.soon || readPref(`tokenWarned${kind}`) === today) continue;
+    writePref(`tokenWarned${kind}`, today);
+    const over = new Date(view.expiresAt).getTime() <= Date.now();
+    const when = new Date(view.expiresAt).toLocaleDateString('fr-FR');
+    notify(
+      over ? `Votre jeton ${kind} a expiré le ${when}.` : `Votre jeton ${kind} expire le ${when} (${view.days < 1 ? 'aujourd’hui' : `dans ${view.days} jour${view.days > 1 ? 's' : ''}`}).`,
+      { tone: over ? 'error' : 'warn', title: 'Jeton à refaire', sticky: true, action: { label: 'Ouvrir Mon compte', onclick: () => { location.hash = authDisabled() ? '#/reglages' : '#/compte'; } } },
+    );
+  }
+}
+
 let routing = false;
 let quotaReady = false;
 
@@ -124,6 +142,7 @@ async function onLoggedIn() {
     setView(errorBox(err.message));
     return;
   }
+  warnTokens();
   if (!routing) {
     window.addEventListener('hashchange', route);
     routing = true;

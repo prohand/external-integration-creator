@@ -443,6 +443,21 @@ function renderBatchBar() {
   const simulated = s.dryRun || !s.realLaunch;
   const announce = h('input', { type: 'checkbox', checked: !simulated && s.forumAnnounce !== 'manual', disabled: simulated });
   const claude = h('input', { type: 'checkbox', checked: s.claudeTokenSet, disabled: !s.claudeTokenSet });
+  // « Démarrer à »: empty = now. The time of this device, sent as a date the server understands.
+  const pad = (n) => String(n).padStart(2, '0');
+  const local = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const startAt = h('input', {
+    type: 'datetime-local',
+    'aria-label': 'Démarrer le lot à (vide : tout de suite)',
+    value: state.batchStartAt ?? '',
+    min: local(new Date()),
+    max: local(new Date(Date.now() + 7 * 24 * 3600_000)),
+    oninput: (e) => { state.batchStartAt = e.target.value; },
+  });
+  const planned = () => {
+    const at = startAt.value ? new Date(startAt.value) : null;
+    return at && Number.isFinite(at.getTime()) && at.getTime() > Date.now() + 30_000 ? at : null;
+  };
   const launch = h('button', {
     class: 'button button-primary',
     type: 'button',
@@ -453,7 +468,8 @@ function renderBatchBar() {
         ? `Simuler le lancement de ${n} intégrations ?\n\n- ${names.join('\n- ')}\n\nRien ne sera créé.`
         : `Lancer ${n} intégrations ?\n\n- ${names.join('\n- ')}\n\n${n} dépôts publics seront créés sur ${s.owner ?? '?'}, l’un après l’autre.` +
           `${announce.checked ? '\nAvant les lancements, un seul message « Je prends : » est posté sur le forum avec la liste (noms vérifiés d’abord).' : ''}` +
-          `${claude.checked ? `\n\nClaude travaillera sur les ${n} dépôts en même temps : cela consomme vite les limites de l’abonnement.` : ''}`;
+          `${claude.checked ? `\n\nClaude travaillera sur les ${n} dépôts en même temps : cela consomme vite les limites de l’abonnement.` : ''}` +
+          `${planned() ? `\n\nLes lancements démarreront le ${formatDate(planned().toISOString())} : d’ici là, rien n’est créé sur GitHub (le lot se lance ou s’annule depuis sa page).` : ''}`;
       const launchButton = e.currentTarget;
       // Each idea checked first (names, close integrations, forum): only when something is
       // found, a list to choose from; else the usual question.
@@ -473,15 +489,16 @@ function renderBatchBar() {
       if (checks.some((r) => r.conflicts.length || r.warnings.length)) {
         keys = await chooseBatch(checks);
         if (!keys) return;
-      } else if (!(await ask(message, { ok: `Lancer les ${n}` }))) {
+      } else if (!(await ask(message, { ok: planned() ? `Programmer les ${n}` : `Lancer les ${n}` }))) {
         return;
       }
       launchButton.disabled = true;
       try {
         const batch = await api('batches', {
           method: 'POST',
-          body: { ideaKeys: keys, simulate: simulated, announce: announce.checked, claude: claude.checked },
+          body: { ideaKeys: keys, simulate: simulated, announce: announce.checked, claude: claude.checked, ...(planned() ? { startAt: planned().toISOString() } : {}) },
         });
+        state.batchStartAt = '';
         state.selection.clear();
         state.dashboard = null;
         location.hash = `#/lot/${batch.id}`;
@@ -499,6 +516,7 @@ function renderBatchBar() {
       ),
       h('label', { class: 'check-line small' }, announce, ' Un message « Je prends : » sur le forum avant les lancements'),
       h('label', { class: 'check-line small' }, claude, ' Confier à Claude'),
+      h('label', { class: 'check-line small batch-start', title: 'Vide : tout de suite. Pratique pour la nuit, ou juste après la remise à zéro de l’abonnement Claude. 7 jours à l’avance au plus.' }, 'Démarrer à ', startAt),
       h('button', {
         class: 'button small',
         type: 'button',

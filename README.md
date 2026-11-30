@@ -395,6 +395,7 @@ Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez 
 - La page du lot montre l'avancement ; les lots récents sont listés en haut de **Mes intégrations**, sous **À faire** (bloc **Lots récents**, replié : un clic l'ouvre, et le navigateur s'en souvient). Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
 - **Actualiser** (en haut de la page du lot) relit le lot : une fois les lancements terminés, la page ne se relit plus toute seule, alors que les publications continuent.
 - Après les lancements, la page du lot suit les **publications** (« 4 / 5 publiées », ce qui reste, **Claude arrêté** s'il le faut) et le **message de sortie** sur le forum : un seul pour tout le lot, quand la dernière est publiée. Dans **Lots récents**, le badge dit « 4 / 5 publiées » tant que tout n'est pas sorti, puis « Tout publié ».
+- **Démarrer à** (dans la barre du lot) : laissez vide pour lancer tout de suite, ou choisissez une heure (7 jours à l'avance au plus) : la nuit, ou juste après la remise à zéro de l'abonnement Claude. Tout est vérifié et enregistré tout de suite (et le « Je prends : » posté) ; **rien n'est créé sur GitHub** avant l'heure. Le lot démarre ensuite tout seul, même page fermée, et même si l'appli a redémarré entre-temps (une heure passée pendant l'arrêt : il démarre au redémarrage). Sa page montre **Lancer maintenant** et **Annuler le lot** (ses lancements sont oubliés ; un « Je prends : » déjà posté reste à modifier à la main). Dans **Lots récents**, le badge dit « Programmé : … ».
 
 ---
 
@@ -447,6 +448,8 @@ La page **Mes intégrations** montre :
 
 Les intégrations en **premier développement** (lancées ici, pas encore publiées) ne sont pas comptées ni listées : leurs branches sont le travail en cours de Claude. Elles apparaissent une fois l'intégration publiée.
 
+**Actions GitHub en retard** : dans **À faire**, « N dépôts avec des actions GitHub en retard » compare les `uses: …@v4` des workflows de chaque intégration publiée ou importée (`ci.yml`, `release.yml`, `store-check.yml`, `claude.yml`) à ceux du **dépôt de référence** (Réglages), sinon du modèle officiel, que Dependabot tient à jour. **Ouvrir la PR** (ou **Ouvrir les N PR**) crée dans le dépôt la branche `studio/actions-a-jour`, où seules les versions changent, et sa pull request : la branche principale n'est pas touchée, et la CI de la pull request dit si les nouvelles versions conviennent. C'est l'appli qui le fait, pas Claude : le jeton des Actions n'a pas le droit de modifier les workflows. Seules les versions en `v…` sont comparées (jamais baissées) ; une version figée par un commit est laissée telle quelle. Lu avec GraphQL (1 appel pour 20 dépôts), gardé 30 minutes.
+
 La branche principale ne se supprime jamais. Les branches sont lues **ensemble** avec GraphQL (1 appel pour 20 dépôts, quota GraphQL à part), 30 par dépôt au plus, gardées 30 minutes (**Actualiser** relit tout). Avec des centaines de dépôts, la lecture se fait en arrière-plan (« lecture des branches sur GitHub : 340 / 1131 » dans **À faire**) ; les dernières branches lues sont gardées sur disque (`branches-cache.json` dans `/data`) : après un redémarrage, elles s'affichent aussitôt. Ensuite, un dépôt n'est **relu que s'il a reçu une poussée** depuis la dernière lecture (sa date est demandée à GitHub : 1 appel GraphQL léger pour 50 dépôts) ; une relecture complète reste faite une fois par jour. Pareil pour **Mes intégrations**. Chaque suppression est notée dans le journal d'audit.
 
 Avant la version 0.13, les règles données à Claude lui faisaient retirer les scènes et widgets d'exemple, sans en écrire d'autres, et ne parlaient ni de `transports`, ni de `countries`, ni des langues `de` / `es` du manifeste. Pour ces dépôts, le bouton **Demander à Claude** (ou **Demander à Claude pour les N**) :
@@ -475,10 +478,32 @@ La page **Issues et PR** (menu de gauche) liste les issues et pull requests **ou
 - le menu montre le nombre de sujets **sans réponse** dans les dépôts choisis (les vôtres par défaut) ;
 - un clic sur le titre ouvre l'issue ou la PR sur GitHub, un clic sur le nom ouvre la page de suivi de l'intégration ;
 - les issues de suivi de l'appli (demandes à Claude) ne sont pas affichées.
+- **Demander à Claude** (sur chaque ligne d'un dépôt qui a `claude.yml`, sauf les robots) : poste un commentaire « @claude … » sur l'issue ou la pull request, avec votre jeton GitHub. Pour une issue : Claude répond à l'auteur, et ouvre une pull request s'il retrouve le bug dans le code. Pour une pull request : il la relit et dit ce qui ne va pas, sans la fusionner. Le message précise que le texte du sujet vient d'une personne extérieure (une demande à évaluer, pas des ordres) et interdit de toucher aux workflows et aux secrets. Refusé si Claude travaille déjà sur ce dépôt. La ligne affiche ensuite « Demandé à Claude ».
 
 La liste est lue avec la **recherche GitHub** (deux requêtes par compte propriétaire de dépôts : une pour les issues, une pour les pull requests, car GitHub refuse maintenant une recherche qui mélange les deux), qui a son propre quota (30 appels par minute) : la limite de 5 000 appels par heure n'est pas entamée. Elle est gardée 5 minutes ; **Actualiser** la relit.
 
+### Statistiques
+
+La page **Statistiques** (menu de gauche) est calculée avec ce que l'appli sait déjà (`state.json`), sans appel à GitHub :
+
+- intégrations lancées ici, importées, publiées, en développement ;
+- **lancements et publications par mois**, sur 12 mois (graphique, et les chiffres en tableau) ;
+- **durée du lancement à la publication** : médiane, moyenne, la plus rapide, la plus lente ;
+- **CI verte du premier coup** (part des intégrations publiées sans correction demandée à Claude) et nombre de corrections demandées ;
+- **relances de Claude** (arrêts avant la fin : limite de tours ou d'abonnement) ;
+- par personne, quand il y a plusieurs comptes.
+
+Les durées, la CI et les relances ne comptent que les intégrations lancées ici. La date de première publication est notée depuis la version 0.35 ; pour les intégrations publiées avant, c'est la date de leur dernière version qui est prise (la page le dit).
+
 ### Installer l'appli (PWA)
+
+**Notifications (Web Push)** : dans **Mon compte → Notifications** (ou **Réglages → Alertes** quand les comptes sont désactivés), **Activer sur cet appareil**. Une notification arrive alors sur ce téléphone ou cet ordinateur, même appli fermée :
+
+- les mêmes cas que les [alertes](#supervision-et-alertes) (Claude arrêté, CI encore en échec, publication en échec, jeton qui expire), pour la personne qui a lancé l'intégration et les administrateurs ;
+- **« … est publiée »** à la fin d'une publication ;
+- un clic ouvre la page de suivi de l'intégration.
+
+À activer sur chaque appareil (10 par personne au plus), avec **Envoyer un essai** et la liste des appareils. Il faut HTTPS (ou `localhost`) ; sur iPhone et iPad, l'appli doit d'abord être installée sur l'écran d'accueil. Rien à régler côté serveur : la paire de clés (VAPID) est créée au premier usage et gardée dans `state.json`, les messages sont chiffrés pour le navigateur. Le serveur doit pouvoir joindre en HTTPS le service de notification du navigateur (`fcm.googleapis.com` pour Chrome, Edge et Android, `*.push.services.mozilla.com` pour Firefox, `*.push.apple.com` pour Safari, `*.notify.windows.com`) : ce sont les seules adresses acceptées. Pas de mode hors ligne : le service worker (`sw.js`) ne sert qu'aux notifications.
 
 L'appli s'installe comme une application (PWA) : sur Android et sur ordinateur (Chrome, Edge), menu du navigateur → **Installer l'application** ; sur iPhone, Safari → Partager → **Sur l'écran d'accueil**. Fichier : `manifest.webmanifest` ; icônes : `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` et `apple-touch-icon.png` (iPhone), à la racine de l'appli (ou sous `BASE_PATH`). L'installation demande HTTPS (ou `localhost`).
 
@@ -603,7 +628,17 @@ Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 
 - Ces copies sont sur le **même disque** que les données : elles protègent d'un fichier abîmé ou d'une fausse manœuvre, pas de la perte du disque. Copiez `data/backups` ailleurs (rsync, restic…) pour cela.
 - Elles contiennent les mêmes clés que `state.json` : à protéger de la même façon (fichiers lisibles par l'utilisateur de l'appli seulement).
-- Restauration : `gunzip -c data/backups/state-2026-01-01.json.gz > data/state.json`, appli arrêtée, puis `chown 1000:1000` comme ci-dessus.
+- **Restaurer depuis l'appli** (**Réglages → Sauvegardes**, administrateurs) : la liste des copies, chacune avec **Restaurer**. Tout l'état revient à cette date (intégrations, réglages, jetons, comptes) ; rien n'est changé sur GitHub. L'état d'avant est d'abord copié (`avant-restauration-AAAA-MM-JJ-HHMMSS.json.gz`, les 3 dernières gardées, dans la même liste) : on peut revenir en arrière. Refusé pendant un lancement, une publication ou un lot. Les sessions des comptes qui existent encore restent ouvertes. Noté dans le journal.
+- **Restaurer en ligne de commande** (appli qui ne démarre plus), appli arrêtée :
+
+  ```bash
+  docker compose stop
+  docker compose run --rm external-integration-studio node src/cli.js backups
+  docker compose run --rm external-integration-studio node src/cli.js restore state-2026-01-01.json.gz
+  docker compose start
+  ```
+
+- À la main : `gunzip -c data/backups/state-2026-01-01.json.gz > data/state.json`, appli arrêtée, puis `chown 1000:1000` comme ci-dessus.
 
 ---
 
@@ -633,14 +668,17 @@ scrape_configs:
 | `eis_integrations{kind}` | intégrations : `real`, `simulated`, `published`, `autopilot_error` |
 | `eis_state_write_ok`, `eis_backup_ok`, `eis_backup_last_timestamp_seconds` | état enregistré, sauvegarde |
 | `eis_alerts_sent_total`, `eis_alerts_failed_total` | alertes envoyées, en échec |
+| `eis_push_devices`, `eis_push_sent_total`, `eis_push_failed_total` | appareils abonnés aux notifications, notifications envoyées, en échec |
 | `eis_uptime_seconds`, `eis_memory_rss_bytes`, `eis_heap_used_bytes` | processus |
 
 **Alertes** (**Réglages → Alertes**, administrateurs) : un message part hors de l'appli quand quelque chose demande une personne.
 
-- Quand : Claude arrêté sur une erreur ou sur la limite de l'abonnement, CI encore en échec après 3 demandes de correction, publication en échec, quota GitHub sous la réserve de 500 appels, sauvegarde en échec.
+- Quand : Claude arrêté sur une erreur ou sur la limite de l'abonnement, CI encore en échec après 3 demandes de correction, publication en échec, quota GitHub sous la réserve de 500 appels, sauvegarde en échec, jeton GitHub ou Claude qui expire dans moins de 7 jours.
 - Où : un sujet **ntfy** (`https://ntfy.sh/mon-sujet`, ou votre serveur ntfy), ou un **webhook JSON** (Slack, Mattermost, Discord, ou le vôtre : champs `title`, `message`, `link`, `text`, `content`). Un jeton facultatif est envoyé en `Authorization: Bearer`.
 - Pas d'e-mail direct (l'appli n'a pas de client SMTP) : ntfy sait transférer vers un e-mail.
 - La même alerte part **une fois par jour au plus**, et repart si le problème revient après avoir disparu.
+- **Fin des jetons** : pour un jeton GitHub, la date est celle que GitHub donne dans ses réponses (un jeton sans date de fin n'en donne pas) ; pour un jeton Claude, un an après son enregistrement dans l'appli (durée d'un `claude setup-token` ; un jeton enregistré avant la version 0.35 n'a pas de date : enregistrez-le à nouveau pour être prévenu). L'alerte part chaque jour pendant les 7 derniers jours, puis « a expiré ». **Mon compte** et **Réglages** affichent la date, et l'appli le rappelle à la connexion.
+- Les mêmes alertes arrivent aussi en **notification** sur les appareils où elles sont activées (voir [Installer l'appli](#installer-lappli-pwa)), même sans adresse d'alerte.
 - L'adresse est gardée comme un secret : seul son nom d'hôte est réaffiché. **Envoyer une alerte d'essai** vérifie qu'elle arrive.
 
 ---
@@ -654,7 +692,7 @@ scrape_configs:
    - pas de mots-clés par défaut : l'intégration reste compatible avec Gladys 5.1.0.
 
    **Masquer** (sur chaque idée « Libre ») met de côté une idée que vous ne ferez pas tout de suite (Bluetooth, WebRTC…). Pour en masquer plusieurs d'un coup, tapez une recherche (par ex. `bluetooth`) ou choisissez une catégorie : le bouton **Masquer ces N idées** apparaît en haut. Le bouton **Masquées (N)** les montre à nouveau, chacune avec **Réafficher**. La liste est gardée par compte, sur le serveur : la même sur le téléphone et l'ordinateur.
-   **Nouvelle intégration** (en haut du tableau de bord) lance une idée **absente du tracker** : le même formulaire, vide. Vous écrivez le nom, les descriptions (fr, en, de, es), 1 à 3 catégories et le cahier des charges (ce que Claude suivra). Le nom est vérifié comme les autres (store, forum, GitHub), et la suite est la même : dépôt, issue de suivi, « Je prends : » sur le forum, Claude, publication.
+   **Nouvelle intégration** (en haut du tableau de bord) lance une idée **absente du tracker** : le même formulaire, vide. Vous écrivez le nom, les descriptions (fr, en, de, es), 1 à 3 catégories et le cahier des charges (ce que Claude suivra). Le nom est vérifié comme les autres (store, forum, GitHub), et la suite est la même : dépôt, issue de suivi, « Je prends : » sur le forum, Claude, publication. **Modèle de cahier des charges** (bloc Avancé) remplit le cahier des charges avec un plan à compléter : service en ligne (API cloud), appareil sur le réseau local, MQTT, webhook, calendrier.
 2. **Personnaliser…** (lien sous le bouton Lancer) ouvre le formulaire : nom, dépôt et vérification du nom en direct. Le reste (descriptions, catégories, mots-clés, cahier des charges, actions automatiques, simulation) est dans le bloc **Avancé**, replié.
    L'action « Activer les alertes et correctifs de sécurité (Dependabot) » est **décochée par défaut** (les correctifs automatiques ouvrent des pull requests Dependabot sur chaque nouveau dépôt) : cochez-la dans le formulaire pour l'appliquer. Le lancement en un clic et les lots ne l'appliquent pas.
 3. **Suivi** : les 14 étapes s'affichent en direct, avec leur état (fait, en cours, attention, erreur, à faire). Chaque étape a un bouton **Relancer** et un journal. En simulation, l'étape « Personnaliser » montre le contenu exact des fichiers qui seraient écrits.

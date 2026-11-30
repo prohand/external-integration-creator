@@ -6,6 +6,7 @@
 import { api, ask, errorBox, field, formatDate, h, icon, loading, navId, notify, pageHead, setAuthView, setLoggedOutHandler, setView, statTiles } from './ui.js';
 import { qrSvg } from './qr.js';
 import { forumAccount } from './forum-account.js';
+import { pushSection } from './push.js';
 import { state } from './views/shared.js';
 
 const auth = { me: null, onReady: null, onLeave: null };
@@ -1049,6 +1050,17 @@ function sessionsSection(account, refresh) {
   );
 }
 
+/** End of the token this person uses, when known: a line, in orange in its last 7 days. */
+function tokenEnd(kind, view) {
+  if (!view) return null;
+  const over = new Date(view.expiresAt).getTime() <= Date.now();
+  const when = new Date(view.expiresAt).toLocaleDateString('fr-FR');
+  const text = over
+    ? `Le jeton ${kind} utilisé a expiré le ${when} : remplacez-le.`
+    : `Le jeton ${kind} utilisé expire le ${when} (${view.days < 1 ? 'aujourd’hui' : `dans ${view.days} jour${view.days > 1 ? 's' : ''}`})${kind === 'Claude' ? ' : un jeton Claude dure un an' : ''}.`;
+  return view.soon ? h('div', { class: `alert ${over ? 'alert-error' : 'alert-warn'}` }, text, ' Une alerte part chaque jour d’ici là.') : h('p', { class: 'muted small' }, text);
+}
+
 export async function showAccount() {
   if (authDisabled()) {
     return setView(pageHead({ title: 'Mon compte' }), h('div', { class: 'alert alert-info' }, 'Comptes désactivés (NO_PASSWORD=true) : c’est le reverse proxy qui authentifie.'));
@@ -1081,12 +1093,13 @@ export async function showAccount() {
     h('section', { class: 'panel' }, h('h2', {}, 'Double authentification'),
       !account.mfa ? h('div', { class: 'alert alert-warn' }, 'Aucune double authentification : votre compte n’est protégé que par le mot de passe.') : null,
       mfaSection(account, { onChange: refresh })),
-    account.role === 'viewer' ? null : h('section', { class: 'panel' }, h('h2', {}, 'GitHub'), githubSection(account, refresh)),
-    account.role === 'viewer' ? null : h('section', { class: 'panel' }, h('h2', {}, 'Claude'), claudeSection(account, refresh)),
+    account.role === 'viewer' ? null : h('section', { class: 'panel' }, h('h2', {}, 'GitHub'), tokenEnd('GitHub', state.status?.tokens?.github), githubSection(account, refresh)),
+    account.role === 'viewer' ? null : h('section', { class: 'panel' }, h('h2', {}, 'Claude'), tokenEnd('Claude', state.status?.tokens?.claude), claudeSection(account, refresh)),
     account.role === 'viewer'
       ? null
       : h('section', { class: 'panel' }, h('h2', {}, 'Forum Gladys'), forumAccount(),
           h('p', { class: 'muted small' }, 'Les lancements sont annoncés par lot, dans un seul message « Je prends : » du sujet des intégrations candidates, préparé et posté depuis « Mes intégrations ».')),
+    h('section', { class: 'panel' }, h('h2', {}, 'Notifications'), pushSection()),
     h('section', { class: 'panel' }, h('h2', {}, 'Mot de passe'), passwordForm()),
     h('section', { class: 'panel' }, h('h2', {}, 'Sessions ouvertes'), sessionsSection(account, refresh)),
   );

@@ -11,6 +11,7 @@ import { canAskFeatures, canFinish, claudeRepos, claudeStopped, claudeTarget, fi
 import { closeImport, showImport } from './import.js';
 import { branchesReading, branchesSummary, branchesToSort, deleteBranches, deletionProgress, followDeletion, loadBranches, renderBranches, safeBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
+import { actionsBehindOf, actionsToUpdate, loadActions, renderActions, updateActions } from './actions.js';
 import { followRequests, markSeen, renderRequests, requestsOf, requestsSummary, unseenDone } from './requests.js';
 import { claudeLimited, hm as hourMinute, onQuota, openQuotaPop, quotaShort, resetWhen, subscriptionName } from './quota.js';
 
@@ -68,6 +69,7 @@ export async function showMine() {
           renderWatchReminders();
           loadInvitations();
           loadBranches({ force: true });
+          loadActions({ force: true });
         } catch (err) {
           notifyError(err.message);
         } finally {
@@ -131,7 +133,7 @@ export async function showMine() {
   // one line says what is still running; open or closed is remembered in this browser.
   const batchHost = h('div', { id: 'mine-batches' });
   const drawBatches = (batches) => {
-    const batchesRunning = batches.filter((b) => b.status !== 'done' || (!b.simulate && b.progress?.total && b.progress.published < b.progress.total)).length;
+    const batchesRunning = batches.filter((b) => !['done', 'cancelled'].includes(b.status) || (b.status === 'done' && !b.simulate && b.progress?.total && b.progress.published < b.progress.total)).length;
     const batchNames = (b) => `${b.launches.slice(0, 3).map((l) => l.displayName).join(', ')}${b.launches.length > 3 ? `… (+${b.launches.length - 3})` : ''}`;
     batchHost.replaceChildren(...(batches.length ? [h('details', { class: 'fold', open: readPref('batchesOpen') === '1', ontoggle: (e) => writePref('batchesOpen', e.currentTarget.open ? '1' : '0') },
         h('summary', {},
@@ -202,6 +204,7 @@ export async function showMine() {
     h('div', { id: 'forum-batch', class: 'todo-detail', hidden: mine.todoOpen !== 'forum' }),
     h('div', { id: 'branches-detail', class: 'todo-detail', hidden: mine.todoOpen !== 'branches' }),
     h('div', { id: 'requests-detail', class: 'todo-detail', hidden: mine.todoOpen !== 'requests' }),
+    h('div', { id: 'actions-detail', class: 'todo-detail', hidden: mine.todoOpen !== 'actions' }),
   );
   setView(
     head(),
@@ -220,6 +223,7 @@ export async function showMine() {
   loadMineFeatures();
   loadInvitations();
   loadBranches();
+  loadActions();
   followDeletion(); // a deletion of branches still running: its progress again
 }
 
@@ -417,6 +421,8 @@ async function renderForumBatch() {
 
 /** « Lancements en cours », « 4 / 5 publiées », « Tout publié » (not « Terminé » while some are in development). */
 function batchBadge(b) {
+  if (b.status === 'scheduled') return h('span', { class: 'badge st st-todo', title: 'Les lancements démarreront tout seuls à cette heure' }, `Programmé : ${formatDate(b.startAt)}`);
+  if (b.status === 'cancelled') return h('span', { class: 'badge st' }, 'Annulé');
   if (b.status !== 'done') return statusBadge('running', { running: 'Lancements en cours' });
   const p = b.progress;
   if (b.simulate || !p?.total) return statusBadge('done', OVERALL_LABELS);
@@ -460,6 +466,8 @@ export function updateTodo() {
   const finishable = list.filter(canFinish);
   const stopped = list.filter(claudeStopped);
   const branches = branchesToSort(list);
+  const behind = actionsBehindOf(list);
+  const behindTodo = actionsToUpdate(behind);
   const deleting = deletionProgress();
   const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
   const button = (label, onclick, primary = false) => h('button', { class: `button small${primary ? ' button-primary' : ''}`, type: 'button', onclick }, label);
@@ -622,10 +630,20 @@ export function updateTodo() {
               })()
             : null)
       : null),
+    // GitHub Actions behind the reference: a pull request with the new versions, per repository.
+    ranked(5, behind.length
+      ? line('info', `${plural(behind.length, 'dépôt')} avec des actions GitHub en retard`,
+          `sur le modèle (${[...new Set(behind.flatMap((b) => b.changes.map((c) => `${c.action.split('/').pop()} ${c.to}`)))].slice(0, 3).join(', ')}…)${behind.length > behindTodo.length ? ` · ${plural(behind.length - behindTodo.length, 'pull request')} déjà ouverte${behind.length - behindTodo.length > 1 ? 's' : ''}` : ''}`,
+          detailButton('actions', 'Voir'),
+          behindTodo.length
+            ? titled(button(behindTodo.length > 1 ? `Ouvrir les ${behindTodo.length} PR` : 'Ouvrir la PR', (e) => updateActions(behindTodo, e.currentTarget), true),
+                'Une branche et une pull request par dépôt : seules les versions des actions changent, la branche principale n’est pas touchée')
+            : null)
+      : null),
   ].filter(Boolean).sort((a, b) => a.rank - b.rank).map((l) => l.el);
   // A detail whose line is gone (nothing left to show) is closed, never an empty strip.
   if (mine.todoOpen && !openable.has(mine.todoOpen)) mine.todoOpen = null;
-  for (const [key, id] of [['watch', 'watch-reminders'], ['forum', 'forum-batch'], ['branches', 'branches-detail'], ['requests', 'requests-detail']]) {
+  for (const [key, id] of [['watch', 'watch-reminders'], ['forum', 'forum-batch'], ['branches', 'branches-detail'], ['requests', 'requests-detail'], ['actions', 'actions-detail']]) {
     const host = document.getElementById(id);
     if (host) host.hidden = mine.todoOpen !== key;
   }
@@ -633,5 +651,6 @@ export function updateTodo() {
   box.hidden = !lines.length;
   renderBranches(list);
   renderRequests(list);
+  renderActions(list);
   followRequests();
 }
