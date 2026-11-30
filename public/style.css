@@ -3804,6 +3804,11 @@ fieldset > p {
   background: var(--error-text);
 }
 
+.requests .request-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
 /* Nothing to do yet (waits for the rest of a batch). */
 .dot-wait {
   background: var(--muted);

@@ -11,6 +11,7 @@ import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches
 import { closeImport, showImport } from './import.js';
 import { branchesSummary, branchesToSort, deleteBranches, loadBranches, renderBranches, safeBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
+import { followRequests, renderRequests, requestsOf, requestsSummary } from './requests.js';
 import { hm as hourMinute, onQuota, openQuotaPop, quotaShort } from './quota.js';
 
 let featuresTimer = null;
@@ -162,6 +163,7 @@ export async function showMine() {
     h('div', { id: 'watch-reminders', class: 'todo-detail', hidden: mine.todoOpen !== 'watch' }),
     h('div', { id: 'forum-batch', class: 'todo-detail', hidden: mine.todoOpen !== 'forum' }),
     h('div', { id: 'branches-detail', class: 'todo-detail', hidden: mine.todoOpen !== 'branches' }),
+    h('div', { id: 'requests-detail', class: 'todo-detail', hidden: mine.todoOpen !== 'requests' }),
   );
   setView(
     head(),
@@ -409,6 +411,7 @@ export function updateTodo() {
   const notAskable = missing.length - askable.length - reaskable.length;
   const finishable = list.filter(canFinish);
   const stopped = list.filter(claudeStopped);
+  const requests = requestsOf(list);
   const branches = branchesToSort(list);
   const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
   const button = (label, onclick, primary = false) => h('button', { class: `button small${primary ? ' button-primary' : ''}`, type: 'button', onclick }, label);
@@ -423,6 +426,7 @@ export function updateTodo() {
     document.getElementById('watch-reminders').hidden = mine.todoOpen !== 'watch';
     document.getElementById('forum-batch').hidden = mine.todoOpen !== 'forum';
     document.getElementById('branches-detail').hidden = mine.todoOpen !== 'branches';
+    document.getElementById('requests-detail').hidden = mine.todoOpen !== 'requests';
     e.currentTarget.textContent = mine.todoOpen === key ? 'Masquer' : e.currentTarget.dataset.label;
   };
   const queue = (items, again) => async (e) => {
@@ -483,6 +487,13 @@ export function updateTodo() {
       line(p.tone === 'error' ? 'error' : p.tone === 'info' ? 'info' : 'warn', `${p.name} : ${p.text}`,
         `${p.details ? `${p.details}. ` : ''}${p.name === 'Claude' ? 'Claude peut s’arrêter en route' : 'lancements, CI et publications peuvent échouer'} : mieux vaut attendre la fin avant de relancer`,
         h('a', { class: 'button small', href: p.url, target: '_blank', rel: 'noopener noreferrer' }, 'Page d’état ↗'))),
+    // Requests sent with « Demander à Claude »: where each one stands.
+    requests.length
+      ? line(requests.some((r) => ['stopped', 'error'].includes(r.stage.key)) ? 'error' : 'info',
+          `${plural(requests.length, 'demande')} à Claude`,
+          requestsSummary(requests),
+          detailButton('requests', 'Suivre'))
+      : null,
     missing.length
       ? line('warn', `${plural(missing.length, 'intégration')} à compléter`,
           `il manque des déclencheurs, actions, widgets ou textes en allemand/espagnol. ${missingParts.join(' · ')}`,
@@ -533,4 +544,6 @@ export function updateTodo() {
   rows.replaceChildren(...lines);
   box.hidden = !lines.length;
   renderBranches(list);
+  renderRequests(list);
+  followRequests();
 }

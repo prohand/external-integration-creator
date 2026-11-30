@@ -427,6 +427,8 @@ Avant la version 0.13, les règles données à Claude lui faisaient retirer les 
 1. ajoute les nouvelles règles dans `CLAUDE.md` du dépôt ;
 2. écrit à Claude dans l'issue de suivi, en listant ce qui manque (et lui demande de vérifier `transports` et `countries`).
 
+**Suivre les demandes** : dans **À faire**, « N demandes à Claude » résume où elles en sont (en file, envoyées, en PR / CI, à fusionner, à regarder, publiées) ; **Suivre** ouvre la liste : chaque demande avec son étape, sa place dans la file (« 2ᵉ sur 3 » : une demande à la fois par abonnement Claude), la date d'envoi, le lien du message, et **Relancer Claude** quand il s'est arrêté. Les problèmes en premier ; les demandes publiées restent 3 jours. La liste se met à jour toute seule toutes les 30 secondes, sans appel GitHub (c'est ce que la file et la fin automatique ont déjà vu).
+
 Quand sa pull request est fusionnée : **Publier une nouvelle version** sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active). Les nouveaux lancements ont déjà ces règles, et un `SECURITY.md` au nom de l'intégration.
 
 ### Issues et PR
