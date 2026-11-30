@@ -75,7 +75,9 @@ export async function retryClaude(integ, button) {
 /** Published, Claude asked, new version not out yet: « Terminer » (pull request, merge, publication). */
 export function canFinish(integ) {
   const f = mine.features[integ.id];
-  return Boolean(!integ.simulate && integ.release && f && !f.error && f.request?.pending);
+  // Already being published (merged, new version on its way): nothing left to finish.
+  const publishing = integ.publish?.status === 'running' || ['merged', 'publish', 'publishing'].includes(integ.featuresFinish?.last?.outcome);
+  return Boolean(!integ.simulate && integ.release && f && !f.error && f.request?.pending && !publishing);
 }
 
 /** One « Terminer » step; returns the text of what was done (throws on error). */
