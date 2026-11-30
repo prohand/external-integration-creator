@@ -12,6 +12,7 @@
 import { Hub } from './sse.js';
 import { installAnnounce } from './app/announce.js';
 import { installAutopilot } from './app/autopilot.js';
+import { installBranches } from './app/branches.js';
 import { installClaudeTokens } from './app/claude-tokens.js';
 import { installCore } from './app/core.js';
 import { installDev } from './app/dev.js';
@@ -36,6 +37,7 @@ const PARTS = [
   installPublish, // publication
   installDev, // « Développement » tab
   installFeatures, // « Mes intégrations », « Demander à Claude », « Terminer »
+  installBranches, // « Mes intégrations »: branches left open on the repositories
   installImport, // import, invitations, « Issues et PR »
   installAutopilot, // automatic end of development
   installClaudeTokens, // Claude token generated and tested on the server

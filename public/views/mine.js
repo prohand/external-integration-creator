@@ -9,6 +9,7 @@ import { OVERALL_LABELS, state, statusBadge } from './shared.js';
 import { closeStream } from './dev.js';
 import { canAskFeatures, canFinish, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
+import { branchesSummary, branchesToSort, loadBranches, renderBranches } from './branches.js';
 
 export async function loadMineFeatures({ force = false } = {}) {
   if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
@@ -39,6 +40,7 @@ export async function showMine() {
           renderForumBatch();
           renderWatchReminders();
           loadInvitations();
+          loadBranches({ force: true });
         } catch (err) {
           notifyError(err.message);
         } finally {
@@ -133,6 +135,7 @@ export async function showMine() {
     h('div', { id: 'todo-rows' }),
     h('div', { id: 'watch-reminders', class: 'todo-detail', hidden: mine.todoOpen !== 'watch' }),
     h('div', { id: 'forum-batch', class: 'todo-detail', hidden: mine.todoOpen !== 'forum' }),
+    h('div', { id: 'branches-detail', class: 'todo-detail', hidden: mine.todoOpen !== 'branches' }),
   );
   setView(
     head(),
@@ -150,6 +153,7 @@ export async function showMine() {
   renderWatchReminders();
   loadMineFeatures();
   loadInvitations();
+  loadBranches();
 }
 
 /** Invitations to collaborate waiting on GitHub: a line of « À faire » (silent when GitHub refuses). */
@@ -365,6 +369,7 @@ export function updateTodo() {
   const reaskable = missing.filter((i) => canAskFeatures(i) && mine.features[i.id].request);
   const notAskable = missing.length - askable.length - reaskable.length;
   const finishable = list.filter(canFinish);
+  const branches = branchesToSort(list);
   const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
   const button = (label, onclick, primary = false) => h('button', { class: `button small${primary ? ' button-primary' : ''}`, type: 'button', onclick }, label);
   const showPhase = (phase) => () => {
@@ -377,6 +382,7 @@ export function updateTodo() {
     mine.todoOpen = mine.todoOpen === key ? null : key;
     document.getElementById('watch-reminders').hidden = mine.todoOpen !== 'watch';
     document.getElementById('forum-batch').hidden = mine.todoOpen !== 'forum';
+    document.getElementById('branches-detail').hidden = mine.todoOpen !== 'branches';
     e.currentTarget.textContent = mine.todoOpen === key ? 'Masquer' : e.currentTarget.dataset.label;
   };
   const queue = (items, again) => async (e) => {
@@ -452,7 +458,13 @@ export function updateTodo() {
           auto ? 'un seul message sera posté sur le forum, tout seul, quand le lot sera sorti' : 'un seul message à poster sur le forum quand le lot sera sorti',
           detailButton('forum', 'Voir'))
       : null,
+    branches.length
+      ? line('info', `${plural(branches.length, 'branche')} à trier`,
+          `sur ${plural(new Set(branches.map(({ integ }) => integ.id)).size, 'dépôt')} : ${branchesSummary(branches)}`,
+          detailButton('branches', 'Voir'))
+      : null,
   ].filter(Boolean);
   rows.replaceChildren(...lines);
   box.hidden = !lines.length;
+  renderBranches(list);
 }

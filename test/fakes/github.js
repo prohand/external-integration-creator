@@ -258,6 +258,60 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     }
     if (method === 'GET' && path === '/user/subscriptions') return { body: [] };
     if (method === 'POST' && path === '/graphql') {
+      // Branches of many repositories (GitHub.readBranches): rN: repository(…) { refs(refPrefix: "refs/heads/" …) … }
+      if (/\brefs\(refPrefix: "refs\/heads\/"/.test(body.query)) {
+        fake.branchQueries = [...(fake.branchQueries ?? []), body.variables];
+        if (fake.graphqlDown) return { status: 502, body: { message: 'Bad Gateway' } };
+        const data = {};
+        const errors = [];
+        for (let n = 0; body.variables[`o${n}`] !== undefined; n += 1) {
+          const repo = repoOf(`${body.variables[`o${n}`]}/${body.variables[`n${n}`]}`);
+          if (!repo || repo.deleted) {
+            data[`r${n}`] = null;
+            errors.push({ type: 'NOT_FOUND', path: [`r${n}`], message: 'Could not resolve to a Repository' });
+            continue;
+          }
+          const baseName = body.variables[`d${n}`];
+          // Commits reachable from the default branch (parents followed).
+          const reachable = new Set();
+          for (let s = repo.refs[baseName], todo = [s]; todo.length; ) {
+            s = todo.pop();
+            if (!s || reachable.has(s)) continue;
+            reachable.add(s);
+            todo.push(...(commits.get(s)?.parents ?? []));
+          }
+          const ahead = (name) => {
+            if (repo.branchInfo[name]) return repo.branchInfo[name].commits.length;
+            let count = 0;
+            for (let s = repo.refs[name], todo = [s], seen = new Set(); todo.length; ) {
+              s = todo.pop();
+              if (!s || seen.has(s) || reachable.has(s)) continue;
+              seen.add(s);
+              count += 1;
+              todo.push(...(commits.get(s)?.parents ?? []));
+            }
+            return count;
+          };
+          const names = Object.keys(repo.refs).sort();
+          data[`r${n}`] = {
+            refs: {
+              totalCount: names.length,
+              nodes: names.map((name) => {
+                const pr = repo.pulls.filter((p) => p.head.ref === name).at(-1);
+                return {
+                  name,
+                  target: { committedDate: fake.branchDates?.[`${repo.full_name}:${name}`] ?? now() },
+                  compare: { behindBy: name === baseName ? 0 : ahead(name) },
+                  associatedPullRequests: {
+                    nodes: pr ? [{ number: pr.number, url: pr.html_url, state: pr.state === 'open' ? 'OPEN' : pr.merged_at ? 'MERGED' : 'CLOSED' }] : [],
+                  },
+                };
+              }),
+            },
+          };
+        }
+        return { body: { data, ...(errors.length ? { errors } : {}) } };
+      }
       // Files of many repositories (GitHub.readFiles): rN: repository(owner: $oN, name: $nN) { object(expression: $eN) … }
       if (/\brepository\(owner: \$o0\b/.test(body.query)) {
         fake.fileQueries = [...(fake.fileQueries ?? []), body.variables];
@@ -488,6 +542,13 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       commits.set(s, { tree: body.tree, parents: body.parents, message: body.message });
       return { status: 201, body: { sha: s } };
     }
+    if ((m = /^\/git\/refs\/heads\/(.+)$/.exec(rest)) && method === 'DELETE') {
+      const name = decodeURIComponent(m[1]);
+      if (!(name in repo.refs)) return { status: 422, body: { message: 'Reference does not exist' } };
+      delete repo.refs[name];
+      delete repo.branchInfo[name];
+      return { status: 204, body: '' };
+    }
     if ((m = /^\/git\/refs\/heads\/(.+)$/.exec(rest)) && method === 'PATCH') {
       repo.refs[decodeURIComponent(m[1])] = body.sha;
       return { body: { object: { sha: body.sha } } };
@@ -614,7 +675,8 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     }
     if (rest === '/pulls' && method === 'GET') {
       const state = query.get('state') ?? 'open';
-      return { body: [...repo.pulls].reverse().filter((p) => state === 'all' || p.state === state) };
+      const head = query.get('head'); // « owner:branch »
+      return { body: [...repo.pulls].reverse().filter((p) => (state === 'all' || p.state === state) && (!head || head.split(':').slice(1).join(':') === p.head.ref)) };
     }
     if (rest === '/pulls' && method === 'POST') {
       if (repo.pulls.some((p) => p.head.ref === body.head && p.state === 'open')) {

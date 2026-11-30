@@ -407,6 +407,14 @@ La page **Mes intégrations** montre :
 - un bouton **Retirer** sur chaque ligne (un doublon, un dépôt à ne plus suivre ici) : l'intégration quitte la liste, **rien n'est changé sur GitHub**. L'appli ne la suit plus (Claude, publication, issues et PR). Le dépôt reste proposé par **Importer**, mais **décoché** et marqué « Retiré » : il ne revient pas par erreur avec « Tout importer ». Le cocher et l'importer le reprend ;
 - **Dépôt supprimé** quand GitHub ne trouve plus le dépôt (404) : le même bouton le retire de la liste.
 
+**Branches ouvertes** : dans **À faire**, « N branches à trier » ouvre la liste des branches de chaque dépôt (sauf la branche principale), avec leur état :
+
+- **sans pull request** (ou pull request fermée sans fusion) : du travail jamais proposé, souvent de Claude. **Ouvrir la PR** le propose sur la branche principale ; **Supprimer** le jette (l'appli prévient que ses commits ne seront plus sur aucune branche) ;
+- **déjà fusionnée** ou **rien de plus que la branche principale** : **Supprimer** ne perd rien ;
+- **pull request ouverte** : montrée pour mémoire, jamais supprimée d'ici.
+
+La branche principale ne se supprime jamais. Les branches sont lues **ensemble** avec GraphQL (1 appel pour 20 dépôts, quota GraphQL à part), 30 par dépôt au plus, gardées 30 minutes (**Actualiser** relit tout). Chaque suppression est notée dans le journal d'audit.
+
 Avant la version 0.13, les règles données à Claude lui faisaient retirer les scènes et widgets d'exemple, sans en écrire d'autres, et ne parlaient ni de `transports`, ni de `countries`, ni des langues `de` / `es` du manifeste. Pour ces dépôts, le bouton **Demander à Claude** (ou **Demander à Claude pour les N**) :
 
 1. ajoute les nouvelles règles dans `CLAUDE.md` du dépôt ;
