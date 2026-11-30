@@ -245,3 +245,117 @@ test('the file of kept answers: a damaged end keeps what is before it; the 0.21.
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the same GET asked twice at the same time is sent once', async () => {
+  const fake = await startFakeGitHub();
+  fake.addRepo('alice/gladys-twice', { 'a.txt': 'hello' });
+  const gh = new GitHub({ apiUrl: fake.url, token: 'test-token' });
+  try {
+    const before = fake.calls;
+    const [a, b] = await Promise.all([gh.get('/repos/alice/gladys-twice'), gh.get('/repos/alice/gladys-twice')]);
+    assert.equal(fake.calls, before + 1, 'one call for both');
+    assert.equal(a.full_name, 'alice/gladys-twice');
+    assert.notEqual(a, b, 'each caller has its own data');
+    // Each caller keeps its own rule for errors.
+    const [missing, error] = await Promise.allSettled([gh.exists('/repos/alice/gladys-nope'), gh.get('/repos/alice/gladys-nope')]);
+    assert.equal(missing.value, false);
+    assert.equal(error.reason.status, 404);
+    // Once answered, the next one is sent again (a 304, free).
+    await gh.get('/repos/alice/gladys-twice');
+    assert.equal(fake.notModified, 1);
+  } finally {
+    await fake.close();
+  }
+});
+
+test('one file of many repositories is read in one GraphQL call; what it does not give is left to readFile', async () => {
+  const fake = await startFakeGitHub();
+  fake.addRepo('alice/gladys-one', { 'm.json': '{"a":1}' });
+  fake.addRepo('alice/gladys-two', {});
+  fake.addRepo('alice/other', { 'm.json': 'secret' });
+  const gh = new GitHub({ apiUrl: fake.url, token: 'test-token', onlyGladys: true });
+  const items = ['gladys-one', 'gladys-two', 'gladys-gone', 'other'].map((repo) => ({ owner: 'alice', repo, path: 'm.json', ref: 'main' }));
+  try {
+    const before = fake.calls;
+    assert.deepEqual(await gh.readFiles(items), ['{"a":1}', null, undefined, undefined]);
+    assert.equal(fake.calls, before + 1);
+    assert.equal(fake.fileQueries[0].n2, 'gladys-gone');
+    assert.equal(fake.fileQueries[0].n3, undefined, 'a repository not named gladys-… is never asked');
+    // 70 repositories: 2 calls (40 per call).
+    const many = Array.from({ length: 70 }, () => items[0]);
+    assert.equal((await gh.readFiles(many)).filter((t) => t === '{"a":1}').length, 70);
+    assert.equal(fake.calls, before + 3);
+    // GraphQL down: nothing known, no error.
+    fake.graphqlDown = true;
+    assert.deepEqual(await gh.readFiles(items.slice(0, 2)), [undefined, undefined]);
+  } finally {
+    await fake.close();
+  }
+});
+
+test('a 404 is remembered a while when asked (missFor): no call meanwhile, forgotten by a write to the repository', async () => {
+  const fake = await startFakeGitHub();
+  fake.addRepo('alice/gladys-miss', { 'a.txt': 'hello' });
+  const gh = new GitHub({ apiUrl: fake.url, token: 'test-token' });
+  try {
+    const opts = { missFor: 60_000 };
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'nope.md', 'main', opts), null);
+    const before = fake.calls;
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'nope.md', 'main', opts), null);
+    await assert.rejects(gh.get('/repos/alice/gladys-miss/contents/nope.md?ref=main', opts), (err) => err.status === 404);
+    assert.equal(fake.calls, before, 'answered without any call');
+    // Without missFor: asked for real.
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'nope.md', 'main'), null);
+    assert.equal(fake.calls, before + 1);
+    // A write to the repository: asked again.
+    await gh.put('/repos/alice/gladys-miss/topics', { names: ['x'] });
+    await gh.readFile('alice', 'gladys-miss', 'nope.md', 'main', opts);
+    assert.equal(fake.calls, before + 3);
+    // What exists is never remembered as missing.
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'a.txt', 'main', opts), 'hello');
+    assert.equal(await gh.readFile('alice', 'gladys-miss', 'a.txt', 'main', opts), 'hello');
+    assert.equal(fake.notModified, 1);
+  } finally {
+    await fake.close();
+  }
+});
+
+test('secondary rate limit: a short wait is done and the call sent again; a long one stops every call until it is over', async () => {
+  const { createServer } = await import('node:http');
+  let hits = 0;
+  let wait = '2';
+  let limited = 1;
+  const server = createServer((req, res) => {
+    hits += 1;
+    if (limited > 0) {
+      limited -= 1;
+      res.writeHead(403, { 'content-type': 'application/json', 'retry-after': wait });
+      return res.end(JSON.stringify({ message: 'You have exceeded a secondary rate limit.' }));
+    }
+    res.writeHead(200, { 'content-type': 'application/json', 'x-ratelimit-resource': 'graphql', 'x-ratelimit-remaining': '4990', 'x-ratelimit-limit': '5000', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600) });
+    res.end('{"ok":true}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const gh = new GitHub({ apiUrl: `http://127.0.0.1:${server.address().port}`, token: 'secondary-token' });
+    const waits = [];
+    gh.sleep = async (ms) => waits.push(Math.round(ms / 1000));
+    assert.deepEqual(await gh.get('/repos/a/gladys-x'), { ok: true });
+    assert.deepEqual(waits, [2]);
+    assert.equal(hits, 2);
+    // Quotas other than REST are followed too (GraphQL, search).
+    assert.equal(gh.quota('graphql').remaining, 4990);
+    assert.equal(gh.quota(), null);
+
+    // 60 s asked: not waited for, and nothing is sent until it is over.
+    wait = '60';
+    limited = 1;
+    await assert.rejects(gh.get('/repos/a/gladys-x'), /réessayez dans 60 s/);
+    await assert.rejects(gh.post('/repos/a/gladys-x/issues', {}), (err) => /Limite secondaire/.test(err.message) && err.retryAfter <= 60);
+    assert.equal(hits, 3, 'no call while paused');
+    gh.pausedUntil = Date.now() - 1;
+    assert.deepEqual(await gh.get('/repos/a/gladys-x'), { ok: true });
+  } finally {
+    server.close();
+  }
+});

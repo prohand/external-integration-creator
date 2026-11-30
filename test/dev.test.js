@@ -80,8 +80,15 @@ test('the development tab shows the plan, the run, the commits and starts the CI
     assert.equal(snap.ci.status, 'requested');
     const repo = gh.repos.get(REPO);
     assert.deepEqual(repo.dispatches, [{ workflow: 'ci.yml', ref: BRANCH }]);
+    let before = gh.requests.length;
     await world.app.monitor.poll(id);
     assert.equal(repo.dispatches.length, 1, 'not twice for the same commit');
+    // The steps of the run in progress change all the time (each read is counted): once a minute at most.
+    assert.equal(gh.requests.slice(before).filter((r) => /\/actions\/runs\/\d+\/jobs$/.test(r.path)).length, 0);
+    world.app.monitor.memo.get(id).liveJobs.at -= 60_000;
+    before = gh.requests.length;
+    await world.app.monitor.poll(id);
+    assert.equal(gh.requests.slice(before).filter((r) => /\/actions\/runs\/\d+\/jobs$/.test(r.path)).length, 1, 'read again after a minute');
 
     // The CI result shows up, failing tests raise an alert.
     gh.addRun(REPO, {
@@ -199,6 +206,38 @@ test('simulations have no development to follow', async () => {
     await world.settle(body.id);
     assert.equal((await world.call('GET', `launches/${body.id}/dev`)).body.simulated, true);
     assert.equal((await world.call('POST', `launches/${body.id}/dev/message`, { text: 'Bonjour' })).status, 409);
+  } finally {
+    await world.close();
+  }
+});
+
+test('a development page where nothing moves is read less often; full rhythm while Claude or the CI runs', async () => {
+  const { pollEvery } = await import('../src/live/monitor.js');
+  assert.equal(pollEvery(0, false), 1);
+  assert.equal(pollEvery(8, false), 1, 'first 3 minutes: every 20 s');
+  assert.equal(pollEvery(9, false), 3, 'then every minute');
+  assert.equal(pollEvery(21, false), 15, 'then every 5 minutes');
+  assert.equal(pollEvery(500, true), 1, 'something runs: every 20 s');
+
+  const world = await startWorld();
+  try {
+    const id = await launched(world);
+    const monitor = world.app.monitor;
+    await monitor.poll(id);
+    await monitor.poll(id);
+    assert.equal(monitor.quiet.get(id).same, 1);
+    monitor.quiet.set(id, { same: 9, skipped: 0 });
+    const before = world.github.requests.length;
+    assert.equal(monitor.tick(id), null);
+    assert.equal(monitor.tick(id), null);
+    assert.equal(world.github.requests.length, before, 'two ticks skipped');
+    await monitor.tick(id);
+    assert.ok(world.github.requests.length > before, 'third tick: polled');
+    assert.equal(monitor.quiet.get(id).same, 10);
+    // An action from the page: full rhythm again.
+    monitor.soon(id, 1);
+    assert.equal(monitor.quiet.has(id), false);
+    await new Promise((r) => setTimeout(r, 50));
   } finally {
     await world.close();
   }

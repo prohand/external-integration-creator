@@ -1,0 +1,265 @@
+// -----------------------------------------------------------------------------
+// Follow screen of an integration: the steps of the launch, the publication.
+// Its "Développement" tab and the page itself (showFollow) are in dev.js.
+// -----------------------------------------------------------------------------
+
+import { api, ask, extLink, formatDate, h, notifyError, pageHead, setView } from '../ui.js';
+import { OVERALL_LABELS, phaseBadge, renderChecks, statusBadge } from './shared.js';
+import { closeDevStream, openDevStream, renderDev } from './dev.js';
+
+// --- follow screen ---------------------------------------------------------------------
+
+export const follow = { integ: null, tab: 'lancement', open: new Set(), openLists: new Set(), live: {} };
+
+function linkOrText(href, label, simulated) {
+  return simulated ? h('span', { class: 'link-off', title: 'Simulation : n’existe pas' }, label) : extLink(href, label);
+}
+
+/** Launch progress: finished steps / all steps. */
+function stepProgress(steps) {
+  const finished = steps.filter((s) => ['done', 'skipped', 'warning'].includes(s.status)).length;
+  return h(
+    'div',
+    { class: 'step-progress' },
+    h('progress', { max: steps.length || 1, value: finished, 'aria-label': 'Avancement du lancement' }),
+    h('span', { class: 'muted small' }, `${finished} / ${steps.length} étapes`),
+  );
+}
+
+/** Text with its https links made clickable (safe: text nodes + extLink). */
+function linkify(text) {
+  const parts = String(text ?? '').split(/(https:\/\/[^\s)]+[^\s).,;:])/g);
+  return parts.map((part, i) => (i % 2 ? extLink(part, part.replace(/^https:\/\/(www\.)?/, '')) : part));
+}
+
+function renderStep(step, integ, { retryPath = `launches/${integ.id}/steps/${step.id}/retry`, busy = integ.status === 'running' } = {}) {
+  const lines = step.status === 'running' ? (follow.live[step.id] ?? []) : step.log ?? [];
+  const detailsOpen = follow.open.has(step.id) || step.status === 'running';
+  const preview = step.data?.preview;
+  const checks = step.data?.checks;
+
+  const details = h(
+    'details',
+    { open: detailsOpen },
+    h(
+      'summary',
+      {
+        // Only a click by the user keeps a journal open across refreshes.
+        onclick: (e) => {
+          if (e.currentTarget.parentElement.open) follow.open.delete(step.id);
+          else follow.open.add(step.id);
+        },
+      },
+      `Journal (${lines.length})`,
+    ),
+    checks ? renderChecks(checks) : null,
+    h(
+      'pre',
+      { class: 'log', dataset: { log: step.id } },
+      lines.map((l) => h('span', { class: `log-${l.level}` }, `${new Date(l.t).toLocaleTimeString('fr-FR')}  ${l.message}\n`)),
+    ),
+    preview
+      ? h(
+          'div',
+          { class: 'files' },
+          h('p', { class: 'small muted' }, 'Fichiers qui seraient écrits :'),
+          Object.entries(preview).map(([path, content]) =>
+            h('details', { class: 'file' }, h('summary', {}, path), h('pre', { class: 'log' }, content)),
+          ),
+        )
+      : null,
+  );
+
+  return h(
+    'li',
+    { class: `step step-${step.status}` },
+    h(
+      'div',
+      { class: 'step-head' },
+      statusBadge(step.status),
+      h('strong', {}, step.title),
+      step.essential ? h('span', { class: 'badge', title: 'Une erreur ici arrête le lancement' }, 'essentielle') : null,
+      h('span', { class: 'spacer' }),
+      // « Relancer » only where something went wrong (an error, or a step to check again).
+      ['error', 'warning'].includes(step.status)
+        ? h(
+            'button',
+            {
+              class: `button small${step.status === 'error' ? ' button-primary' : ''}`,
+              type: 'button',
+              disabled: busy,
+              onclick: async (e) => {
+                const button = e.currentTarget;
+                button.disabled = true;
+                try {
+                  await api(retryPath, { method: 'POST' });
+                } catch (err) {
+                  notifyError(err.message);
+                  button.disabled = false;
+                }
+              },
+            },
+            'Relancer',
+          )
+        : null,
+    ),
+    step.message ? h('p', { class: 'step-msg' }, linkify(step.message)) : null,
+    step.status !== 'todo' && (lines.length || preview || checks) ? details : null,
+  );
+}
+
+/**
+ * Steps of a launch or a publication: the finished ones folded in one line
+ * (« ✓ 15 étapes faites »), the others (error, warning, running, to do) shown.
+ */
+function stepList(steps, integ, { publish = false, busy } = {}, key = 'launch') {
+  const options = (step) =>
+    publish ? { retryPath: `launches/${integ.id}/publish/${step.id}/retry`, busy } : {};
+  const running = steps.some((st) => st.status === 'running');
+  const finished = steps.filter((st) => ['done', 'skipped'].includes(st.status));
+  const fold = !running && finished.length >= 3;
+  const shown = fold ? steps.filter((st) => !finished.includes(st)) : steps;
+  const folded = fold
+    ? h(
+        'details',
+        {
+          class: 'steps-folded',
+          open: follow.openLists.has(key),
+          ontoggle: (e) => (e.currentTarget.open ? follow.openLists.add(key) : follow.openLists.delete(key)),
+        },
+        h('summary', {}, h('span', { class: 'steps-folded-mark', 'aria-hidden': 'true' }, '✓'),
+          `${finished.length} étape${finished.length > 1 ? 's' : ''} faite${finished.length > 1 ? 's' : ''}`,
+          h('span', { class: 'muted small' }, ' · voir le détail')),
+        h('ol', { class: 'steps' }, finished.map((step) => renderStep(step, integ, options(step)))),
+      )
+    : null;
+  return [folded, shown.length ? h('ol', { class: 'steps' }, shown.map((step) => renderStep(step, integ, options(step)))) : null];
+}
+
+/** "Publier": one click, then every publication step follows. */
+function renderPublish(integ) {
+  if (integ.simulate) {
+    return h('p', { class: 'muted small' }, 'Simulation : la publication n’est possible que pour un vrai lancement.');
+  }
+  const publish = integ.publish ?? { status: null, stepList: [] };
+  const running = publish.status === 'running';
+  const launchOk = ['done', 'warning'].includes(integ.status);
+  const failed = publish.status === 'error';
+  const button = h(
+    'button',
+    {
+      class: 'button button-primary',
+      type: 'button',
+      disabled: running || !launchOk,
+      title: !launchOk
+        ? 'Le lancement doit être terminé'
+        : failed
+          ? 'Refait toute la publication depuis le début, sur le code actuel de la branche principale'
+          : null,
+      onclick: async (e) => {
+        const again = integ.release ? ` (nouvelle version après la v${integ.release.version})` : '';
+        const restart = failed ? 'La publication repart du début (étapes déjà faites refaites, sans danger).\n\n' : '';
+        if (
+          !(await ask(
+            restart +
+              `Publier « ${integ.displayName} » dans le store Gladys${again} ?\n\n` +
+              'L’appli lance le contrôle du store, la release, vérifie l’image, ajoute le topic officiel, puis suit l’indexeur.',
+            { ok: 'Publier' },
+          ))
+        ) {
+          return;
+        }
+        button.disabled = true;
+        try {
+          follow.integ = await api(`launches/${integ.id}/publish`, { method: 'POST' });
+          renderFollow();
+        } catch (err) {
+          notifyError(err.message);
+          button.disabled = false;
+        }
+      },
+    },
+    failed ? 'Recommencer la publication' : integ.release ? 'Publier une nouvelle version' : 'Publier',
+  );
+  return h(
+    'section',
+    { class: 'publish' },
+    h(
+      'div',
+      { class: 'follow-head' },
+      h('h2', {}, 'Publication'),
+      publish.status ? statusBadge(publish.status, OVERALL_LABELS) : null,
+      h('span', { class: 'spacer' }),
+      button,
+    ),
+    publish.status === 'error'
+      ? h('p', { class: 'muted small' }, 'Corrigez le problème indiqué (sur la branche principale si c’est un fichier du dépôt), puis cliquez sur « Relancer » sur l’étape en erreur : la publication reprend là où elle s’est arrêtée, sans refaire de version. Ou « Recommencer la publication » pour tout refaire.')
+      : null,
+    publish.stepList.length
+      ? stepList(publish.stepList, integ, { busy: running, publish: true }, 'publish')
+      : h(
+          'p',
+          { class: 'muted small' },
+          'Quand le développement est fusionné sur la branche principale : un clic lance le contrôle du store, la release, la vérification de l’image, le topic officiel et le suivi de l’indexeur.',
+        ),
+  );
+}
+
+/** « Lancement » tab: once the launch is over, the publication comes first (that is what is left to do). */
+function launchTab(integ) {
+  const launch = [stepProgress(integ.stepList), stepList(integ.stepList, integ)];
+  const over = ['done', 'warning'].includes(integ.status) && !integ.simulate;
+  if (!over) return [...launch, renderPublish(integ)];
+  return [
+    renderPublish(integ),
+    h('section', { class: 'launch-section' }, h('div', { class: 'follow-head' }, h('h2', {}, 'Lancement'), statusBadge(integ.status, OVERALL_LABELS)), launch),
+  ];
+}
+
+export function renderFollow() {
+  const integ = follow.integ;
+  if (!integ) return;
+  const sim = Boolean(integ.simulate);
+  const links = integ.links ?? {};
+  const linkItems = [
+    links.repo && linkOrText(links.repo, 'Dépôt', sim),
+    links.issue && linkOrText(links.issue, 'Issue de suivi', sim),
+    links.actions && linkOrText(links.actions, 'Actions', sim),
+    // github.dev: GitHub's editor in the browser, always available (Codespaces needs a quota).
+    links.repo && linkOrText(links.repo.replace(/^https:\/\/github\.com\//, 'https://github.dev/'), 'Ouvrir dans github.dev', sim),
+    links.codespaces && linkOrText(links.codespaces, 'Ouvrir dans Codespaces', sim),
+    links.forum && linkOrText(links.forum, 'Annonce sur le forum', sim),
+    links.release && extLink(links.release, `Release v${integ.release?.version ?? ''}`),
+  ].filter(Boolean);
+
+  const tabs = h(
+    'nav',
+    { class: 'tabs', 'aria-label': 'Onglets' },
+    h('a', { href: `#/suivi/${integ.id}`, 'aria-current': follow.tab === 'lancement' ? 'page' : null }, 'Lancement'),
+    h('a', { href: `#/suivi/${integ.id}/dev`, 'aria-current': follow.tab === 'dev' ? 'page' : null }, 'Développement'),
+  );
+
+  if (follow.tab === 'dev') openDevStream(integ.id);
+  else closeDevStream();
+
+  const body =
+    follow.tab === 'dev'
+      ? renderDev()
+      : launchTab(integ);
+
+  setView(
+    pageHead({
+      back: { href: '#/mes-integrations', label: 'Mes intégrations' },
+      title: integ.displayName,
+      badges: [
+        phaseBadge(integ),
+        sim ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
+      ],
+      meta: [h('code', {}, `${integ.owner}/${integ.repoName}`), ` · lancé le ${formatDate(integ.createdAt)}`],
+    }),
+    linkItems.length ? h('p', { class: 'links' }, linkItems) : null,
+    sim && linkItems.length ? h('p', { class: 'muted small' }, 'Simulation : ces liens ne mènent nulle part.') : null,
+    tabs,
+    body,
+  );
+}

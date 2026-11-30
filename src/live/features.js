@@ -6,7 +6,7 @@
 // -----------------------------------------------------------------------------
 
 import { FEATURE_SECTIONS } from '../launch/texts.js';
-import { claudeStop } from './dev.js';
+import { MISS_MS, claudeRunsOf, claudeStop, pullsPath } from './dev.js';
 
 export const MANIFEST = 'gladys-assistant-integration.json';
 
@@ -88,10 +88,11 @@ export function manifestFeatures(text) {
  * Null when there is none.
  * @param {import('../github.js').GitHub} gh
  */
-export async function claudeWork(gh, integ) {
+export async function claudeWork(gh, integ, known) {
   const repo = `/repos/${integ.owner}/${integ.repoName}`;
   const base = integ.defaultBranch || 'main';
-  const pulls = await gh.get(`${repo}/pulls?state=all&per_page=50`);
+  // `known`: the pull requests just read by the caller (not asked twice).
+  const pulls = known ?? (await gh.get(pullsPath(integ)));
   const list = (Array.isArray(pulls) ? pulls : []).filter((p) => String(p.head?.ref ?? '').startsWith('claude/'));
   const open = list.find((p) => p.state === 'open');
   if (open) return { kind: 'pr', branch: open.head.ref, pr: { number: open.number, url: open.html_url, draft: Boolean(open.draft) } };
@@ -118,8 +119,11 @@ export async function claudeWork(gh, integ) {
  * (open pull request, or branch without one) when there is some, else the
  * default branch.
  * @param {import('../github.js').GitHub} gh
+ * @param {object} [o]
+ * @param {string|null} [o.baseManifest] - manifest of the default branch already read
+ *   (with the others, in one call): not read again
  */
-export async function readFeatures(gh, integ) {
+export async function readFeatures(gh, integ, { baseManifest } = {}) {
   const { owner, repoName } = integ;
   const base = integ.defaultBranch || 'main';
   // Claude's work is looked for only where there can be some: Claude on the
@@ -129,7 +133,7 @@ export async function readFeatures(gh, integ) {
   const work = claudeMayWork(integ) ? await claudeWork(gh, integ) : null;
   let text = work ? await gh.readFile(owner, repoName, MANIFEST, work.branch) : null;
   const where = work && text !== null ? work.kind : 'main';
-  if (where === 'main') text = await gh.readFile(owner, repoName, MANIFEST, base);
+  if (where === 'main') text = baseManifest !== undefined ? baseManifest : await gh.readFile(owner, repoName, MANIFEST, base, { missFor: MISS_MS });
   const features = manifestFeatures(text);
   if (!features) throw new Error(`${MANIFEST} absent ou illisible.`);
   return {
@@ -210,10 +214,7 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
   if (!featuresPending(integ)) return done('already-published');
   const repo = `/repos/${integ.owner}/${integ.repoName}`;
 
-  const runs = await gh
-    .get(`${repo}/actions/workflows/claude.yml/runs?per_page=1`)
-    .then((d) => d.workflow_runs ?? [])
-    .catch(() => []);
+  const runs = await claudeRunsOf(gh, integ).catch(() => []);
   const run = runs[0];
   if (run && run.status !== 'completed') return done('claude-working');
 
@@ -234,7 +235,7 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
   }
 
   // Merged since the request: the new version is published (once per pull request).
-  const pulls = await gh.get(`${repo}/pulls?state=all&per_page=50`);
+  const pulls = await gh.get(pullsPath(integ));
   const mergedPr = (Array.isArray(pulls) ? pulls : []).find(
     (p) => String(p.head?.ref ?? '').startsWith('claude/') && p.merged_at && p.merged_at > since,
   );
@@ -244,7 +245,7 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
     return done('publish', { publishedFor: mergedPr.number });
   }
 
-  const work = await claudeWork(gh, integ);
+  const work = await claudeWork(gh, integ, pulls);
   if (!work) return done('nothing');
   if (work.kind === 'branch') {
     await actions.openPr(integ, work.branch);

@@ -1,0 +1,104 @@
+// -----------------------------------------------------------------------------
+// Alerts sent outside the app (Réglages → Alertes), when something needs a
+// person: Claude stopped, CI still failing, GitHub quota almost spent, backup
+// failed. Two formats:
+//   - ntfy: the address of a topic (https://ntfy.sh/my-topic, or a self-hosted
+//     server); sent as ntfy's JSON message (title and text in UTF-8);
+//   - json: any webhook taking a JSON POST. The fields `text` and `content`
+//     carry the whole message, so Slack, Mattermost and Discord webhooks work.
+// The same alert (same key) is sent once a day at most.
+// -----------------------------------------------------------------------------
+
+import { USER_AGENT } from '../http.js';
+import { log } from '../log.js';
+
+const AGAIN_AFTER_MS = 24 * 3600_000;
+const KEPT_MS = 7 * 24 * 3600_000;
+
+/** Body and address of one alert, for a format. */
+export function alertRequest(format, target, { title, message, link }) {
+  const url = new URL(target);
+  if (format === 'ntfy') {
+    const parts = url.pathname.split('/').filter(Boolean);
+    const topic = parts.pop();
+    if (!topic) throw new Error('adresse ntfy sans sujet (ex. https://ntfy.sh/mon-sujet)');
+    url.pathname = `/${parts.join('/')}`;
+    return { url: url.toString(), body: { topic: decodeURIComponent(topic), title, message, ...(link ? { click: link } : {}), tags: ['warning'] } };
+  }
+  const text = `${title}\n${message}${link ? `\n${link}` : ''}`;
+  return { url: url.toString(), body: { app: 'external-integration-studio', title, message, link: link ?? null, text, content: text, at: new Date().toISOString() } };
+}
+
+export class Alerts {
+  /**
+   * @param {object} o
+   * @param {import('../db.js').Db} o.db
+   * @param {() => { url: string, format: string, token: string }} o.target - '' url = alerts off
+   */
+  constructor({ db, target, timeoutMs = 10_000 }) {
+    this.db = db;
+    this.target = target;
+    this.timeoutMs = timeoutMs;
+    this.sent = 0;
+    this.failed = 0;
+  }
+
+  get enabled() {
+    return Boolean(this.target().url);
+  }
+
+  /** Sends now; throws with the reason when the service refuses. */
+  async send(alert) {
+    const { url, format, token } = this.target();
+    if (!url) throw new Error('Aucune adresse d’alerte réglée.');
+    const request = alertRequest(format, url, alert);
+    let response;
+    try {
+      response = await fetch(request.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'user-agent': USER_AGENT, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(request.body),
+        signal: AbortSignal.timeout(this.timeoutMs),
+        redirect: 'error',
+      });
+    } catch (err) {
+      throw new Error(`service d’alerte injoignable (${err.name === 'TimeoutError' ? 'délai dépassé' : err.cause?.code || err.message})`);
+    }
+    if (!response.ok) throw new Error(`le service d’alerte a répondu ${response.status}`);
+  }
+
+  /**
+   * Sends the alert `key` unless it was sent in the last 24 hours. Never throws:
+   * a failed alert is logged (and counted), the work around it goes on.
+   * Returns true when sent.
+   */
+  async notify(key, alert) {
+    if (!this.enabled) return false;
+    const last = this.db.state.alertsSent?.[key];
+    if (last && Date.now() - new Date(last).getTime() < AGAIN_AFTER_MS) return false;
+    try {
+      await this.send(alert);
+    } catch (err) {
+      this.failed += 1;
+      log.warn(`Alerte non envoyée (${alert.title}) : ${err.message}`);
+      return false;
+    }
+    this.sent += 1;
+    await this.db
+      .update((state) => {
+        const kept = Object.entries(state.alertsSent ?? {}).filter(([, at]) => Date.now() - new Date(at).getTime() < KEPT_MS);
+        state.alertsSent = { ...Object.fromEntries(kept), [key]: new Date().toISOString() };
+      })
+      .catch(() => {});
+    log.info(`Alerte envoyée : ${alert.title}`);
+    return true;
+  }
+
+  /** The cause is over: the same alert may be sent again at once next time. */
+  async clear(key) {
+    if (!this.db.state.alertsSent?.[key]) return;
+    await this.db.update((state) => {
+      if (state.alertsSent) delete state.alertsSent[key];
+    });
+  }
+}

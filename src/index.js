@@ -6,6 +6,7 @@ import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { Db } from './db.js';
 import { GITHUB_CACHE_SAVE_MS } from './github-cache.js';
+import { BACKUP_CHECK_MS } from './ops/backup.js';
 import { callsLastHour } from './github.js';
 import { log, registerSecret, setLogLevel } from './log.js';
 
@@ -54,6 +55,11 @@ setInterval(() => {
 }, 3600_000).unref();
 // Answers of the conditional GETs saved now and then (and at shutdown): a restart costs no full pass.
 setInterval(() => app.githubCache.save(), GITHUB_CACHE_SAVE_MS).unref();
+// Backup of state.json: today's one now when missing, then checked every hour.
+if (config.backupKeep) {
+  app.runBackup();
+  setInterval(() => app.runBackup(), BACKUP_CHECK_MS).unref();
+}
 // Downloads the community topic in the background: the first name check is then quick.
 app.sources.claims().catch((err) => log.warn(`Sujet du forum non lu : ${err.message}`));
 

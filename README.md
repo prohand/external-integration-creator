@@ -27,6 +27,7 @@ Chacun lance sa propre instance, avec son propre jeton GitHub. Il n'y a pas d'in
 - [Connecter son compte du forum](#connecter-son-compte-du-forum)
 - [Derrière un reverse proxy (exemple Pangolin)](#derrière-un-reverse-proxy-exemple-pangolin)
 - [Sauvegarder /data](#sauvegarder-data)
+- [Supervision et alertes](#supervision-et-alertes)
 - [Mode simulation](#mode-simulation)
 - [D'où viennent les données](#doù-viennent-les-données)
 - [Développement et tests](#développement-et-tests)
@@ -239,7 +240,7 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
 
 - **Dépôt en collaboration absent de « Avec mes droits »** : il faut un nom en `gladys-…`, le droit d'**écriture** sur le dépôt (une invitation en lecture seule ne suffit pas) et un fichier `gladys-assistant-integration.json`. Sous la liste, **« N dépôts non proposés : voir pourquoi »** donne la raison pour chaque dépôt `gladys-…` écarté (déjà dans Mes intégrations, lecture seule, du compte cible, archivé, fork, pas de manifeste…).
 - **Les nombres en haut de chaque onglet** s'additionnent : « Votre jeton voit N dépôts gladys-… : X à importer, Y non proposés ». N compte tous les dépôts `gladys-…` que le jeton voit (pas seulement ceux qu'on peut importer).
-- **Liste gardée 10 minutes** : elle lit le manifeste de chaque dépôt (des centaines d'appels GitHub). Rouvrir le panneau ne relit rien ; **Actualiser** relit GitHub. Accepter une invitation relit aussi l'onglet « Avec mes droits ».
+- **Liste gardée 10 minutes** : elle lit le manifeste de chaque dépôt (1 appel pour 40 dépôts). Rouvrir le panneau ne relit rien ; **Actualiser** relit GitHub. Accepter une invitation relit aussi l'onglet « Avec mes droits ».
 - **3 000 dépôts au plus** sont lus par onglet. Au-delà, un avertissement « Liste coupée » le dit : certaines intégrations peuvent manquer.
 - **Dans Mes intégrations**, le filtre **Dépôts** montre **Les miens** par défaut ; choisissez **En collaboration** ou **Tous** pour voir les autres.
 - **Erreurs pendant l'acceptation** : GitHub limite les actions trop rapprochées (« limite secondaire ») et répond parfois 502. L'appli réessaie seule deux fois (après 3 puis 10 secondes), et **Accepter les N invitations** fait une pause d'une seconde et demie entre deux invitations. Si GitHub demande d'attendre plus longtemps, le message dit combien de secondes : réessayez ensuite.
@@ -249,10 +250,20 @@ L'onglet **Mes intégrations → Importer → Invitations** liste les invitation
 
 Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 
-- **toutes** les lectures sont conditionnelles (ETag) : une réponse qui n'a pas changé revient en 304, qui ne compte pas. L'appli garde les dernières réponses (3 000 au plus, 48 Mo au plus par jeton) et les enregistre dans `DATA_DIR/github-cache.json.gz` (toutes les 15 minutes et à l'arrêt) : après un redémarrage, elles servent encore. Ce fichier peut être supprimé sans risque (appli arrêtée) ;
+- **toutes** les lectures sont conditionnelles (ETag) : une réponse qui n'a pas changé revient en 304, qui ne compte pas. L'appli garde les dernières réponses (6 000 au plus, 24 Mo compressés au plus par jeton) et les enregistre dans `DATA_DIR/github-cache.bin` (toutes les 15 minutes et à l'arrêt) : après un redémarrage, elles servent encore. Ce fichier peut être supprimé sans risque (appli arrêtée) ;
 - pendant que Claude travaille, la fin automatique ne lit que sa dernière exécution (1 appel) au lieu de tout l'état du dépôt ;
 - les pull requests de **Dependabot** à fusionner sont trouvées avec la **recherche GitHub** (une requête par compte propriétaire, quota à part de 30 par minute) : seuls les dépôts qui en ont sont lus, au lieu de tous les dépôts toutes les 5 minutes. Si la recherche échoue, tous les dépôts sont lus comme avant ;
 - **Mes intégrations** ne cherche le travail de Claude (pull request, branche) que là où il peut y en avoir : Claude sur le dépôt, et une demande en cours ou une première version pas encore publiée. Ailleurs, 1 lecture (le manifeste) au lieu de 3 à 6 ;
+- **Mes intégrations** et **Importer** lisent les manifestes **ensemble** : 1 appel GraphQL pour 20 à 40 dépôts (quota GraphQL, à part), au lieu d'un appel par dépôt. Mes intégrations y lit aussi la présence de `claude.yml` : un dépôt où Claude est ajouté (ou retiré) après son import est mis à jour, avec son issue de suivi. Si GraphQL échoue, lecture dépôt par dépôt comme avant ;
+- le suivi **« Issues et pull requests »** demande à la recherche GitHub quels dépôts ont une nouvelle issue ou pull request (2 requêtes par compte propriétaire, toutes les 30 minutes) et ne lit que ceux-là. La date du dernier contrôle est gardée avec chaque intégration : un redémarrage ne relit pas tout. Dépôt jamais contrôlé, contrôle de plus de 7 jours ou recherche en échec : le dépôt est lu ;
+- une même lecture demandée deux fois au même moment (deux boucles, deux pages) n'est envoyée qu'une fois ; la fin automatique ne relit pas les exécutions de Claude qu'elle vient de lire ;
+- un dépôt **sans Claude** (pas de `claude.yml`) n'est plus interrogé sur les exécutions de Claude : GitHub répondait 404, compté à chaque fois ;
+- les **404** de quelques lectures répétées (exécutions de Claude sans `claude.yml`, manifeste absent, dépôt supprimé) sont retenus 10 minutes : GitHub les compte à chaque fois. **Actualiser** dans Mes intégrations, ou une écriture de l'appli sur le dépôt, les fait redemander ;
+- les étapes (jobs) d'une exécution **en cours** sont relues une fois par minute au plus (elles changent sans arrêt, donc chaque lecture compte) ; l'état de l'exécution, lui, reste lu toutes les 20 secondes ;
+- la liste des pull requests est demandée à la même adresse par le suivi, Mes intégrations et « Terminer » : une seule réponse gardée ;
+- **import** : le manifeste et `claude.yml` de tout le lot sont lus en 1 appel GraphQL (2 appels de moins par dépôt) ;
+- **limite secondaire** de GitHub (trop d'actions rapprochées) : une attente courte (15 secondes au plus) est faite par l'appli, puis l'appel est renvoyé ; une attente plus longue est dite (« réessayez dans N s »), et aucun appel ne part avec ce jeton avant la fin, comme GitHub le demande ;
+- **Réglages** affiche aussi les quotas **GraphQL** et **recherche** restants ;
 - les étapes d'une exécution terminée (jobs) et le journal d'une exécution de Claude arrêtée sont lus une seule fois ;
 - le compte GitHub du jeton est lu une seule fois (relu quand le jeton change) ;
 - la fin automatique ne relit une intégration publiée avec une demande à Claude en cours que toutes les 10 minutes, comme le suivi après « Terminer » ;
@@ -380,7 +391,7 @@ Le champ **Écrire à Claude** poste un commentaire « @claude … » dans l'iss
 
 Bon à savoir :
 
-- GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte et visible** (`DEV_POLL_SECONDS`) : un onglet en arrière-plan ou une fenêtre réduite ne coûte rien, la page se remet à jour quand on y revient. Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
+- GitHub est relu **toutes les 20 secondes, seulement quand la page est ouverte et visible** (`DEV_POLL_SECONDS`) : un onglet en arrière-plan ou une fenêtre réduite ne coûte rien, la page se remet à jour quand on y revient. Quand rien ne bouge (ni Claude ni la CI en cours), la relecture ralentit : toutes les minutes après 3 minutes sans changement, toutes les 5 minutes après 15 minutes ; une action depuis la page (message, relance, pull request) ou sa réouverture remet 20 secondes. Il n'y a pas de webhook : rien à ouvrir sur Internet. Les relectures sans changement ne comptent pas dans la limite d'appels GitHub (réponses 304) ;
 - les commits poussés par Claude (avec le jeton du workflow) ne déclenchent pas la CI tout seuls : l'appli lance la CI (`ci.yml`) sur chaque nouveau commit de la branche de Claude.
 
 ### Mes intégrations : déclencheurs, widgets, langues
@@ -533,6 +544,48 @@ docker compose start
 
 Si le jeton GitHub est dans `.env`, sauvegardez aussi ce fichier, en lieu sûr.
 
+**Sauvegarde automatique** : l'appli écrit une copie compressée par jour dans `data/backups/state-AAAA-MM-JJ.json.gz` et garde les 14 dernières (`BACKUP_KEEP`, `0` = désactivée). **Réglages** affiche la date de la dernière.
+
+- Ces copies sont sur le **même disque** que les données : elles protègent d'un fichier abîmé ou d'une fausse manœuvre, pas de la perte du disque. Copiez `data/backups` ailleurs (rsync, restic…) pour cela.
+- Elles contiennent les mêmes clés que `state.json` : à protéger de la même façon (fichiers lisibles par l'utilisateur de l'appli seulement).
+- Restauration : `gunzip -c data/backups/state-2026-01-01.json.gz > data/state.json`, appli arrêtée, puis `chown 1000:1000` comme ci-dessus.
+
+---
+
+## Supervision et alertes
+
+**Santé** : `GET /healthz` répond `200 {"ok":true}`, sans connexion. Il répond `503` quand `state.json` ne peut plus être enregistré (disque plein, droits) : Docker marque alors le conteneur « unhealthy ».
+
+**Métriques** (format Prometheus) : `GET /metrics`, seulement si `METRICS_TOKEN` est réglé dans `.env` (16 caractères minimum). L'appelant donne le jeton :
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: external-integration-studio
+    authorization:
+      credentials: le-jeton-de-METRICS_TOKEN
+    static_configs:
+      - targets: ['localhost:3000']
+```
+
+| Métrique | Contenu |
+| --- | --- |
+| `eis_github_quota_remaining{resource,token}` | appels restants : `core` (REST), `graphql`, `search` ; le jeton est une empreinte, jamais le jeton |
+| `eis_github_calls_last_hour{source,counted}` | appels REST de la dernière heure par origine ; `counted="no"` = réponses 304 gratuites |
+| `eis_loop_runs_total`, `eis_loop_errors_total`, `eis_loop_last_run_timestamp_seconds{loop}` | passes des boucles automatiques (fin automatique, suivi des issues, file « Demander à Claude », sauvegarde) |
+| `eis_integrations{kind}` | intégrations : `real`, `simulated`, `published`, `autopilot_error` |
+| `eis_state_write_ok`, `eis_backup_ok`, `eis_backup_last_timestamp_seconds` | état enregistré, sauvegarde |
+| `eis_alerts_sent_total`, `eis_alerts_failed_total` | alertes envoyées, en échec |
+| `eis_uptime_seconds`, `eis_memory_rss_bytes`, `eis_heap_used_bytes` | processus |
+
+**Alertes** (**Réglages → Alertes**, administrateurs) : un message part hors de l'appli quand quelque chose demande une personne.
+
+- Quand : Claude arrêté sur une erreur ou sur la limite de l'abonnement, CI encore en échec après 3 demandes de correction, publication en échec, quota GitHub sous la réserve de 500 appels, sauvegarde en échec.
+- Où : un sujet **ntfy** (`https://ntfy.sh/mon-sujet`, ou votre serveur ntfy), ou un **webhook JSON** (Slack, Mattermost, Discord, ou le vôtre : champs `title`, `message`, `link`, `text`, `content`). Un jeton facultatif est envoyé en `Authorization: Bearer`.
+- Pas d'e-mail direct (l'appli n'a pas de client SMTP) : ntfy sait transférer vers un e-mail.
+- La même alerte part **une fois par jour au plus**, et repart si le problème revient après avoir disparu.
+- L'adresse est gardée comme un secret : seul son nom d'hôte est réaffiché. **Envoyer une alerte d'essai** vérifie qu'elle arrive.
+
 ---
 
 ## Utilisation
@@ -586,6 +639,14 @@ Avec `DRY_RUN=true`, toutes les étapes du lancement se déroulent et sont journ
 npm test          # node:test, avec un faux GitHub, un faux forum et un faux tracker : aucun appel réseau réel
 npm run dev       # mode simulation, données dans ./data, redémarre à chaque modification
 ```
+
+**Essai sur le vrai GitHub** (à la main, en lecture seule : rien n'est créé ni modifié) :
+
+```bash
+GITHUB_TOKEN=github_pat_… npm run real-check -- mon-compte/gladys-mon-integration
+```
+
+Il vérifie ce que les tests ne voient que sur un faux GitHub : lecture inchangée en 304 non comptée, lecture groupée GraphQL identique à la lecture simple, quotas GraphQL et recherche lus, recherches. Il compare aussi, pour les pull requests Dependabot ouvertes, le filtre `status:success` de la recherche avec les contrôles lus un par un : s'ils disent la même chose, la fusion automatique pourra s'en servir.
 
 Node.js 22 ou plus. Pas de framework, pas d'étape de build : `src/` (serveur `node:http`) et `public/` (HTML, CSS et JavaScript natifs).
 

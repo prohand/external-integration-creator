@@ -1,0 +1,433 @@
+// -----------------------------------------------------------------------------
+// Launch form of one idea.
+// -----------------------------------------------------------------------------
+
+import { api, ask, errorBox, field, h, loading, pageHead, setView } from '../ui.js';
+import { authDisabled } from '../auth.js';
+import { debounce, defaultRepoName, renderChecks, state } from './shared.js';
+import { closeStream } from './dev.js';
+
+// --- launch form ---------------------------------------------------------------------
+
+const LANGS = [
+  { key: 'fr', label: 'Français' },
+  { key: 'en', label: 'Anglais' },
+  { key: 'de', label: 'Allemand' },
+  { key: 'es', label: 'Espagnol' },
+];
+
+export async function showLaunch(key) {
+  closeStream();
+  setView(loading('Préparation du formulaire…'));
+  let prefill;
+  try {
+    prefill = await api(`prefill?idea=${encodeURIComponent(key)}`);
+  } catch (err) {
+    setView(errorBox(err.message));
+    return;
+  }
+  const s = state.status;
+  const form = {
+    displayName: prefill.displayName,
+    repoName: prefill.repoName,
+    repoEdited: false,
+    description: { ...prefill.description },
+    categories: new Set(prefill.categories),
+    keywords: prefill.keywords.join(', '),
+    spec: prefill.spec ?? '',
+    actions: Object.fromEntries(s.options.map((o) => [o.key, o.default !== false])),
+    referenceRepo: s.referenceRepo ?? '',
+    simulate: s.dryRun || !s.realLaunch,
+  };
+  if (!s.claudeTokenSet) form.actions.claude = false;
+
+  const errors = {};
+  const errorEl = (name) => {
+    errors[name] = h('span', { class: 'field-error', role: 'alert' });
+    return errors[name];
+  };
+  const showErrors = (details = {}) => {
+    for (const [name, el] of Object.entries(errors)) el.textContent = details[name] ?? '';
+    // An error in a folded field: unfold the "Avancé" block.
+    if (Object.keys(details).some((k) => k !== 'displayName' && k !== 'repoName')) advanced.open = true;
+  };
+
+  // Name + repository + live check.
+  const owner = prefill.owner;
+  const preview = h('div', { class: 'preview' });
+  const checkBox = h('div', { class: 'check-box' }, loading('Vérification du nom…'));
+  // State of the name next to the preview: ✓ free, ✗ taken, … being checked.
+  let nameState = { tone: 'wait', text: 'Vérification…' };
+  const renderPreview = () => {
+    const repo = form.repoName || '…';
+    preview.replaceChildren(
+      owner
+        ? h(
+            'div',
+            { class: 'preview-card' },
+            h('span', { class: `name-state name-${nameState.tone}` }, nameState.text),
+            h(
+              'dl',
+              { class: 'facts' },
+              h('dt', {}, 'Dépôt'),
+              h('dd', {}, h('code', {}, `github.com/${owner}/${repo}`)),
+              h('dt', {}, 'Image'),
+              h('dd', {}, h('code', {}, `ghcr.io/${owner}/${repo}:1.0.0`.toLowerCase())),
+            ),
+          )
+        : h(
+            'p',
+            { class: 'alert alert-warn' },
+            'Compte GitHub cible inconnu : réglez-le dans ',
+            h('a', { href: '#/reglages' }, 'Réglages'),
+            '.',
+          ),
+    );
+  };
+  let checkSeq = 0;
+  const runCheck = debounce(async () => {
+    const seq = ++checkSeq;
+    const setState = (tone, text) => {
+      nameState = { tone, text };
+      renderPreview();
+    };
+    if (!form.displayName.trim() || !form.repoName.trim()) {
+      setState('wait', 'Saisissez un nom');
+      checkBox.replaceChildren(h('p', { class: 'muted' }, 'Saisissez un nom.'));
+      return;
+    }
+    setState('wait', 'Vérification…');
+    checkBox.replaceChildren(loading('Vérification du nom…'));
+    try {
+      const params = new URLSearchParams({ displayName: form.displayName, repoName: form.repoName, ideaKey: key });
+      const report = await api(`check-name?${params}`);
+      if (seq !== checkSeq) return;
+      if (report.conflicts) setState('bad', '✗ Nom déjà pris');
+      else if (report.unknown || report.mentions) setState('warn', '⚠ Nom libre, à vérifier');
+      else setState('ok', '✓ Nom libre');
+      // All free: the badge and the list below already say it, no third « Nom libre ».
+      const allFree = !report.conflicts && !report.unknown && !report.mentions;
+      checkBox.replaceChildren(...[
+        allFree ? null : h(
+          'p',
+          {
+            class: report.conflicts
+              ? 'alert alert-error'
+              : report.unknown || report.mentions
+                ? 'alert alert-warn'
+                : 'alert alert-ok',
+          },
+          report.conflicts
+            ? 'Ce nom est déjà pris.'
+            : report.unknown
+              ? 'Nom libre, mais une source n’a pas pu être vérifiée.'
+              : report.mentions
+                ? 'Nom libre, mais cité sur le forum : lisez ces messages avant de lancer (quelqu’un l’a peut-être pris).'
+                : 'Nom libre partout.',
+        ),
+        renderChecks(report.checks),
+      ].filter(Boolean));
+    } catch (err) {
+      if (seq === checkSeq) {
+        setState('warn', '⚠ Vérification impossible');
+        checkBox.replaceChildren(errorBox(err.message));
+      }
+    }
+  }, 600);
+
+  const repoInput = h('input', {
+    type: 'text',
+    value: form.repoName,
+    required: true,
+    spellcheck: 'false',
+    autocomplete: 'off',
+    oninput: (e) => {
+      form.repoName = e.target.value.trim();
+      form.repoEdited = true;
+      renderPreview();
+      runCheck();
+    },
+  });
+  const nameInput = h('input', {
+    type: 'text',
+    value: form.displayName,
+    required: true,
+    maxlength: 30, // store rule (manifest.name)
+    oninput: (e) => {
+      form.displayName = e.target.value;
+      if (!form.repoEdited) {
+        form.repoName = defaultRepoName(form.displayName);
+        repoInput.value = form.repoName;
+      }
+      renderPreview();
+      runCheck();
+    },
+  });
+
+  // Descriptions with counters.
+  const descInputs = {};
+  const counter = (lang) => {
+    const el = h('span', { class: 'counter small' });
+    const update = () => {
+      const n = (form.description[lang] ?? '').trim().length;
+      el.textContent = `${n} / 100`;
+      el.classList.toggle('counter-bad', n < 10 || n > 100);
+    };
+    update();
+    return { el, update };
+  };
+  const descFields = LANGS.map(({ key: lang, label }) => {
+    const c = counter(lang);
+    descInputs[lang] = h('input', {
+      type: 'text',
+      value: form.description[lang] ?? '',
+      maxlength: 120,
+      oninput: (e) => {
+        form.description[lang] = e.target.value;
+        c.update();
+      },
+    });
+    descInputs[lang].counter = c;
+    return field(h('span', {}, `Description (${label}) `, c.el), descInputs[lang], { error: errorEl(`description.${lang}`) });
+  });
+  const copyEnglish = h(
+    'button',
+    {
+      class: 'button small',
+      type: 'button',
+      onclick: () => {
+        for (const { key: lang } of LANGS) {
+          if (!form.description[lang]?.trim()) {
+            form.description[lang] = form.description.en ?? '';
+            descInputs[lang].value = form.description[lang];
+            descInputs[lang].counter.update();
+          }
+        }
+      },
+    },
+    'Copier l’anglais dans les champs vides',
+  );
+
+  // Categories (1 to 3).
+  const catBoxes = [];
+  const catCount = h('span', { class: 'counter small' });
+  const syncCats = () => {
+    catCount.textContent = `${form.categories.size} / 3`;
+    for (const box of catBoxes) box.disabled = !box.checked && form.categories.size >= 3;
+  };
+  const categories = h(
+    'div',
+    { class: 'grid-checks' },
+    s.categories.map((c) => {
+      const box = h('input', {
+        type: 'checkbox',
+        value: c.key,
+        checked: form.categories.has(c.key),
+        onchange: (e) => {
+          if (e.target.checked) form.categories.add(c.key);
+          else form.categories.delete(c.key);
+          syncCats();
+        },
+      });
+      catBoxes.push(box);
+      return h('label', { class: 'check-line' }, box, ` ${c.label}`);
+    }),
+  );
+  syncCats();
+
+  // Automatic actions.
+  const options = h(
+    'div',
+    { class: 'options' },
+    s.options.map((o) => {
+      const disabledReason =
+        o.key === 'claude' && !s.claudeTokenSet ? `aucun jeton Claude (${authDisabled() ? 'Réglages' : 'Mon compte'})` : null;
+      return h(
+        'label',
+        { class: 'check-line' },
+        h('input', {
+          type: 'checkbox',
+          checked: form.actions[o.key],
+          disabled: Boolean(disabledReason),
+          onchange: (e) => {
+            form.actions[o.key] = e.target.checked;
+          },
+        }),
+        ` ${o.label}`,
+        disabledReason ? h('span', { class: 'muted small' }, ` — ${disabledReason}`) : null,
+      );
+    }),
+  );
+
+  const simulateLocked = s.dryRun || !s.realLaunch;
+  const simulate = h(
+    'label',
+    { class: 'check-line' },
+    h('input', {
+      type: 'checkbox',
+      checked: form.simulate,
+      disabled: simulateLocked,
+      onchange: (e) => {
+        form.simulate = e.target.checked;
+      },
+    }),
+    ' Simulation : dérouler toutes les étapes sans rien créer',
+    simulateLocked
+      ? h(
+          'span',
+          { class: 'muted small' },
+          s.dryRun ? ' — imposée (DRY_RUN=true)' : ' — imposée : lancement réel désactivé',
+        )
+      : null,
+  );
+
+  const formError = h('div');
+  const submit = h('button', { class: 'button button-primary', type: 'submit' }, 'Lancer');
+
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    if (
+      !form.simulate &&
+      !(await ask(
+        `Lancer pour de vrai ?\n\nLe dépôt public ${owner ?? '?'}/${form.repoName} va être créé sur GitHub, avec ses réglages, son issue de suivi` +
+          `${form.actions.claude ? ' et Claude' : ''}.`,
+        { ok: 'Lancer' },
+      ))
+    ) {
+      return;
+    }
+    submit.disabled = true;
+    submit.textContent = 'Lancement…';
+    formError.replaceChildren();
+    showErrors();
+    try {
+      const launch = await api('launches', {
+        method: 'POST',
+        body: {
+          ideaKey: key || null,
+          displayName: form.displayName,
+          repoName: form.repoName,
+          description: form.description,
+          categories: [...form.categories],
+          keywords: form.keywords,
+          spec: form.spec,
+          actions: form.actions,
+          referenceRepo: form.referenceRepo,
+          simulate: form.simulate,
+          // Generic descriptions kept: Claude is asked to write real ones.
+          autoFilled: ['fr', 'de', 'es'].some((l) => form.description[l] === prefill.description[l]),
+        },
+      });
+      state.dashboard = null; // reservations may have changed
+      location.hash = `#/suivi/${launch.id}`;
+    } catch (err) {
+      showErrors(err.details);
+      formError.replaceChildren(errorBox(err.message));
+      submit.disabled = false;
+      submit.textContent = 'Lancer';
+    }
+  };
+
+  const advanced = h(
+    'details',
+    { class: 'advanced' },
+    h('summary', {}, 'Avancé : descriptions, catégories, mots-clés, cahier des charges, options'),
+    h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Description du store (10 à 100 caractères)'),
+      descFields,
+      copyEnglish,
+    ),
+    h(
+      'fieldset',
+      {},
+      h('legend', {}, h('span', {}, 'Catégories (1 à 3) '), catCount),
+      categories,
+      errorEl('categories'),
+    ),
+    h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Mots-clés et cahier des charges'),
+      field(
+        'Mots-clés (séparés par des virgules)',
+        h('input', {
+          type: 'text',
+          value: form.keywords,
+          oninput: (e) => {
+            form.keywords = e.target.value;
+          },
+        }),
+        {
+          hint: `Facultatif. Avec des mots-clés, le manifeste demande Gladys ${s.keywordsMinGladys} minimum (règle du store).`,
+          error: errorEl('keywords'),
+        },
+      ),
+      field(
+        'Cahier des charges',
+        h('textarea', {
+          rows: 8,
+          oninput: (e) => {
+            form.spec = e.target.value;
+          },
+        }, form.spec),
+        { hint: 'Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.', error: errorEl('spec') },
+      ),
+    ),
+    h('fieldset', {}, h('legend', {}, 'Actions automatiques'),
+      field(
+        'Dépôt de référence (CI et options du dépôt)',
+        h('input', {
+          type: 'text',
+          value: form.referenceRepo,
+          placeholder: 'ex. mon-compte/gladys-mon-integration',
+          autocomplete: 'off',
+          spellcheck: 'false',
+          oninput: (e) => {
+            form.referenceRepo = e.target.value.trim();
+          },
+        }),
+        {
+          hint: 'Vide = CI du modèle et config/repo-settings.json. Sinon, les workflows, Dependabot, les options de fusion, la sécurité, les permissions des Actions et les étiquettes sont copiés depuis ce dépôt. Valeur par défaut : page Réglages.',
+          error: errorEl('referenceRepo'),
+        },
+      ),
+      options, simulate),
+  );
+
+  setView(
+    pageHead({
+      back: { href: '#/', label: 'Tableau de bord' },
+      title: `Lancer ${prefill.displayName || 'une intégration'}`,
+      intro: prefill.idea?.description || null,
+    }),
+    h(
+      'form',
+      { class: 'launch-form', onsubmit: onSubmit, novalidate: true },
+      h(
+        'fieldset',
+        {},
+        h('legend', {}, 'Nom'),
+        field('Nom affiché dans Gladys', nameInput, { error: errorEl('displayName') }),
+        field('Nom du dépôt GitHub', repoInput, {
+          hint: 'Commence obligatoirement par gladys- (l’appli ne travaille que sur ces dépôts).',
+          error: errorEl('repoName'),
+        }),
+        preview,
+        checkBox,
+      ),
+      h(
+        'p',
+        { class: 'muted small' },
+        'Le reste est rempli depuis le tracker. Claude rédige ensuite les vraies descriptions fr, de et es.',
+      ),
+      // The options come before the button: they are seen before launching.
+      advanced,
+      formError,
+      h('div', { class: 'form-actions launch-actions' }, submit),
+    ),
+  );
+  renderPreview();
+  runCheck();
+}

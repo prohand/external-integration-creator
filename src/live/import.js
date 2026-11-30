@@ -14,6 +14,7 @@ import { isGladysRepoName } from '../github.js';
 export const MAX_PAGES = 30; // 3000 repositories (beyond: `truncated`)
 const PARALLEL = 8; // manifests read at the same time
 export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Studio';
+export const CLAUDE_WORKFLOW = '.github/workflows/claude.yml';
 
 /** Name of the manifest: a string, or the French / English text. */
 function manifestName(manifest, fallback) {
@@ -140,11 +141,17 @@ async function gladysOf(gh, list, known) {
   const early = gladys.filter(why).map((r) => ({ repo: `${r.owner.login}/${r.name}`, reason: why(r) }));
   const repos = gladys.filter((r) => !why(r));
   // Every repository is checked (no limit), a few at a time.
-  const read = new Array(repos.length);
+  // Manifests read together (GraphQL, 40 repositories per call); what it does
+  // not give is read one by one.
+  const together = repos.length > 1
+    ? await gh.readFiles(repos.map((r) => ({ owner: r.owner.login, repo: r.name, path: MANIFEST, ref: r.default_branch }))).catch(() => [])
+    : [];
+  const read = repos.map((_, i) => (together[i] !== undefined ? { text: together[i] } : undefined));
   let next = 0;
   const worker = async () => {
     while (next < repos.length) {
       const i = next++;
+      if (read[i]) continue;
       const repo = repos[i];
       read[i] = await gh
         .readFile(repo.owner.login, repo.name, MANIFEST, repo.default_branch)
@@ -238,17 +245,40 @@ export async function acceptInvitation(gh, id, { delays = ACCEPT_RETRY_DELAYS, s
 }
 
 /**
+ * Tracking issue of the requests to Claude in a repository not launched from the
+ * app: the one already there, else a new one (created without @claude: nothing
+ * starts). { number, url }, or null when there is none and `createIssue` is false.
+ * @param {import('../github.js').GitHub} gh
+ */
+export async function trackingIssue(gh, owner, repoName, { createIssue = true } = {}) {
+  const repoPath = `/repos/${owner}/${repoName}`;
+  const issues = await gh.get(`${repoPath}/issues?state=all&per_page=100`).catch(() => []);
+  const found = (Array.isArray(issues) ? issues : []).find((i) => !i.pull_request && i.title === IMPORT_ISSUE_TITLE);
+  if (found) return { number: found.number, url: found.html_url };
+  if (!createIssue) return null;
+  const { data } = await gh.post(`${repoPath}/issues`, {
+    title: IMPORT_ISSUE_TITLE,
+    body:
+      'Issue de suivi des demandes à Claude envoyées depuis External Integration Studio ' +
+      '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Studio._\n',
+  });
+  return { number: data.number, url: data.html_url };
+}
+
+/**
  * Fields of the integration for one repository: name and descriptions from
  * the manifest, last GitHub release (already published: the next one is an
  * update), Claude when the repository has claude.yml, and a tracking issue
  * for the requests to Claude (created without @claude: nothing starts).
+ * `known`: { manifest, claudeYml } already read on the default branch with the
+ * other repositories of the batch (text, or null when absent): not read again.
  * @param {import('../github.js').GitHub} gh
  */
-export async function importFields(gh, owner, repoName, { createIssue = true } = {}) {
+export async function importFields(gh, owner, repoName, { createIssue = true, known = {} } = {}) {
   const repoPath = `/repos/${owner}/${repoName}`;
   const repo = await gh.get(repoPath);
   const branch = repo.default_branch || 'main';
-  const manifest = parseManifest(await gh.readFile(owner, repoName, MANIFEST, branch));
+  const manifest = parseManifest(known.manifest !== undefined ? known.manifest : await gh.readFile(owner, repoName, MANIFEST, branch));
   if (!manifest) throw new Error(`${MANIFEST} absent ou illisible sur ${branch}.`);
   const { status: relStatus, data: rel } = await gh.request('GET', `${repoPath}/releases/latest`, { allow: [404] });
   const release =
@@ -263,24 +293,9 @@ export async function importFields(gh, owner, repoName, { createIssue = true } =
           description: manifest.description && typeof manifest.description === 'object' ? manifest.description : null,
         }
       : null;
-  const claudeYml = await gh.readFile(owner, repoName, '.github/workflows/claude.yml', branch);
+  const claudeYml = known.claudeYml !== undefined ? known.claudeYml : await gh.readFile(owner, repoName, CLAUDE_WORKFLOW, branch);
   const claude = claudeYml !== null;
-  let issue = null;
-  if (claude) {
-    const issues = await gh.get(`${repoPath}/issues?state=all&per_page=100`).catch(() => []);
-    const found = (Array.isArray(issues) ? issues : []).find((i) => !i.pull_request && i.title === IMPORT_ISSUE_TITLE);
-    if (found) {
-      issue = { number: found.number, url: found.html_url };
-    } else if (createIssue) {
-      const { data } = await gh.post(`${repoPath}/issues`, {
-        title: IMPORT_ISSUE_TITLE,
-        body:
-          'Issue de suivi des demandes à Claude envoyées depuis External Integration Studio ' +
-          '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Studio._\n',
-      });
-      issue = { number: data.number, url: data.html_url };
-    }
-  }
+  const issue = claude ? await trackingIssue(gh, owner, repoName, { createIssue }) : null;
   const description = manifest.description && typeof manifest.description === 'object' ? manifest.description : {};
   return {
     owner,

@@ -21,7 +21,9 @@ export function loadRepoSettings(file = REPO_SETTINGS_FILE) {
 }
 
 // Secrets set from the settings form (the forum key comes from its own flow).
-export const SECRET_NAMES = ['githubToken', 'claudeToken'];
+// alertUrl is kept as a secret: the address of a ntfy topic or of a webhook is enough to write to it.
+export const SECRET_NAMES = ['githubToken', 'claudeToken', 'alertUrl', 'alertToken'];
+export const ALERT_FORMATS = ['ntfy', 'json'];
 
 // GitHub tokens: fine-grained (github_pat_…) or classic (ghp_…).
 export const GITHUB_TOKEN = /^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$/;
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS = {
   forumAnnounce: 'auto', // auto: « Je prends » before the launches, « sorties » after the publications; manual: from Mes intégrations
   collaborators: 'guim31, cicoub13, William-De71, LM1LC3N7', // invited on every new repository
   collaboratorPermission: 'push', // pull | triage | push | maintain | admin (organizations only)
+  alertFormat: 'ntfy', // alerts sent outside the app: ntfy (address of a topic) | json (any webhook)
 };
 
 export const WATCH_MODES = ['custom', 'all', 'participating', 'ignore'];
@@ -65,6 +68,14 @@ export function parseLogins(value) {
     .filter((l) => l && !seen.has(l.toLowerCase()) && seen.add(l.toLowerCase()));
 }
 
+function alertHost(url) {
+  try {
+    return url ? new URL(url).host : null;
+  } catch {
+    return null;
+  }
+}
+
 export function publicSettings(state) {
   const settings = { ...DEFAULT_SETTINGS, ...state.settings };
   const secrets = Object.fromEntries(
@@ -76,6 +87,8 @@ export function publicSettings(state) {
     ...secrets,
     claudeTokenHint: claudeTokenHint(claude),
     githubTokenHint: githubTokenHint(state.secrets?.githubToken),
+    // Only the host: the rest of the address (topic, key of the webhook) is the secret.
+    alertUrlHint: alertHost(state.secrets?.alertUrl),
     claudeTokenBadFormat: Boolean(claude) && Boolean(claudeTokenProblem(claude)),
   };
 }
@@ -154,6 +167,10 @@ export function validateSettingsUpdate(body) {
     if (!COLLABORATOR_PERMISSIONS.includes(body.collaboratorPermission)) throw new ApiError(400, 'Droit des collaborateurs inconnu.');
     settings.collaboratorPermission = body.collaboratorPermission;
   }
+  if (body.alertFormat !== undefined) {
+    if (!ALERT_FORMATS.includes(body.alertFormat)) throw new ApiError(400, 'Format des alertes inconnu.');
+    settings.alertFormat = body.alertFormat;
+  }
   if (body.forumTopic !== undefined) {
     const id = parseTopicId(body.forumTopic);
     if (id === null) throw new ApiError(400, 'Sujet du forum invalide : collez le lien du sujet (…/t/nom-du-sujet/10385) ou son numéro.');
@@ -167,6 +184,17 @@ export function validateSettingsUpdate(body) {
       const secret = String(value).trim();
       if (secret.length < 8 || secret.length > 500 || /\s/.test(secret)) {
         throw new ApiError(400, 'Clé invalide.');
+      }
+      if (name === 'alertUrl') {
+        let url = null;
+        try {
+          url = new URL(secret);
+        } catch {
+          // refused below
+        }
+        if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+          throw new ApiError(400, 'Adresse des alertes invalide : une adresse https://… (ex. https://ntfy.sh/mon-sujet).');
+        }
       }
       if (name === 'claudeToken') {
         const problem = claudeTokenProblem(secret);

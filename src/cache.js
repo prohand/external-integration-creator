@@ -42,6 +42,12 @@ export class Cache {
     return pending;
   }
 
+  /** True when `key` has a value not expired yet (no load needed). */
+  fresh(key) {
+    const entry = this.entries.get(key);
+    return entry?.value !== undefined && this.now() - entry.fetchedAt < this.ttlMs;
+  }
+
   clear(key) {
     if (key === undefined) this.entries.clear();
     else this.entries.delete(key);

@@ -258,6 +258,25 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     }
     if (method === 'GET' && path === '/user/subscriptions') return { body: [] };
     if (method === 'POST' && path === '/graphql') {
+      // Files of many repositories (GitHub.readFiles): rN: repository(owner: $oN, name: $nN) { object(expression: $eN) … }
+      if (/\brepository\(owner: \$o0\b/.test(body.query)) {
+        fake.fileQueries = [...(fake.fileQueries ?? []), body.variables];
+        if (fake.graphqlDown) return { status: 502, body: { message: 'Bad Gateway' } };
+        const data = {};
+        const errors = [];
+        for (let n = 0; body.variables[`o${n}`] !== undefined; n += 1) {
+          const repo = repoOf(`${body.variables[`o${n}`]}/${body.variables[`n${n}`]}`);
+          const [ref, ...file] = String(body.variables[`e${n}`]).split(':');
+          if (!repo || repo.deleted) {
+            data[`r${n}`] = null;
+            errors.push({ type: 'NOT_FOUND', path: [`r${n}`], message: 'Could not resolve to a Repository' });
+            continue;
+          }
+          const text = filesOf(repo, ref === 'HEAD' ? repo.default_branch : ref)?.[file.join(':')];
+          data[`r${n}`] = { object: text === undefined ? null : { text, isTruncated: false } };
+        }
+        return { body: { data, ...(errors.length ? { errors } : {}) } };
+      }
       const id = body.variables?.id;
       if (!/updateSubscription/.test(body.query) || !id) return { body: { errors: [{ message: 'unsupported' }] } };
       if (fake.graphqlFails?.has(id)) return { body: { errors: [{ message: `Could not resolve to a node with the global id of '${id}'` }] } };
@@ -287,17 +306,20 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       const onlyIssues = /\bis:issue\b/.test(q);
       const author = /\bauthor:(\S+)/.exec(q)?.[1];
       const byAuthor = (user) => !author || user?.login === author.replace(/^app\/(.+)$/, '$1[bot]');
+      const anyState = !/\bis:open\b/.test(q);
+      const since = /\bcreated:>=(\S+)/.exec(q)?.[1];
+      const recent = (at) => !since || String(at ?? now()) >= since;
       const items = [];
       for (const repo of repos.values()) {
         if (owner && repo.owner.login.toLowerCase() !== owner) continue;
         const repository_url = `https://api.github.com/repos/${repo.full_name}`;
         for (const i of onlyPulls ? [] : repo.issues) {
-          if ((i.state ?? 'open') !== 'open' || !byAuthor(i.user ?? { login })) continue;
+          if ((!anyState && (i.state ?? 'open') !== 'open') || !byAuthor(i.user ?? { login }) || !recent(i.created_at)) continue;
           items.push({ number: i.number, title: i.title, state: 'open', comments: i.comments ?? 0, labels: i.labels ?? [], user: i.user ?? { login, type: 'User' },
             author_association: i.author_association ?? 'OWNER', created_at: i.created_at ?? now(), updated_at: i.updated_at ?? now(), html_url: i.html_url, repository_url });
         }
         for (const p of onlyIssues ? [] : repo.pulls) {
-          if (p.state !== 'open' || !byAuthor(p.user)) continue;
+          if ((!anyState && p.state !== 'open') || !byAuthor(p.user) || !recent(p.created_at)) continue;
           items.push({ number: p.number, title: p.title, state: 'open', draft: p.draft, comments: 0, labels: [], user: p.user, author_association: 'NONE',
             created_at: p.created_at, updated_at: p.created_at, html_url: p.html_url ?? `${repo.html_url}/pull/${p.number}`, pull_request: { html_url: p.html_url }, repository_url });
         }

@@ -5,6 +5,14 @@
 // -----------------------------------------------------------------------------
 
 const CI_WORKFLOW = '.github/workflows/ci.yml';
+// A 404 (no claude.yml, branch deleted) is not asked again for 10 minutes.
+export const MISS_MS = 10 * 60_000;
+// Steps (jobs) of a run in progress: read again once a minute at most. They
+// change all the time, so each read is counted in the quota (never a 304).
+export const LIVE_JOBS_MS = 55_000;
+
+/** Pull requests of a repository, newest first: the same address for every reader (one answer kept, one 304). */
+export const pullsPath = (integ) => `/repos/${integ.owner}/${integ.repoName}/pulls?state=all&per_page=50`;
 const MAX_ACTIVITY = 60;
 const STOPPED = { failure: 'échec', cancelled: 'annulé', timed_out: 'délai dépassé' };
 
@@ -79,8 +87,9 @@ function runView(run, jobs = []) {
  * Reads the development state of `integ` on GitHub.
  * @param {import('../github.js').GitHub} gh
  * @param {object} memo - per-integration memory (logs already read, CI dispatched…)
+ * @param {object} [known] - { claudeRuns }: what the caller has just read (not asked twice)
  */
-export async function devSnapshot(gh, integ, memo = {}) {
+export async function devSnapshot(gh, integ, memo = {}, known = {}) {
   const repo = `/repos/${integ.owner}/${integ.repoName}`;
   const base = integ.defaultBranch || 'main';
   const snap = {
@@ -119,10 +128,7 @@ export async function devSnapshot(gh, integ, memo = {}) {
   }
 
   // 2. Claude's last run (workflow claude.yml).
-  const claudeRuns = await gh
-    .get(`${repo}/actions/workflows/claude.yml/runs?per_page=5`)
-    .then((d) => d.workflow_runs ?? [])
-    .catch((err) => (err.status === 404 ? [] : Promise.reject(err)));
+  const claudeRuns = known.claudeRuns ?? (await claudeRunsOf(gh, integ));
   const lastRun = claudeRuns[0];
   if (lastRun) {
     const jobs = await jobsOf(gh, repo, lastRun, memo);
@@ -157,7 +163,7 @@ export async function devSnapshot(gh, integ, memo = {}) {
   }
 
   // 3. Pull request and branch.
-  const pulls = await gh.get(`${repo}/pulls?state=all&per_page=20&sort=created&direction=desc`);
+  const pulls = await gh.get(pullsPath(integ));
   // Claude's last plan names its branch: an older pull request (first version,
   // already merged) is not the one of its new work.
   const pr = snap.plan?.branch
@@ -254,6 +260,19 @@ export async function devSnapshot(gh, integ, memo = {}) {
   return snap;
 }
 
+/**
+ * Claude's last runs (workflow claude.yml), newest first. No call for a
+ * repository without Claude: its 404 would be counted in the quota each time
+ * (GitHub gives no ETag on a 404).
+ */
+export async function claudeRunsOf(gh, integ) {
+  if (integ.claude === false) return [];
+  return gh
+    .get(`/repos/${integ.owner}/${integ.repoName}/actions/workflows/claude.yml/runs?per_page=5`, { missFor: MISS_MS })
+    .then((d) => d.workflow_runs ?? [])
+    .catch((err) => (err.status === 404 ? [] : Promise.reject(err)));
+}
+
 function excerpt(body) {
   const text = String(body ?? '').replace(/\s+/g, ' ').trim();
   return text.length > 140 ? `${text.slice(0, 139)}…` : text;
@@ -263,10 +282,15 @@ function excerpt(body) {
 async function jobsOf(gh, repo, run, memo) {
   memo.jobs ??= new Map();
   if (memo.jobs.has(run.id)) return memo.jobs.get(run.id);
+  const live = memo.liveJobs;
+  if (run.status !== 'completed' && live?.id === run.id && Date.now() - live.at < LIVE_JOBS_MS) return live.jobs;
   const jobs = (await gh.get(`${repo}/actions/runs/${run.id}/jobs`)).jobs ?? [];
   if (run.status === 'completed') {
     memo.jobs.set(run.id, jobs);
+    if (memo.liveJobs?.id === run.id) delete memo.liveJobs;
     if (memo.jobs.size > 20) memo.jobs.delete(memo.jobs.keys().next().value);
+  } else {
+    memo.liveJobs = { id: run.id, at: Date.now(), jobs };
   }
   return jobs;
 }

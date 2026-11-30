@@ -1,0 +1,90 @@
+// -----------------------------------------------------------------------------
+// Claude token: generated and tested on the server.
+// One part of the application: see ../app.js, which installs the parts in order
+// on the shared `app` object.
+// -----------------------------------------------------------------------------
+
+import { registerSecret } from '../log.js';
+import { ClaudeTokenGenerator } from '../claude-setup.js';
+import { ClaudeTokenTester } from '../claude-check.js';
+import { ApiError } from '../web.js';
+
+/** @param {object} app - what the parts share (see ../app.js) */
+export function installClaudeTokens(app) {
+  const { auth, claudeSteps, config, db, router } = app;
+
+  // --- "Générer mon jeton": `claude setup-token` run on the server ---------------
+  const claudeSetup = new ClaudeTokenGenerator({
+    dataDir: config.dataDir,
+    steps: claudeSteps,
+    onToken: async (job, token) => {
+      registerSecret(token);
+      if (job.target === 'shared') {
+        await db.update((s) => {
+          s.secrets.claudeToken = token;
+        });
+      } else {
+        await auth.updateUser(job.ownerId, (u) => {
+          u.claudeToken = token;
+        });
+      }
+      // Awaited: the generation is « done » only once the journal says so.
+      await auth.audit(job.target === 'shared' ? 'Jeton Claude commun généré' : 'Jeton Claude personnel généré', {
+        actor: job.username,
+      });
+    },
+  });
+
+  /** personal: my own token (accounts on); shared: the common one (administrators). */
+  function setupTarget(who, target) {
+    const t = target === 'shared' ? 'shared' : 'personal';
+    if (t === 'shared' && who.user.role !== 'admin') throw new ApiError(403, 'Réservé aux administrateurs.');
+    if (t === 'personal' && who.virtual) {
+      throw new ApiError(409, 'Comptes désactivés (NO_PASSWORD=true) : générez le jeton commun depuis Réglages.');
+    }
+    return t;
+  }
+
+  const setupCall = (fn) => {
+    try {
+      return fn();
+    } catch (err) {
+      throw new ApiError(err.status ?? 500, err.message);
+    }
+  };
+
+  // Generation and test both download Claude Code: one at a time (memory).
+  const notTesting = () => {
+    if (claudeCheck.active()) throw new ApiError(409, 'Un test de jeton est en cours : réessayez dans une minute.');
+  };
+
+  router.get('/api/claude-token/generate', ({ auth: who }) => claudeSetup.status(who.user.id));
+  router.post('/api/claude-token/generate', ({ auth: who, body }) => {
+    const target = setupTarget(who, body?.target);
+    notTesting();
+    return setupCall(() => claudeSetup.start({ ownerId: who.user.id, username: who.user.username, target }));
+  });
+  router.post('/api/claude-token/generate/code', ({ auth: who, body }) =>
+    setupCall(() => claudeSetup.submitCode(who.user.id, body?.code)),
+  );
+  router.post('/api/claude-token/generate/cancel', ({ auth: who }) => claudeSetup.cancel(who.user.id));
+
+  // --- "Tester le jeton Claude": `claude -p` run on the server with the saved token ---
+  const claudeCheck = new ClaudeTokenTester({ dataDir: config.dataDir, steps: claudeSteps });
+
+  router.get('/api/claude-token/test', ({ auth: who }) => claudeCheck.status(who.user.id));
+  router.post('/api/claude-token/test', async ({ auth: who, body }) => {
+    const target = setupTarget(who, body?.target);
+    const token = target === 'shared' ? db.state.secrets?.claudeToken : auth.findUser(who.user.id)?.claudeToken;
+    if (!token) {
+      throw new ApiError(400, target === 'shared' ? 'Aucun jeton Claude commun à tester.' : 'Aucun jeton Claude personnel à tester.');
+    }
+    if (claudeSetup.active()) throw new ApiError(409, 'Une génération de jeton est en cours : réessayez dans quelques minutes.');
+    await auth.audit(target === 'shared' ? 'Jeton Claude commun testé' : 'Jeton Claude personnel testé', { actor: who.user.username });
+    const model = db.state.settings?.claudeModel || '';
+    return setupCall(() => claudeCheck.start({ ownerId: who.user.id, username: who.user.username, target, token, model }));
+  });
+  router.post('/api/claude-token/test/cancel', ({ auth: who }) => claudeCheck.cancel(who.user.id));
+
+  Object.assign(app, { claudeCheck, claudeSetup });
+}

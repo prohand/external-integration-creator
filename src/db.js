@@ -21,6 +21,7 @@ export class Db {
     this.dataDir = dataDir;
     this.state = null;
     this.queue = Promise.resolve();
+    this.lastError = null;
   }
 
   async load() {
@@ -53,7 +54,15 @@ export class Db {
       this.state = draft;
       return result;
     });
-    this.queue = run.catch(() => {});
+    // Shown by /healthz: a state that cannot be saved (disk full, rights) is the app's main failure.
+    this.queue = run.then(
+      () => {
+        this.lastError = null;
+      },
+      (err) => {
+        if (err?.code) this.lastError = err.message; // file system errors only, not a refused change
+      },
+    );
     return run;
   }
 }

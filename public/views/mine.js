@@ -1,0 +1,416 @@
+// -----------------------------------------------------------------------------
+// « Mes intégrations » page: the page itself, the « À faire » block,
+// the reminders and the forum batches.
+// -----------------------------------------------------------------------------
+
+import { api, ask, errorBox, extLink, formatDate, h, icon, loading, notify, notifyError, pageHead, setView } from '../ui.js';
+import { authDisabled } from '../auth.js';
+import { OVERALL_LABELS, state, statusBadge } from './shared.js';
+import { closeStream } from './dev.js';
+import { canAskFeatures, canFinish, finishMany, mine, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
+import { closeImport, showImport } from './import.js';
+
+export async function loadMineFeatures({ force = false } = {}) {
+  if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
+  try {
+    mine.features = await api(`features${force ? '?force=1' : ''}`);
+    mine.featuresError = null;
+  } catch (err) {
+    mine.featuresError = err.message;
+  }
+  renderMineList();
+}
+
+export async function showMine() {
+  closeStream();
+  closeImport();
+  const refreshButton = h(
+    'button',
+    {
+      class: 'button',
+      type: 'button',
+      onclick: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+          mine.list = await api('launches');
+          renderMineList();
+          await loadMineFeatures({ force: true });
+          renderForumBatch();
+          renderWatchReminders();
+          loadInvitations();
+        } catch (err) {
+          notifyError(err.message);
+        } finally {
+          button.disabled = false;
+        }
+      },
+    },
+    icon('refresh'),
+    'Actualiser',
+  );
+  const importButton = h(
+    'button',
+    {
+      id: 'import-button',
+      class: 'button button-primary',
+      type: 'button',
+      'aria-expanded': 'false',
+      'aria-haspopup': 'dialog',
+      title: 'Ajouter des intégrations Gladys de GitHub pas lancées depuis l’appli : votre compte, les dépôts où vous êtes collaborateur, vos invitations',
+      onclick: showImport,
+    },
+    icon('download'),
+    'Importer',
+  );
+  const head = () => pageHead({ title: 'Mes intégrations', actions: [refreshButton, importButton], meta: h('span', { id: 'mine-meta' }) });
+  setView(head(), loading());
+  try {
+    mine.list = await api('launches');
+  } catch (err) {
+    setView(head(), errorBox(err.message));
+    return;
+  }
+  // Owner unknown (GitHub did not answer at login): asked again, or the « Les miens » filter would keep everything.
+  if (!state.status?.owner) state.status = await api('status').catch(() => state.status);
+  mine.owner = state.status?.owner ?? null;
+  const batches = await api('batches').catch(() => []);
+  const batchList = batches.length
+    ? h('section', { class: 'panel' },
+        h('h2', {}, 'Lots récents'),
+        h('ul', { class: 'list' }, batches.map((b) =>
+          h('li', {},
+            h('span', { class: 'list-main' },
+              h('a', { href: `#/lot/${b.id}` }, `Lot de ${b.launches.length} : ${b.launches.map((l) => l.displayName).join(', ')}`),
+              h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ' · simulation' : ''}`)),
+            statusBadge(b.status === 'done' ? 'done' : 'running', OVERALL_LABELS)))))
+    : null;
+  const refilter = () => {
+    mine.page = 0;
+    renderMineList();
+  };
+  const search = h('input', {
+    type: 'search',
+    placeholder: 'Rechercher (nom, dépôt, personne…)',
+    value: mine.search,
+    'aria-label': 'Rechercher',
+    oninput: (e) => {
+      mine.search = e.target.value;
+      refilter();
+    },
+  });
+  const typeSelect = h(
+    'select',
+    { 'aria-label': 'Type', onchange: (e) => { mine.type = e.target.value; refilter(); } },
+    h('option', { value: '' }, 'Type : tous'),
+    Object.entries(TYPE_LABELS).map(([key, label]) => h('option', { value: key, selected: mine.type === key }, key === 'ai' ? label : `${label}s`)),
+  );
+  const scopeSelect = h(
+    'select',
+    { id: 'mine-scope', 'aria-label': 'Dépôts', onchange: (e) => { mine.scope = e.target.value; refilter(); } },
+    h('option', { value: '' }, 'Dépôts : tous'),
+    h('option', { value: 'own', selected: mine.scope === 'own' }, 'Les miens'),
+    h('option', { value: 'shared', selected: mine.scope === 'shared' }, 'En collaboration'),
+  );
+  mine.todo = {};
+  const why = h(
+    'p',
+    { class: 'todo-why muted small', hidden: true },
+    'Sans déclencheurs ni widgets, une intégration d’appareil ne sert ni dans les scènes ni sur les tableaux de bord (les calendriers et l’IA n’en ont pas). Les textes du manifeste doivent aussi exister en allemand et en espagnol. ',
+    '« Demander à Claude » met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi ; en lot, les demandes partent une à la fois par abonnement Claude. ',
+    'Quand Claude a fini, « Terminer » ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version : l’appli suit ensuite toute seule.',
+  );
+  const todo = h(
+    'section',
+    { id: 'mine-todo', class: 'todo-box', hidden: true, 'aria-labelledby': 'todo-title' },
+    h('div', { class: 'todo-head' },
+      h('h2', { id: 'todo-title' }, 'À faire ', h('span', { class: 'muted', id: 'todo-count' })),
+      h('button', { class: 'link-button small', type: 'button', onclick: () => { why.hidden = !why.hidden; } }, 'Pourquoi ces actions ?')),
+    why,
+    h('div', { id: 'todo-rows' }),
+    h('div', { id: 'watch-reminders', class: 'todo-detail', hidden: mine.todoOpen !== 'watch' }),
+    h('div', { id: 'forum-batch', class: 'todo-detail', hidden: mine.todoOpen !== 'forum' }),
+  );
+  setView(
+    head(),
+    todo,
+    mine.list.length
+      ? h('div', { class: 'mine-filters' },
+          h('div', { class: 'seg', id: 'mine-tabs', role: 'group', 'aria-label': 'Filtrer par état' }),
+          h('div', { class: 'mine-filters-right' }, search, typeSelect, scopeSelect))
+      : null,
+    h('div', { id: 'mine-list' }),
+    batchList,
+  );
+  renderMineList();
+  renderForumBatch();
+  renderWatchReminders();
+  loadMineFeatures();
+  loadInvitations();
+}
+
+/** Invitations to collaborate waiting on GitHub: a line of « À faire » (silent when GitHub refuses). */
+export function loadInvitations() {
+  api('import/invitations')
+    .then((d) => {
+      mine.todo.invites = d.invitations.filter((i) => !i.expired).length;
+      updateTodo();
+    })
+    .catch(() => {});
+}
+
+/**
+ * « Security alerts » of GitHub's custom Watch: no API can turn it on, so the
+ * new repositories are listed here until they are marked as done.
+ */
+async function renderWatchReminders() {
+  const host = document.getElementById('watch-reminders');
+  if (!host) return;
+  let list;
+  try {
+    list = await api('watch-reminders');
+  } catch (err) {
+    host.replaceChildren(errorBox(err.message));
+    return;
+  }
+  mine.todo.watch = list.length;
+  updateTodo();
+  if (!list.length) {
+    host.replaceChildren();
+    return;
+  }
+  const done = async (body, button) => {
+    button.disabled = true;
+    try {
+      await api('watch-reminders/done', { method: 'POST', body });
+      renderWatchReminders();
+    } catch (err) {
+      notifyError(err.message);
+      button.disabled = false;
+    }
+  };
+  const n = list.length;
+  host.replaceChildren(
+    h('section', { class: 'panel' },
+      h('h2', {}, `Alertes de sécurité à activer sur GitHub : ${n} dépôt${n > 1 ? 's' : ''}`),
+      h('p', { class: 'muted small' },
+        'GitHub ne permet pas de le faire automatiquement (et pas du tout avec un jeton fine-grained). Pour chaque dépôt : ouvrez-le, cliquez sur ',
+        h('strong', {}, 'Watch'), ' → ', h('strong', {}, 'Custom'), ', cochez ', h('strong', {}, 'Issues'), ', ', h('strong', {}, 'Pull requests'),
+        ' et ', h('strong', {}, 'Security alerts'), ', puis ', h('strong', {}, 'Apply'), '. Cliquez ensuite sur « Fait ».'),
+      h('ul', { class: 'list' }, list.map((r) =>
+        h('li', {},
+          h('span', { class: 'list-main' },
+            h('strong', {}, r.displayName),
+            h('span', { class: 'muted small' }, ` ${r.repo}`)),
+          h('span', { class: 'row' },
+            extLink(r.url, 'Ouvrir le dépôt'),
+            h('button', { class: 'button small', type: 'button', onclick: (e) => done({ ids: [r.id] }, e.currentTarget) }, 'Fait'))))),
+      n > 1
+        ? h('button', {
+            class: 'button small',
+            type: 'button',
+            onclick: async (e) => {
+              const button = e.currentTarget;
+              if (await ask(`Marquer les ${n} dépôts comme faits ?`)) done({ all: true }, button);
+            },
+          }, 'Tout marquer comme fait')
+        : null,
+    ),
+  );
+}
+
+const BATCH_TEXTS = {
+  reserve: {
+    title: (n) => `Annonces sur le forum : ${n} intégration${n > 1 ? 's' : ''} à annoncer`,
+    intro: 'Le message « Je prends : » réserve les intégrations lancées.',
+  },
+  release: {
+    title: (n) => `Sorties à annoncer sur le forum : ${n} intégration${n > 1 ? 's' : ''} publiée${n > 1 ? 's' : ''}`,
+    intro: 'Le message de sortie donne la version et le lien de chaque intégration publiée.',
+  },
+};
+
+/** One batch message ("Je prends :" or "sorties") for the community topic. */
+function batchSection(kind, batch, info) {
+  const chosen = new Set(batch.pending.map((p) => p.id));
+  const text = h('textarea', { rows: Math.min(14, 4 + batch.pending.length), spellcheck: 'true' });
+  text.value = batch.message;
+  const result = h('div');
+  const post = h(
+    'button',
+    {
+      class: 'button button-primary',
+      type: 'button',
+      disabled: !info.connected,
+      onclick: async (e) => {
+        const count = chosen.size;
+        if (!count) return;
+        if (!(await ask(`Poster ce message public dans le sujet des intégrations du forum Gladys (${count} intégration${count > 1 ? 's' : ''}) ?`, { ok: 'Poster' }))) return;
+        e.target.disabled = true;
+        try {
+          const done = await api('forum/batch', { method: 'POST', body: { kind, ids: [...chosen], raw: text.value } });
+          if (done.simulated) {
+            result.replaceChildren(h('p', { class: 'alert alert-warn' }, 'Mode simulation : rien n’a été posté.'));
+            e.target.disabled = false;
+          } else {
+            showMine();
+          }
+        } catch (err) {
+          result.replaceChildren(errorBox(err.message));
+          e.target.disabled = false;
+        }
+      },
+    },
+    'Poster sur le forum',
+  );
+  const texts = BATCH_TEXTS[kind];
+  return h(
+    'section',
+    { class: 'batch' },
+    h('h2', {}, texts.title(batch.pending.length)),
+    h(
+      'p',
+      { class: 'muted small' },
+      `${texts.intro} On annonce par lot dans `,
+      extLink(info.topicUrl, 'le sujet des intégrations candidates'),
+      '. Relisez et modifiez le message avant de le poster.',
+    ),
+    h(
+      'div',
+      { class: 'options' },
+      batch.pending.map((p) =>
+        h(
+          'label',
+          { class: 'check-line' },
+          h('input', {
+            type: 'checkbox',
+            checked: true,
+            onchange: (e) => {
+              if (e.target.checked) chosen.add(p.id);
+              else chosen.delete(p.id);
+            },
+          }),
+          ` ${p.displayName} `,
+          h('span', { class: 'muted small' }, p.repo),
+        ),
+      ),
+    ),
+    text,
+    info.connected
+      ? null
+      : h(
+          'p',
+          { class: 'alert alert-warn' },
+          'Connectez d’abord votre compte du forum dans ',
+          authDisabled() ? h('a', { href: '#/reglages' }, 'Réglages') : h('a', { href: '#/compte' }, 'Mon compte'),
+          ' : le message est posté à votre nom.',
+        ),
+    result,
+    h('div', { class: 'form-actions' }, post),
+  );
+}
+
+async function renderForumBatch() {
+  const host = document.getElementById('forum-batch');
+  if (!host) return;
+  let info;
+  try {
+    info = await api('forum/batch');
+  } catch (err) {
+    host.replaceChildren(errorBox(err.message));
+    return;
+  }
+  host.replaceChildren(
+    ...['reserve', 'release'].filter((kind) => info[kind].pending.length).map((kind) => batchSection(kind, info[kind], info)),
+  );
+  mine.todo.reserve = info.reserve.pending.length;
+  mine.todo.release = info.release.pending.length;
+  updateTodo();
+}
+
+/** « À faire » of « Mes intégrations »: one short line per thing to do, with its button. */
+export function updateTodo() {
+  const box = document.getElementById('mine-todo');
+  const rows = document.getElementById('todo-rows');
+  if (!box || !rows) return;
+  const { watch = 0, reserve = 0, release = 0, invites = 0 } = mine.todo;
+  const list = mine.list;
+  const missing = list.filter((i) => mine.features[i.id]?.missing?.length);
+  const askable = missing.filter((i) => canAskFeatures(i) && !mine.features[i.id].request);
+  const reaskable = missing.filter((i) => canAskFeatures(i) && mine.features[i.id].request);
+  const finishable = list.filter(canFinish);
+  const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+  const button = (label, onclick, primary = false) => h('button', { class: `button small${primary ? ' button-primary' : ''}`, type: 'button', onclick }, label);
+  const showPhase = (phase) => () => {
+    mine.phase = phase;
+    mine.page = 0;
+    renderMineList();
+    document.getElementById('mine-list')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+  const toggle = (key) => (e) => {
+    mine.todoOpen = mine.todoOpen === key ? null : key;
+    document.getElementById('watch-reminders').hidden = mine.todoOpen !== 'watch';
+    document.getElementById('forum-batch').hidden = mine.todoOpen !== 'forum';
+    e.currentTarget.textContent = mine.todoOpen === key ? 'Masquer' : e.currentTarget.dataset.label;
+  };
+  const queue = (items, again) => async (e) => {
+    const b = e.currentTarget;
+    const n = items.length;
+    const question = again
+      ? `Redemander à Claude de compléter ${plural(n, 'intégration')} ? (seulement si Claude n’a rien fait ou s’est arrêté ; une à la fois par abonnement)`
+      : `Demander à Claude de compléter ${plural(n, 'intégration')} ? (un message par dépôt, sur l’abonnement Claude de la personne qui l’a lancée ; une à la fois par abonnement)`;
+    if (!(await ask(question))) return;
+    b.disabled = true;
+    try {
+      const done = await api('features/queue', { method: 'POST', body: { ids: items.map((i) => i.id) } });
+      notify(
+        done.simulated
+          ? 'Mode simulation : rien n’a été envoyé.'
+          : `${done.sent} demande${done.sent > 1 ? 's' : ''} envoyée${done.sent > 1 ? 's' : ''} tout de suite, ${done.queued} en file d’attente : une à la fois par abonnement Claude.`,
+        { tone: done.simulated ? 'warn' : 'ok' },
+      );
+    } catch (err) {
+      notifyError(err.message);
+    }
+    await loadMineFeatures({ force: true });
+  };
+  const finishAll = async (e) => {
+    const b = e.currentTarget;
+    const n = finishable.length;
+    if (!(await ask(`Pour ${plural(n, 'intégration')} : ouvrir la pull request de Claude, la fusionner quand la CI est verte, publier la nouvelle version ?${n > 1 ? ' (un seul message sur le forum pour tout le lot)' : ''}`))) return;
+    await runBatch(b, n > 1 ? [{ id: '', displayName: 'Lot', batch: finishable }] : finishable, finishMany);
+  };
+  const detailButton = (key, label) => {
+    const b = button(mine.todoOpen === key ? 'Masquer' : label, toggle(key));
+    b.dataset.label = label;
+    return b;
+  };
+  const line = (tone, strong, text, ...buttons) =>
+    h('div', { class: 'todo-row' },
+      h('span', { class: `todo-dot dot-${tone}`, 'aria-hidden': 'true' }),
+      h('p', {}, h('strong', {}, strong), h('span', { class: 'muted' }, ` — ${text}`)),
+      h('div', { class: 'row' }, buttons));
+  const lines = [
+    missing.length
+      ? line('warn', `${plural(missing.length, 'intégration')} à compléter`, 'déclencheurs, actions, widgets ou langues DE/ES manquants',
+          button('Voir la liste', showPhase('missing')),
+          reaskable.length ? button(`Redemander (${reaskable.length})`, queue(reaskable, true)) : null,
+          askable.length ? button(`Demander à Claude (${askable.length})`, queue(askable, false), true) : null)
+      : null,
+    finishable.length
+      ? line('info', `${plural(finishable.length, 'mise à jour', 'mises à jour')} à publier`, 'Claude a fini : pull request, CI, fusion et publication',
+          button('Voir la liste', showPhase('pending')), button(`Terminer (${finishable.length})`, finishAll, true))
+      : null,
+    invites
+      ? line('info', `${plural(invites, 'invitation')} GitHub`, 'en attente : à accepter pour importer ces dépôts', button('Voir', () => showImport('invites'), true))
+      : null,
+    watch ? line('warn', plural(watch, 'dépôt'), 'alertes de sécurité à activer à la main sur GitHub', detailButton('watch', 'Ouvrir')) : null,
+    reserve || release
+      ? line('info', [reserve ? `${reserve} « Je prends »` : null, release ? plural(release, 'sortie') : null].filter(Boolean).join(' et '), 'à annoncer sur le forum', detailButton('forum', 'Relire et poster'))
+      : null,
+  ].filter(Boolean);
+  rows.replaceChildren(...lines);
+  box.hidden = !lines.length;
+  const countEl = document.getElementById('todo-count');
+  if (countEl) countEl.textContent = lines.length ? `· ${lines.length}` : '';
+}

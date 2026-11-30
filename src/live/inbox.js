@@ -21,9 +21,14 @@ function repoOf(item) {
 }
 
 /** One page of the open issues and pull requests of `owner` matching `filter` (GitHub search). */
-export async function searchOpen(gh, owner, page, filter = '') {
+export function searchOpen(gh, owner, page, filter = '') {
+  return search(gh, owner, page, `is:open archived:false${filter ? ` ${filter}` : ''}`);
+}
+
+/** One page of the issues or pull requests of `owner` matching `terms` (GitHub search). */
+async function search(gh, owner, page, terms) {
   const query = (qualifier) =>
-    gh.get(`/search/issues?q=${encodeURIComponent(`is:open archived:false ${filter ? `${filter} ` : ''}${qualifier}:${owner}`)}&sort=updated&order=desc&per_page=${PER_PAGE}&page=${page}`);
+    gh.get(`/search/issues?q=${encodeURIComponent(`${terms} ${qualifier}:${owner}`)}&sort=updated&order=desc&per_page=${PER_PAGE}&page=${page}`);
   try {
     return await query('user');
   } catch (err) {
@@ -46,6 +51,29 @@ export async function dependabotRepos(gh, owner) {
       if (full) repos.add(full.toLowerCase());
     }
     if (list.length < PER_PAGE) break;
+  }
+  return repos;
+}
+
+/**
+ * "owner/repo" (lower case) of the repositories of `owner` where an issue or a pull
+ * request was created since `since` (ISO date): 2 queries, whatever the number of repositories.
+ */
+export async function createdSince(gh, owner, since) {
+  const repos = new Set();
+  const day = String(since).slice(0, 19) + 'Z';
+  for (const kind of KINDS) {
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const res = await search(gh, owner, page, `${kind} created:>=${day}`);
+      const list = Array.isArray(res?.items) ? res.items : [];
+      for (const it of list) {
+        const full = repoOf(it);
+        if (full) repos.add(full.toLowerCase());
+      }
+      if (list.length < PER_PAGE) break;
+      // More than the search gives: not known, every repository is read.
+      if (page === MAX_PAGES) throw new Error('trop de résultats');
+    }
   }
   return repos;
 }

@@ -16,7 +16,7 @@
 
 import { withSource } from '../github.js';
 import { log } from '../log.js';
-import { devSnapshot, ensureBranchCi } from './dev.js';
+import { claudeRunsOf, devSnapshot, ensureBranchCi } from './dev.js';
 import { dependabotRepos } from './inbox.js';
 
 export const AUTOPILOT_POLL_MS = 5 * 60_000;
@@ -27,14 +27,7 @@ export const MAX_RESUMES = 3;
 const DEPENDABOT = 'dependabot[bot]';
 const GREEN = ['success', 'skipped', 'neutral'];
 
-/** True while Claude's last run (claude.yml) is not finished: one call (free when unchanged). */
-async function claudeRunning(gh, integ) {
-  const runs = await gh
-    .get(`/repos/${integ.owner}/${integ.repoName}/actions/workflows/claude.yml/runs?per_page=1`)
-    .then((d) => d.workflow_runs ?? [])
-    .catch((err) => (err.status === 404 ? [] : Promise.reject(err)));
-  return Boolean(runs[0] && runs[0].status !== 'completed');
-}
+const running = (runs) => Boolean(runs[0] && runs[0].status !== 'completed');
 
 export class AutoPilot {
   /**
@@ -46,8 +39,9 @@ export class AutoPilot {
    * @param {(integ) => boolean} [o.featuresEligible] - published, « Demander à Claude » not yet released
    * @param {object} o.actions - { openPr(integ, snap), askClaude(integ, text), startPublication(integ), finishFeatures(integ) }
    */
-  constructor({ db, ghFor, mode, eligible, actions, featuresEligible = () => false, intervalMs = AUTOPILOT_POLL_MS, searchDelayMs = SEARCH_DELAY_MS }) {
+  constructor({ db, ghFor, mode, eligible, actions, onOutcome, featuresEligible = () => false, intervalMs = AUTOPILOT_POLL_MS, searchDelayMs = SEARCH_DELAY_MS }) {
     this.searchDelayMs = searchDelayMs;
+    this.onOutcome = onOutcome; // (integ, outcome): after each check of an integration not published yet (alerts)
     this.db = db;
     this.ghFor = ghFor;
     this.mode = mode;
@@ -90,7 +84,11 @@ export class AutoPilot {
             const found = dependabot.get(this.ghFor(integ));
             if (!found || found.has(`${integ.owner}/${integ.repoName}`.toLowerCase())) await this.mergeDependabot(integ);
           }
-          if (this.eligible(integ)) await this.note(integ.id, { outcome: await this.check(integ) });
+          if (this.eligible(integ)) {
+            const outcome = await this.check(integ);
+            await this.note(integ.id, { outcome });
+            await this.onOutcome?.(integ, outcome);
+          }
           else {
             // Already published, « Demander à Claude » sent: pull request, merge, new version.
             if (this.featuresEligible(integ) && this.actions.finishFeatures) await this.actions.finishFeatures(integ);
@@ -118,8 +116,10 @@ export class AutoPilot {
     const memo = this.memo.get(integ.id);
     // Light check first: while Claude works, nothing to do (and its comments, jobs,
     // branch change all the time: the full read would cost 5 to 7 calls each pass).
-    if (mode === 'merge' && (await claudeRunning(gh, integ))) return 'claude-working';
-    const snap = await devSnapshot(gh, integ, memo);
+    // The runs read here are given to the full read: not asked twice.
+    const claudeRuns = await claudeRunsOf(gh, integ);
+    if (mode === 'merge' && running(claudeRuns)) return 'claude-working';
+    const snap = await devSnapshot(gh, integ, memo, { claudeRuns });
     const pilot = integ.autopilot ?? {};
     const repo = `${integ.owner}/${integ.repoName}`;
 

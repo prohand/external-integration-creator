@@ -37,6 +37,8 @@ const DEFAULTS = {
   SESSION_DAYS: '7',
   SESSION_IDLE_HOURS: '12',
   PUBLIC_URL: '',
+  BACKUP_KEEP: '14',
+  METRICS_TOKEN: '',
 };
 
 function bool(value) {
@@ -49,6 +51,18 @@ function positiveNumber(name, value) {
     throw new Error(`Invalid value for ${name}: "${value}" (a positive number is expected)`);
   }
   return n;
+}
+
+function wholeNumber(name, value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 3650) throw new Error(`Invalid value for ${name}: "${value}" (a whole number, 0 or more, is expected)`);
+  return n;
+}
+
+function metricsToken(value) {
+  const token = String(value ?? '').trim();
+  if (token && (token.length < 16 || /\s/.test(token))) throw new ConfigError('METRICS_TOKEN est trop court : 16 caractères minimum, sans espace.');
+  return token;
 }
 
 function parseRepo(name, value) {
@@ -122,6 +136,8 @@ export function loadConfig(env = process.env) {
     sessionDays: positiveNumber('SESSION_DAYS', get('SESSION_DAYS')),
     sessionIdleHours: positiveNumber('SESSION_IDLE_HOURS', get('SESSION_IDLE_HOURS')),
     publicUrl: parsePublicUrl(get('PUBLIC_URL')),
+    backupKeep: wholeNumber('BACKUP_KEEP', get('BACKUP_KEEP')),
+    metricsToken: metricsToken(get('METRICS_TOKEN')),
   });
   checkAccess(config);
   return config;
