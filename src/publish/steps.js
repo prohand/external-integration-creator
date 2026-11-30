@@ -206,6 +206,17 @@ async function stepRelease(ctx) {
     }
   };
 
+  // Asked at the previous try, its run not known yet (timeout, restart): that run is
+  // followed. Asking again would start a second release (two version bumps).
+  if (!attempt.releaseRunId && attempt.releaseDispatchedAt) {
+    const runs = (await gh.get(`${repo}/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=10`)).workflow_runs ?? [];
+    const found = runs.find((r) => new Date(r.created_at) >= new Date(attempt.releaseDispatchedAt) - 60_000);
+    if (found) {
+      attempt.releaseRunId = found.id;
+      await ctx.saveInteg();
+      ctx.log(`Release déjà demandée à l’essai précédent : suivie (${found.html_url})`);
+    }
+  }
   if (attempt.releaseRunId) {
     const previous = await gh.get(`${repo}/actions/runs/${attempt.releaseRunId}`);
     if (previous.status === 'completed' && previous.conclusion !== 'success') {
@@ -219,12 +230,16 @@ async function stepRelease(ctx) {
         await sleep(ctx.config.publishPollMs);
       } else {
         attempt.releaseRunId = null;
+        attempt.releaseDispatchedAt = null; // that failed run is not taken back again
         await ctx.saveInteg();
       }
     }
   }
   if (!attempt.releaseRunId) {
     since = new Date().toISOString();
+    // Saved before asking: a lost answer or a restart does not start a second release.
+    attempt.releaseDispatchedAt = since;
+    await ctx.saveInteg();
     try {
       await gh.post(`${repo}/actions/workflows/release.yml/dispatches`, {
         ref: branch,

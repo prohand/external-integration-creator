@@ -222,6 +222,8 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
       };
     }
     const answer = await handle(req);
+    // Done, but the answer is lost on the way back (timeout, proxy): what a retry must survive.
+    if (fake.loseAnswer?.(req.method, req.path)) return { status: 502, body: { message: 'Bad Gateway' } };
     const reply = answer && fake.quotaHeaders ? { ...answer, headers: { ...answer.headers, ...fake.quotaHeaders } } : answer;
     // ETag on reads, 304 when unchanged (free in the real rate limit).
     if (req.method === 'GET' && reply && (reply.status ?? 200) === 200 && typeof reply.body === 'object') {

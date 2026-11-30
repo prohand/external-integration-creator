@@ -109,6 +109,7 @@ async function copyTemplateWithGitData(ctx, template, { create = true } = {}) {
   if (create) {
     const owner = await gh.get(`/users/${integ.owner}`);
     const createPath = owner.type === 'Organization' ? `/orgs/${integ.owner}/repos` : '/user/repos';
+    await markRepoPending(ctx, 'copy');
     const { data: repo } = await gh.post(
       createPath,
       { name: integ.repoName, description: integ.description.en, private: false, auto_init: true },
@@ -118,6 +119,7 @@ async function copyTemplateWithGitData(ctx, template, { create = true } = {}) {
     if (ctx.dryRun) return;
     integ.repoCreated = true;
     integ.copyMode = true;
+    integ.repoPending = null;
     await ctx.saveInteg();
   }
   const head = await waitForBranch(ctx, integ.defaultBranch);
@@ -140,8 +142,28 @@ async function copyTemplateWithGitData(ctx, template, { create = true } = {}) {
   await gh.patch(`${repoPath(integ)}/git/refs/heads/${integ.defaultBranch}`, { sha: commit.sha, force: true });
 }
 
+/**
+ * Said (and saved) just before asking GitHub to create the repository: when the answer
+ * is lost (timeout, restart), « Relancer » knows the repository there is this one.
+ */
+async function markRepoPending(ctx, mode) {
+  if (ctx.dryRun) return;
+  ctx.integ.repoPending = { at: new Date().toISOString(), mode };
+  await ctx.saveInteg();
+}
+
 async function stepCreateRepo(ctx) {
   const { gh, integ } = ctx;
+  // Asked at the previous try, answer lost: the repository is there, it is ours.
+  if (!integ.repoCreated && integ.repoPending && !ctx.dryRun && (await gh.exists(repoPath(integ)))) {
+    const repo = await gh.get(repoPath(integ));
+    integ.defaultBranch = repo.default_branch || integ.defaultBranch || 'main';
+    integ.repoCreated = true;
+    integ.copyMode = integ.repoPending.mode === 'copy';
+    integ.repoPending = null;
+    await ctx.saveInteg();
+    ctx.log('Dépôt créé à l’essai précédent (réponse de GitHub perdue) : repris');
+  }
   if (integ.repoCreated && (await gh.exists(repoPath(integ)))) {
     setLinks(integ);
     const branch = integ.defaultBranch || 'main';
@@ -163,6 +185,7 @@ async function stepCreateRepo(ctx) {
   integ.templateBranch = template.default_branch;
 
   if (template.is_template) {
+    await markRepoPending(ctx, 'generate');
     const { data } = await gh.post(
       `${t}/generate`,
       {
@@ -180,7 +203,10 @@ async function stepCreateRepo(ctx) {
     ctx.log('Le dépôt modèle n’est pas marqué « template » sur GitHub : copie par l’API Git Data');
     await copyTemplateWithGitData(ctx, template);
   }
-  if (!ctx.dryRun) integ.repoCreated = true;
+  if (!ctx.dryRun) {
+    integ.repoCreated = true;
+    integ.repoPending = null;
+  }
   setLinks(integ);
   return {
     message: `${ctx.dryRun ? 'Simulation : dépôt public créé' : 'Dépôt public créé'} : ${repoUrl(integ)}`,
@@ -483,6 +509,17 @@ async function stepTrackingIssue(ctx) {
     if (status === 200) return { message: `Issue déjà créée : #${integ.issueNumber}` };
   }
   const claude = Boolean(integ.claude && ctx.secrets.claudeToken);
+  // Retry after a timeout or a restart: the issue may have been created all the same
+  // (and @claude already called). Taken back instead of posting a second one.
+  if (!ctx.dryRun) {
+    const list = await gh.get(`${repoPath(integ)}/issues?state=all&sort=created&direction=asc&per_page=100`);
+    const same = (Array.isArray(list) ? list : []).find((i) => !i.pull_request && i.title === issueTitle(integ.displayName));
+    if (same) {
+      integ.issueNumber = same.number;
+      integ.links = { ...integ.links, issue: same.html_url };
+      return { message: `Issue déjà créée à l’essai précédent : #${same.number}` };
+    }
+  }
   const labels = ['en cours', ...(claude ? ['claude'] : [])];
   const { data } = await gh.post(
     `${repoPath(integ)}/issues`,
