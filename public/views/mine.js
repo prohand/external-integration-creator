@@ -7,7 +7,7 @@ import { api, ask, errorBox, extLink, formatDate, h, icon, loading, notify, noti
 import { authDisabled } from '../auth.js';
 import { OVERALL_LABELS, state, statusBadge } from './shared.js';
 import { closeStream } from './dev.js';
-import { canAskFeatures, canFinish, finishMany, mine, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
+import { canAskFeatures, canFinish, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
 
 export async function loadMineFeatures({ force = false } = {}) {
@@ -124,8 +124,8 @@ export async function showMine() {
     'section',
     { id: 'mine-todo', class: 'todo-box', hidden: true, 'aria-labelledby': 'todo-title' },
     h('div', { class: 'todo-head' },
-      h('h2', { id: 'todo-title' }, 'À faire ', h('span', { class: 'muted', id: 'todo-count' })),
-      h('button', { class: 'link-button small', type: 'button', onclick: () => { why.hidden = !why.hidden; } }, 'Pourquoi ces actions ?')),
+      h('h2', { id: 'todo-title' }, 'À faire'),
+      h('button', { class: 'link-button small', type: 'button', onclick: () => { why.hidden = !why.hidden; } }, 'Comment ça marche ?')),
     why,
     h('div', { id: 'todo-rows' }),
     h('div', { id: 'watch-reminders', class: 'todo-detail', hidden: mine.todoOpen !== 'watch' }),
@@ -334,10 +334,12 @@ export function updateTodo() {
   const rows = document.getElementById('todo-rows');
   if (!box || !rows) return;
   const { watch = 0, reserve = 0, release = 0, invites = 0 } = mine.todo;
-  const list = mine.list;
+  // Same filters as the list (« Les miens », type, search): the numbers match the tabs below.
+  const list = mine.list.filter((i) => mineMatches(i, { ignorePhase: true }));
   const missing = list.filter((i) => mine.features[i.id]?.missing?.length);
   const askable = missing.filter((i) => canAskFeatures(i) && !mine.features[i.id].request);
   const reaskable = missing.filter((i) => canAskFeatures(i) && mine.features[i.id].request);
+  const notAskable = missing.length - askable.length - reaskable.length;
   const finishable = list.filter(canFinish);
   const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
   const button = (label, onclick, primary = false) => h('button', { class: `button small${primary ? ' button-primary' : ''}`, type: 'button', onclick }, label);
@@ -390,12 +392,24 @@ export function updateTodo() {
       h('span', { class: `todo-dot dot-${tone}`, 'aria-hidden': 'true' }),
       h('p', {}, h('strong', {}, strong), h('span', { class: 'muted' }, ` — ${text}`)),
       h('div', { class: 'row' }, buttons));
+  // Where each « à compléter » stands, so each button says what it acts on.
+  const missingParts = [
+    askable.length ? `${askable.length} jamais demandée${askable.length > 1 ? 's' : ''} à Claude` : null,
+    reaskable.length ? `${reaskable.length} déjà demandée${reaskable.length > 1 ? 's' : ''}` : null,
+    notAskable > 0 ? `${notAskable} à faire à la main (Claude non branché)` : null,
+  ].filter(Boolean);
+  const titled = (b, title) => { b.title = title; return b; };
   const lines = [
     missing.length
-      ? line('warn', `${plural(missing.length, 'intégration')} à compléter`, 'déclencheurs, actions, widgets ou langues DE/ES manquants',
+      ? line('warn', `${plural(missing.length, 'intégration')} à compléter`,
+          `il manque des déclencheurs, actions, widgets ou textes en allemand/espagnol. ${missingParts.join(' · ')}`,
           button('Voir la liste', showPhase('missing')),
-          reaskable.length ? button(`Redemander (${reaskable.length})`, queue(reaskable, true)) : null,
-          askable.length ? button(`Demander à Claude (${askable.length})`, queue(askable, false), true) : null)
+          reaskable.length
+            ? titled(button(`Relancer Claude (${reaskable.length})`, queue(reaskable, true)), 'Déjà demandées : à relancer seulement si Claude n’a rien fait ou s’est arrêté')
+            : null,
+          askable.length
+            ? titled(button(`Demander à Claude (${askable.length})`, queue(askable, false), true), 'Jamais demandées : Claude ajoute ce qui manque dans chaque dépôt')
+            : null)
       : null,
     finishable.length
       ? line('info', `${plural(finishable.length, 'mise à jour', 'mises à jour')} à publier`, 'Claude a fini : pull request, CI, fusion et publication',
@@ -411,6 +425,4 @@ export function updateTodo() {
   ].filter(Boolean);
   rows.replaceChildren(...lines);
   box.hidden = !lines.length;
-  const countEl = document.getElementById('todo-count');
-  if (countEl) countEl.textContent = lines.length ? `· ${lines.length}` : '';
 }

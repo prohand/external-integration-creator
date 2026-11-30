@@ -101,7 +101,7 @@ function typeOf(integ) {
   return t && TYPE_LABELS[t] ? t : 'device';
 }
 
-function mineMatches(integ, { ignorePhase = false } = {}) {
+export function mineMatches(integ, { ignorePhase = false } = {}) {
   if (!ignorePhase) {
     if (mine.phase === 'missing') {
       if (!mine.features[integ.id]?.missing?.length) return false;
