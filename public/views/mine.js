@@ -11,6 +11,7 @@ import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches
 import { closeImport, showImport } from './import.js';
 import { branchesSummary, branchesToSort, loadBranches, renderBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
+import { hm as hourMinute, onQuota, openQuotaPop, quotaShort } from './quota.js';
 
 export async function loadMineFeatures({ force = false, again = false } = {}) {
   if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
@@ -375,6 +376,7 @@ function waitingBatchText(waiting) {
 
 // The state of GitHub and Claude is read every 5 minutes: « À faire » follows.
 onServices(() => updateTodo());
+onQuota(() => updateTodo());
 
 /** « À faire » of « Mes intégrations »: one short line per thing to do, with its button. */
 export function updateTodo() {
@@ -451,7 +453,14 @@ export function updateTodo() {
   ].filter(Boolean);
   const titled = (b, title) => { b.title = title; return b; };
   const services = ['github', 'claude'].map(serviceProblem).filter(Boolean);
+  const short = quotaShort();
   const lines = [
+    // GitHub calls short: the automatic loops wait for the reset.
+    short
+      ? line('error', `GitHub : ${short.remaining.toLocaleString('fr-FR')} appels restants`,
+          `jusqu’à ${hourMinute(short.resetAt)} : sous ${short.reserve}, les boucles automatiques (fin automatique, suivi) attendent la remise à zéro, vos clics passent d’abord`,
+          button('Détail', (e) => { e.stopPropagation(); openQuotaPop(); }))
+      : null,
     // GitHub or Claude in trouble (their status pages): launches, CI or Claude may fail meanwhile.
     ...services.map((p) =>
       line(p.tone === 'error' ? 'error' : p.tone === 'info' ? 'info' : 'warn', `${p.name} : ${p.text}`,

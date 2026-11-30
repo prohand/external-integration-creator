@@ -6,7 +6,7 @@
 
 import { STORE_CATEGORIES } from '../categories.js';
 import { Cache } from '../cache.js';
-import { callsLastHour } from '../github.js';
+import { RESERVE_CALLS, callsLastHour } from '../github.js';
 import { RELEVANT, fetchServiceStatus } from '../sources/services.js';
 import { checkToken } from '../github-check.js';
 import { KEYWORDS_MIN_GLADYS } from '../launch/files.js';
@@ -36,6 +36,24 @@ export function installSettings(app) {
   };
 
   // --- routes -------------------------------------------------------------------
+
+  // Quotas of the token, for the gauge of the menu (asked every minute): what the app already
+  // knows from GitHub's answers, no call to GitHub.
+  router.get('/api/quota', ({ auth: who }) => {
+    const gh = ghFor(who.user.id);
+    const calls = callsLastHour(githubTokenFor(who.user.id));
+    return {
+      tokenSet: Boolean(githubTokenFor(who.user.id)),
+      core: gh.quota(),
+      graphql: gh.quota('graphql'),
+      search: gh.quota('search'),
+      // Below it, the automatic loops wait for the reset (the clicks go first).
+      reserve: RESERVE_CALLS,
+      top: calls.slice(0, 4),
+      total: calls.reduce((t, c) => ({ count: t.count + c.count, free: t.free + c.free }), { count: 0, free: 0 }),
+      startedAt,
+    };
+  });
 
   router.get('/api/services', async () => {
     const [github, claude] = await Promise.all([serviceState('github', config.githubStatusUrl), serviceState('claude', config.claudeStatusUrl)]);

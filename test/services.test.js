@@ -67,3 +67,26 @@ test('state of GitHub and Claude: only what the app uses counts', async () => {
     await github.close?.();
   }
 });
+
+test('quota of the menu: what the app knows from GitHub, no call to GitHub', async () => {
+  const world = await startWorld();
+  try {
+    const empty = (await world.call('GET', 'quota')).body;
+    assert.equal(empty.tokenSet, true);
+    assert.equal(empty.core, null, 'not known before a first call');
+    assert.equal(empty.reserve, 500);
+
+    world.github.quotaHeaders = { 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '420', 'x-ratelimit-resource': 'core', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 1800) };
+    const { body } = await world.call('POST', 'launches', { ...(await import('./world.js')).FORM, simulate: false });
+    await world.settle(body.id);
+    const calls = world.github.calls;
+    const quota = (await world.call('GET', 'quota')).body;
+    assert.equal(world.github.calls, calls, 'read from memory');
+    assert.deepEqual([quota.core.remaining, quota.core.limit], [420, 5000]);
+    assert.ok(quota.core.remaining < quota.reserve, 'short: « À faire » says it');
+    assert.equal(quota.top[0].source, 'lancements');
+    assert.ok(quota.total.count >= quota.top[0].count);
+  } finally {
+    await world.close();
+  }
+});
