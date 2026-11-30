@@ -139,7 +139,7 @@ const AUTOPILOT_TEXT = {
   'claude-working': 'Claude travaille : la pull request sera ouverte, puis fusionnée, quand il aura fini.',
   'claude-resumed': 'Claude s’était arrêté avant la fin : il a été relancé.',
   'claude-resume-sent': 'Claude a été relancé : en attente de sa nouvelle exécution.',
-  'claude-stopped': 'Claude s’est arrêté plusieurs fois avant la fin : à vous de voir (« Relancer Claude », ou plus de tours dans Réglages). Rien n’est fusionné.',
+  'claude-stopped': 'Claude s’est arrêté sur une erreur, ou après 3 relances automatiques : il n’est plus relancé tout seul. Voyez son exécution, puis « Relancer Claude » (ou plus de tours dans Réglages). Rien n’est fusionné.',
   'claude-limit': 'Limite de l’abonnement Claude : relance automatique après la remise à zéro.',
   'pr-opened': 'Pull request de Claude ouverte, la CI va tourner.',
   'ci-requested': 'CI lancée sur la pull request de Claude.',

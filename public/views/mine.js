@@ -7,11 +7,11 @@ import { api, ask, errorBox, extLink, formatDate, h, icon, loading, notify, noti
 import { authDisabled } from '../auth.js';
 import { OVERALL_LABELS, state, statusBadge } from './shared.js';
 import { closeStream } from './dev.js';
-import { canAskFeatures, canFinish, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
+import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
 import { branchesSummary, branchesToSort, loadBranches, renderBranches } from './branches.js';
 
-export async function loadMineFeatures({ force = false } = {}) {
+export async function loadMineFeatures({ force = false, again = false } = {}) {
   if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
   try {
     mine.features = await api(`features${force ? '?force=1' : ''}`);
@@ -19,6 +19,11 @@ export async function loadMineFeatures({ force = false } = {}) {
   } catch (err) {
     mine.featuresError = err.message;
   }
+  // A repository created while the page loaded has no answer yet: asked once more a bit
+  // later (only it is read, the others are kept by the server), then « non lu ».
+  const unread = mine.list.filter((i) => !i.simulate && i.repoCreated && !mine.features[i.id]);
+  mine.featuresUnread = again || mine.featuresError ? new Set(unread.map((i) => i.id)) : new Set();
+  if (unread.length && !again && !mine.featuresError) setTimeout(() => loadMineFeatures({ again: true }), 15_000);
   renderMineList();
 }
 
@@ -121,7 +126,9 @@ export async function showMine() {
     h('li', {}, h('strong', {}, 'Ce qui manque : '),
       'sans déclencheurs ni widgets, une intégration d’appareil ne sert ni dans les scènes ni sur les tableaux de bord (les calendriers et l’IA n’en ont pas). Les textes doivent aussi exister en allemand et en espagnol.'),
     h('li', {}, h('strong', {}, 'Demander à Claude : '),
-      'met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Une demande à la fois par abonnement Claude, les autres attendent leur tour. « Relancer » sert si Claude n’a rien fait ou s’est arrêté.'),
+      'met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Une demande à la fois par abonnement Claude, les autres attendent leur tour. « Redemander à Claude » refait la demande si Claude n’a rien fait.'),
+    h('li', {}, h('strong', {}, 'Relancer Claude : '),
+      'quand Claude s’est arrêté (erreur, ou 3 relances automatiques sans finir) : il reprend son travail là où il s’est arrêté.'),
     h('li', {}, h('strong', {}, 'Terminer : '),
       'quand Claude a fini, ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version. L’appli suit ensuite toute seule ; en lot, un seul message sur le forum.'),
   );
@@ -369,6 +376,7 @@ export function updateTodo() {
   const reaskable = missing.filter((i) => canAskFeatures(i) && mine.features[i.id].request);
   const notAskable = missing.length - askable.length - reaskable.length;
   const finishable = list.filter(canFinish);
+  const stopped = list.filter(claudeStopped);
   const branches = branchesToSort(list);
   const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
   const button = (label, onclick, primary = false) => h('button', { class: `button small${primary ? ' button-primary' : ''}`, type: 'button', onclick }, label);
@@ -389,9 +397,9 @@ export function updateTodo() {
     const b = e.currentTarget;
     const n = items.length;
     const question = again
-      ? `Relancer Claude sur ${plural(n, 'intégration')} déjà demandée${n > 1 ? 's' : ''} ?`
+      ? `Redemander à Claude de compléter ${plural(n, 'intégration')} déjà demandée${n > 1 ? 's' : ''} ?`
       : `Demander à Claude de compléter ${plural(n, 'intégration')} ?`;
-    if (!(await ask(question, { ok: again ? 'Relancer' : 'Demander' }))) return;
+    if (!(await ask(question, { ok: again ? 'Redemander' : 'Demander' }))) return;
     b.disabled = true;
     try {
       const done = await api('features/queue', { method: 'POST', body: { ids: items.map((i) => i.id) } });
@@ -435,7 +443,7 @@ export function updateTodo() {
           `il manque des déclencheurs, actions, widgets ou textes en allemand/espagnol. ${missingParts.join(' · ')}`,
           mine.phase === 'missing' ? null : button('Voir la liste', showPhase('missing')),
           reaskable.length
-            ? titled(button(`Relancer Claude (${reaskable.length})`, queue(reaskable, true)), 'Déjà demandées : à relancer seulement si Claude n’a rien fait ou s’est arrêté')
+            ? titled(button(`Redemander à Claude (${reaskable.length})`, queue(reaskable, true)), 'Déjà demandées : refait la demande, seulement si Claude n’a rien fait')
             : null,
           askable.length
             ? titled(button(`Demander à Claude (${askable.length})`, queue(askable, false), true), 'Jamais demandées : Claude ajoute ce qui manque dans chaque dépôt')
@@ -444,6 +452,11 @@ export function updateTodo() {
     finishable.length
       ? line('info', `${plural(finishable.length, 'mise à jour', 'mises à jour')} à publier`, 'Claude a fini : pull request, CI, fusion et publication',
           mine.phase === 'pending' ? null : button('Voir la liste', showPhase('pending')), button(`Terminer (${finishable.length})`, finishAll, true))
+      : null,
+    stopped.length
+      ? line('error', `${plural(stopped.length, 'intégration')} où Claude s’est arrêté`,
+          'sur une erreur, ou après 3 relances : rien n’avance tant qu’il n’est pas relancé (« Relancer Claude » sur la ligne, « Suivi » pour voir pourquoi)',
+          mine.phase === 'stopped' ? null : button('Voir la liste', showPhase('stopped'), true))
       : null,
     invites
       ? line('info', `${plural(invites, 'invitation')} GitHub`, 'en attente : à accepter pour importer ces dépôts', button('Voir', () => showImport('invites'), true))

@@ -9,7 +9,7 @@ import { ApiError } from '../web.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installDev(app) {
-  const { config, ghFor, hub, monitor, postClaudeMessage, realInteg, router, runner } = app;
+  const { config, db, ghFor, hub, monitor, postClaudeMessage, realInteg, router, runner } = app;
 
   // --- live development follow-up ---
   router.get('/api/launches/:id/dev', ({ params }) => monitor.latest(runner.find(params.id).id));
@@ -32,7 +32,19 @@ export function installDev(app) {
     const text = tests
       ? `La CI échoue sur ta branche (${tests.url}) : ${tests.message} Corrige le problème, relance npm test, npm run lint et npm run format:check, puis pousse.`
       : 'Reprends le travail là où tu t’es arrêté (la dernière exécution s’est arrêtée avant la fin).';
-    return postClaudeMessage(integ, text);
+    const sent = await postClaudeMessage(integ, text);
+    // « Claude arrêté » in « Mes intégrations » goes away at once (not at the next pass of the automatic end).
+    if (!sent.simulated) {
+      const at = new Date().toISOString();
+      await db.update((state) => {
+        const target = state.integrations.find((i) => i.id === integ.id);
+        if (target?.autopilot?.last?.outcome === 'claude-stopped') target.autopilot.last = { at, outcome: 'claude-resume-sent' };
+        if (target?.featuresFinish?.last?.outcome === 'claude-stopped') {
+          target.featuresFinish.last = { at, outcome: 'claude-resumed', text: 'Claude relancé à la main : en attente de sa nouvelle exécution.' };
+        }
+      });
+    }
+    return sent;
   });
 
   // Opens the pull request of Claude's branch with the user's token (its CI then runs).

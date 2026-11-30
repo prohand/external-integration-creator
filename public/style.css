@@ -3472,6 +3472,10 @@ fieldset > p {
   }
 }
 
+.dot-error {
+  background: var(--error-text);
+}
+
 /* Nothing to do yet (waits for the rest of a batch). */
 .dot-wait {
   background: var(--muted);
