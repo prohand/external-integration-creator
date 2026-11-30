@@ -244,6 +244,9 @@ export async function acceptInvitation(gh, id, { delays = ACCEPT_RETRY_DELAYS, s
   }
 }
 
+// Pages of issues read at most to find the tracking issue (100 each).
+const TRACKING_PAGES = 10;
+
 /**
  * Tracking issue of the requests to Claude in a repository not launched from the
  * app: the one already there, else a new one (created without @claude: nothing
@@ -252,8 +255,21 @@ export async function acceptInvitation(gh, id, { delays = ACCEPT_RETRY_DELAYS, s
  */
 export async function trackingIssue(gh, owner, repoName, { createIssue = true } = {}) {
   const repoPath = `/repos/${owner}/${repoName}`;
-  const issues = await gh.get(`${repoPath}/issues?state=all&per_page=100`).catch(() => []);
-  const found = (Array.isArray(issues) ? issues : []).find((i) => !i.pull_request && i.title === IMPORT_ISSUE_TITLE);
+  // Every page (issues and pull requests mixed, oldest first: the tracking issue is
+  // among the first ones). A list that cannot be read is never taken for « none »:
+  // that would create a second tracking issue.
+  let found = null;
+  try {
+    for (let page = 1; page <= TRACKING_PAGES && !found; page += 1) {
+      const issues = await gh.get(`${repoPath}/issues?state=all&sort=created&direction=asc&per_page=100&page=${page}`);
+      const list = Array.isArray(issues) ? issues : [];
+      found = list.find((i) => !i.pull_request && i.title === IMPORT_ISSUE_TITLE) ?? null;
+      if (list.length < 100) break;
+    }
+  } catch (err) {
+    if (!createIssue) return null;
+    throw new Error(`Issues de ${owner}/${repoName} illisibles (${err.message}) : issue de suivi pas créée, pour ne pas la créer deux fois.`);
+  }
   if (found) return { number: found.number, url: found.html_url };
   if (!createIssue) return null;
   const { data } = await gh.post(`${repoPath}/issues`, {

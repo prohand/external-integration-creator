@@ -8,7 +8,7 @@
 import { parseCsv } from './csv.js';
 import { fetchText } from '../http.js';
 import { mapTrackerCategories } from '../categories.js';
-import { nameKeys, normalizeName } from '../names.js';
+import { brandWord, nameKeys, normalizeName } from '../names.js';
 
 export const IDEAS_FILE = 'liste-ha-gladys.csv';
 export const INTEGRATIONS_FILE = 'integrations-gladys.csv';
@@ -134,7 +134,7 @@ export function parseIdeas(text) {
         categories: mapTrackerCategories(r.category),
         usage: r.usage || '',
         access: r.access && r.access !== '—' ? r.access : '',
-        noHardware: /^oui|yes|x$/i.test(r.noHardware || ''),
+        noHardware: /^\s*(oui|yes|x)\s*$/i.test(r.noHardware || ''),
         docUrl: httpUrl(r.docUrl),
         gladysName: r.gladysName || '',
         author: r.author || '',
@@ -174,6 +174,8 @@ export function parseIntegrations(text) {
 }
 
 const BUCKET_RANK = { free: 0, progress: 1, exists: 2 };
+// A brand in more names than this (Google, Xiaomi…) does not make a possible duplicate.
+const MAX_BRAND_NAMES = 3;
 
 /**
  * Builds the three dashboard columns from the tracker data and the local
@@ -248,6 +250,31 @@ export function buildBoard({ ideas, integrations }, reservations = []) {
         source: 'local',
       });
     }
+  }
+
+  // A free idea of the same brand as an integration already made or in progress
+  // (« DSMR Reader » / « DSMR Smart Meter »): maybe the same thing. Left free (it may be
+  // another product of the brand), but said on the card, and put last in the column.
+  // Brands used by many names (Google, Xiaomi…) tell nothing: skipped.
+  const brands = new Map(); // brand -> names using it
+  for (const item of items) {
+    const brand = brandWord(item.name);
+    if (brand) brands.set(brand, (brands.get(brand) ?? 0) + 1);
+  }
+  const takenByBrand = new Map();
+  for (const item of items) {
+    const brand = brandWord(item.name);
+    if (!brand || item.bucket === 'free' || takenByBrand.has(brand)) continue;
+    if (/archiv|d[ée]pr[ée]ci|supprim/i.test(String(item.status ?? ''))) continue;
+    takenByBrand.set(brand, item);
+  }
+  for (const idea of items) {
+    if (idea.bucket !== 'free') continue;
+    const brand = brandWord(idea.name);
+    const close = brand && brands.get(brand) <= MAX_BRAND_NAMES ? takenByBrand.get(brand) : null;
+    if (!close) continue;
+    idea.similar = { name: close.name, status: close.status, repo: close.repo ?? null };
+    idea.notes.push(`Doublon possible : même marque que « ${close.name} » (${close.status}), vérifiez que ce n'est pas la même chose`);
   }
 
   const columns = { exists: [], progress: [], free: [] };

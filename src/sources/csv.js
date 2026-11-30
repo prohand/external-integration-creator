@@ -8,6 +8,7 @@ export function parseCsv(text) {
   let row = [];
   let field = '';
   let quoted = false;
+  let fresh = true; // nothing read yet in this field: only there does a quote open a quoted field
 
   for (let i = 0; i < input.length; i += 1) {
     const c = input[i];
@@ -22,19 +23,25 @@ export function parseCsv(text) {
       } else {
         field += c;
       }
-    } else if (c === '"') {
+    } else if (c === '"' && fresh) {
       quoted = true;
+      fresh = false;
     } else if (c === ',') {
       row.push(field);
       field = '';
+      fresh = true;
     } else if (c === '\n' || c === '\r') {
       if (c === '\r' && input[i + 1] === '\n') i += 1;
       row.push(field);
       rows.push(row);
       row = [];
       field = '';
+      fresh = true;
     } else {
+      // A quote inside an unquoted field (« Écran 5" ») is a plain character: it never
+      // swallows the rest of the file.
       field += c;
+      fresh = false;
     }
   }
   if (field !== '' || row.length) {

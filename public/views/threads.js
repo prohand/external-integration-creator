@@ -2,7 +2,7 @@
 // « Issues et PR » page, and its counter in the menu.
 // -----------------------------------------------------------------------------
 
-import { api, emptyState, errorBox, extLink, h, icon, loading, notifyError, pageHead, setView, statTiles } from '../ui.js';
+import { api, emptyState, errorBox, extLink, h, icon, loading, navId, notifyError, pageHead, setView, statTiles } from '../ui.js';
 import { fmtTime, normalize } from './shared.js';
 
 // « Issues et PR »: open issues and pull requests of the integrations (GitHub search, kept 5 minutes on the server).
@@ -16,6 +16,13 @@ export async function loadThreads({ refresh = false } = {}) {
   threads.data = await api(`threads${refresh ? '?refresh=1' : ''}`);
   renderThreadsBadge();
   return threads.data;
+}
+
+/** Forgets the list (logout, another user, read again). */
+export function resetThreads() {
+  threads.data = null;
+  threads.search = '';
+  renderThreadsBadge();
 }
 
 /** In the chosen repositories (Les miens / En collaboration / Tous). */
@@ -117,6 +124,7 @@ function renderThreadsList() {
 }
 
 export async function showThreads() {
+  const nav = navId();
   const refresh = h(
     'button',
     {
@@ -127,7 +135,7 @@ export async function showThreads() {
         button.disabled = true;
         try {
           await loadThreads({ refresh: true });
-          showThreads();
+          if (nav === navId()) showThreads();
         } catch (err) {
           notifyError(err.message);
           button.disabled = false;
@@ -148,10 +156,10 @@ export async function showThreads() {
     try {
       await loadThreads();
     } catch (err) {
-      setView(head(), errorBox(err.message));
+      if (nav === navId()) setView(head(), errorBox(err.message));
       return;
     }
-    if (!location.hash.startsWith('#/issues')) return;
+    if (nav !== navId()) return; // another page opened meanwhile
   }
   const d = threads.data;
   const scoped = d.items.filter((t) => threadInScope(t));

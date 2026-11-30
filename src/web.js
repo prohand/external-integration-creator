@@ -133,14 +133,31 @@ export function send(req, res, status, body, headers = {}) {
   res.end(req.method === 'HEAD' ? undefined : payload);
 }
 
-export async function readJsonBody(req, limit = 1_000_000) {
+// A request body must arrive within this time (the server has no global request timeout:
+// the live streams stay open): a client sending one byte a minute does not hold a connection.
+export const BODY_TIMEOUT_MS = 30_000;
+
+export async function readJsonBody(req, limit = 1_000_000, timeoutMs = BODY_TIMEOUT_MS) {
   const chunks = [];
   let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > limit) throw new ApiError(413, 'Requête trop volumineuse.');
-    chunks.push(chunk);
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    req.destroy();
+  }, timeoutMs);
+  try {
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > limit) throw new ApiError(413, 'Requête trop volumineuse.');
+      chunks.push(chunk);
+    }
+  } catch (err) {
+    if (late) throw new ApiError(408, 'Requête trop lente.');
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
+  if (late) throw new ApiError(408, 'Requête trop lente.');
   if (!size) return {};
   if (!/application\/json/.test(String(req.headers['content-type'] ?? ''))) {
     throw new ApiError(415, 'Le corps de la requête doit être du JSON.');

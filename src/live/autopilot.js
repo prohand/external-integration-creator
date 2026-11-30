@@ -37,7 +37,8 @@ export class AutoPilot {
    * @param {() => 'merge' | 'publish' | 'off'} o.mode
    * @param {(integ) => boolean} o.eligible - launch finished, not publishing, not published
    * @param {(integ) => boolean} [o.featuresEligible] - published, « Demander à Claude » not yet released
-   * @param {object} o.actions - { openPr(integ, snap), askClaude(integ, text), startPublication(integ), finishFeatures(integ) }
+   * @param {object} o.actions - { openPr(integ, snap), askClaude(integ, text, { on }), startPublication(integ),
+   *   finishFeatures(integ), cleanBranches(integ) }
    */
   constructor({ db, ghFor, mode, eligible, actions, onOutcome, featuresEligible = () => false, intervalMs = AUTOPILOT_POLL_MS, searchDelayMs = SEARCH_DELAY_MS }) {
     this.searchDelayMs = searchDelayMs;
@@ -129,6 +130,7 @@ export class AutoPilot {
       await this.save(integ.id, { ...pilot, publishedFor: snap.pr.number });
       log.info(`${repo} : pull request #${snap.pr.number} fusionnée, publication automatique`);
       await this.actions.startPublication(integ);
+      await this.actions.cleanBranches?.(integ);
       return 'publish';
     }
     if (mode !== 'merge') return 'wait-merge';
@@ -146,9 +148,12 @@ export class AutoPilot {
         stop.reason === 'max-turns'
           ? `la dernière exécution a atteint la limite de ${stop.turns} tours`
           : 'la limite de l’abonnement est passée';
+      // On the open pull request when there is one: Claude goes on with its branch
+      // (on the issue, claude-code-action would start a new branch).
       await this.actions.askClaude(
         integ,
         `Reprends le travail là où tu t’es arrêté (${why}). Termine les points restants de la check-list, relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.`,
+        snap.pr?.state === 'open' ? { on: snap.pr.number } : undefined,
       );
       await this.save(integ.id, { ...pilot, resumedRun: snap.claudeRun.id, resumes: resumes + 1 });
       log.info(`${repo} : Claude relancé automatiquement (${why}, ${resumes + 1}/${MAX_RESUMES})`);
@@ -177,6 +182,7 @@ export class AutoPilot {
       await this.save(integ.id, { ...pilot, mergedAt: new Date().toISOString(), publishedFor: snap.pr.number });
       log.info(`${repo} : CI verte, pull request #${snap.pr.number} fusionnée automatiquement, publication`);
       await this.actions.startPublication(integ);
+      await this.actions.cleanBranches?.(integ);
       return 'merged';
     }
 
@@ -188,6 +194,7 @@ export class AutoPilot {
       integ,
       `La CI échoue sur la pull request #${snap.pr.number} (${snap.ci.url ?? 'voir les Actions'})${failures ? ` : ${failures}` : ''}. ` +
         'Corrige le problème sur la même branche, relance npm test, npm run lint et npm run format:check, puis pousse.',
+      { on: snap.pr.number }, // on the pull request: the fix goes on its branch, not a new one
     );
     await this.save(integ.id, { ...pilot, fixAskedFor: snap.ci.headSha, fixAsks: asks + 1 });
     log.info(`${repo} : CI en échec, correction demandée à Claude (${asks + 1}/${MAX_FIX_REQUESTS})`);

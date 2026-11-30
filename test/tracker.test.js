@@ -109,3 +109,19 @@ test('fetchTracker downloads both files from the (fake) tracker', async () => {
     await fake.close();
   }
 });
+
+test('a free idea with the brand of an integration already made is a possible duplicate', () => {
+  const idea = (id, name) => ({ id, key: `idea:${id}`, name, status: 'Libre', bucket: 'free', categories: [] });
+  const board = buildBoard({
+    ideas: [idea('1', 'DSMR Reader'), idea('2', 'Oral-B'), idea('3', 'Vieille Marque')],
+    integrations: [
+      { key: 'i:dsmr', name: 'DSMR Smart Meter', status: 'Développée', bucket: 'exists', repo: 'gboulvin/gladys-dsmr' },
+      { key: 'i:old', name: 'Vieille Marque Cloud', status: 'Archivée, dépréciée ou supprimée', bucket: 'exists' },
+    ],
+  });
+  const dsmr = board.columns.free.find((i) => i.name === 'DSMR Reader');
+  assert.deepEqual(dsmr.similar, { name: 'DSMR Smart Meter', status: 'Développée', repo: 'gboulvin/gladys-dsmr' });
+  assert.match(dsmr.notes.at(-1), /^Doublon possible : même marque que « DSMR Smart Meter »/);
+  assert.equal(board.columns.free.find((i) => i.name === 'Oral-B').similar, undefined);
+  assert.equal(board.columns.free.find((i) => i.name === 'Vieille Marque').similar, undefined, 'an archived integration does not count');
+});

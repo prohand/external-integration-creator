@@ -2,7 +2,7 @@
 // Dashboard: the ideas of the tracker in columns, the batch bar.
 // -----------------------------------------------------------------------------
 
-import { api, ask, errorBox, extLink, formatDate, h, notify, notifyError, pageHead, setView } from '../ui.js';
+import { api, ask, errorBox, extLink, formatDate, h, navId, notify, notifyError, pageHead, setView } from '../ui.js';
 import { BATCH_MAX, categoryLabel, defaultRepoName, normalize, state, writePref } from './shared.js';
 
 // --- dashboard -----------------------------------------------------------------
@@ -38,6 +38,8 @@ function sortItems(key, items) {
   if (key !== 'free') return items;
   return [...items].sort(
     (a, b) =>
+      // Possible duplicates of an integration already made: last.
+      Number(Boolean(a.similar)) - Number(Boolean(b.similar)) ||
       (PRIO_RANK[a.prio] ?? 9) - (PRIO_RANK[b.prio] ?? 9) ||
       (b.installs ?? 0) - (a.installs ?? 0) ||
       a.name.localeCompare(b.name, 'fr'),
@@ -102,6 +104,9 @@ function renderCard(item, column) {
       ),
       hidden ? h('span', { class: 'badge badge-warn' }, 'Masquée') : null,
       item.reservedLocally ? h('span', { class: 'badge badge-info' }, 'Réservée ici') : null,
+      item.similar
+        ? h('span', { class: 'badge badge-warn', title: `Même marque que « ${item.similar.name} » (${item.similar.status})` }, 'Doublon possible')
+        : null,
       (item.categories ?? []).map((c) => h('span', { class: 'badge badge-cat' }, categoryLabel(c))),
       item.noHardware ? h('span', { class: 'badge' }, 'Sans matériel') : null,
       item.access ? h('span', { class: 'badge' }, item.access) : null,
@@ -324,13 +329,18 @@ function renderDashboard() {
       class: 'button',
       type: 'button',
       onclick: async (e) => {
-        e.target.disabled = true;
-        e.target.textContent = 'Actualisation…';
+        const button = e.currentTarget;
+        const nav = navId();
+        button.disabled = true;
+        button.textContent = 'Actualisation…';
         try {
           state.dashboard = await api('refresh', { method: 'POST' });
-          renderDashboard();
+          if (nav === navId()) renderDashboard();
         } catch (err) {
-          setView(errorBox(err.message));
+          // The tracker read last time stays on screen.
+          notifyError(`Actualisation impossible : ${err.message}`);
+          button.disabled = false;
+          button.textContent = 'Actualiser';
         }
       },
     },
@@ -506,17 +516,22 @@ function resetLimits() {
 }
 
 export async function showDashboard() {
+  const nav = navId();
   if (!state.dashboard) {
     setView(h('p', { class: 'muted' }, 'Lecture du tracker…'));
+    let data;
     try {
-      state.dashboard = await api('dashboard');
+      data = await api('dashboard');
     } catch (err) {
+      if (nav !== navId()) return;
       setView(
         errorBox(err.message),
         h('button', { class: 'button', type: 'button', onclick: showDashboard }, 'Réessayer'),
       );
       return;
     }
+    if (nav !== navId()) return; // another page opened meanwhile
+    state.dashboard = data;
   }
   renderDashboard();
 }

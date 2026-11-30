@@ -4,18 +4,21 @@
 // textContent (see `h()`), never with innerHTML.
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, setView } from './ui.js';
+import { api, errorBox, newNav, setView } from './ui.js';
 import { authStart, currentUser, showAccount, showUsers } from './auth.js';
 import { readPref, state, writePref } from './views/shared.js';
 import { showDashboard } from './views/dashboard.js';
 import { showLaunch } from './views/launch.js';
 import { closeStream, showFollow } from './views/dev.js';
+import { follow } from './views/follow.js';
 import { showBatch } from './views/batch.js';
-import { loadThreads, showThreads } from './views/threads.js';
+import { loadThreads, resetThreads, showThreads } from './views/threads.js';
 import { showMine } from './views/mine.js';
+import { resetMine } from './views/mine-list.js';
+import { closeImport } from './views/import.js';
 import { showSettings } from './views/settings.js';
 import { loadServices } from './views/services.js';
-import { setupQuota } from './views/quota.js';
+import { loadQuota, setupQuota } from './views/quota.js';
 
 /** Left menu (computer): folded to its icons, or open. Remembered in this browser. */
 function setupNavFold() {
@@ -40,6 +43,7 @@ setupNavFold();
 // --- router --------------------------------------------------------------------
 
 function route() {
+  newNav(); // the answers still awaited by the page left are not drawn
   if (!currentUser()) return undefined;
   const hash = location.hash.replace(/^#\/?/, '');
   const [page, ...rest] = hash.split('/');
@@ -81,11 +85,36 @@ function route() {
   return showDashboard();
 }
 
+// A click on the menu item of the page shown (same address, no hashchange): read again.
+document.addEventListener('click', (e) => {
+  const link = e.target.closest?.('a[data-nav]');
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+  const page = (hash) => hash.replace(/^#\/?/, '');
+  if (page(link.getAttribute('href') ?? '') !== page(location.hash)) return;
+  e.preventDefault();
+  if (link.dataset.nav === 'dashboard') state.dashboard = null;
+  if (link.dataset.nav === 'threads') resetThreads();
+  route();
+});
+
+/** What the previous user saw: cleared at logout, at a 401 and at each login. */
+function resetUserState() {
+  newNav(); // the pending answers are not drawn
+  closeStream(); // live streams: their events would redraw the page over the login page
+  closeImport();
+  state.dashboard = null;
+  state.selection.clear();
+  resetThreads();
+  resetMine();
+  follow.integ = null; // the follow page starts afresh (message draft included)
+}
+
 let routing = false;
 let quotaReady = false;
 
 /** Called once the user is logged in (and again after each new login). */
 async function onLoggedIn() {
+  resetUserState();
   try {
     state.status = await api('status');
     state.dashboard = null;
@@ -105,7 +134,9 @@ async function onLoggedIn() {
   if (!quotaReady) {
     quotaReady = true;
     setupQuota(); // GitHub quotas, in the menu (top bar on phones)
+  } else {
+    loadQuota(); // stopped while logged out
   }
 }
 
-authStart(onLoggedIn);
+authStart(onLoggedIn, resetUserState);

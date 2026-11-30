@@ -2,7 +2,7 @@
 // Launch form of one idea.
 // -----------------------------------------------------------------------------
 
-import { api, ask, errorBox, field, h, loading, pageHead, setView } from '../ui.js';
+import { api, ask, errorBox, field, h, loading, navId, pageHead, setView } from '../ui.js';
 import { authDisabled } from '../auth.js';
 import { debounce, defaultRepoName, renderChecks, state } from './shared.js';
 import { closeStream } from './dev.js';
@@ -17,15 +17,17 @@ const LANGS = [
 ];
 
 export async function showLaunch(key) {
+  const nav = navId();
   closeStream();
   setView(loading('Préparation du formulaire…'));
   let prefill;
   try {
     prefill = await api(`prefill?idea=${encodeURIComponent(key)}`);
   } catch (err) {
-    setView(errorBox(err.message));
+    if (nav === navId()) setView(errorBox(err.message));
     return;
   }
+  if (nav !== navId()) return; // another page opened meanwhile
   const s = state.status;
   const form = {
     displayName: prefill.displayName,

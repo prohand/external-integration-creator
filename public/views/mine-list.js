@@ -11,6 +11,14 @@ import { loadMineFeatures, showMine, updateTodo } from './mine.js';
 // scope 'own': my repositories by default, the ones in collaboration one choice away.
 export const mine = { search: '', phase: '', scope: 'own', list: [], features: {}, featuresError: null, todo: {}, branches: {}, branchSel: new Set() };
 
+/** What the previous user read and typed (logout, another login); the state, type and scope filters stay. */
+export function resetMine() {
+  Object.assign(mine, {
+    search: '', list: [], features: {}, featuresError: null, featuresProgress: null, featuresUnread: null,
+    todo: {}, branches: {}, branchesProgress: null, branchSel: new Set(), deleteJob: null, owner: null, page: 0,
+  });
+}
+
 const PHASES = {
   running: 'Lancement ou publication en cours',
   dev: 'En développement',
@@ -118,7 +126,9 @@ export async function runBatch(button, list, fn) {
     }
   }
   await loadMineFeatures({ force: true });
-  notify(lines.join('\n'), { tone: lines.some((l) => l.startsWith('✗')) ? 'warn' : 'ok' });
+  const text = lines.join('\n');
+  // A failure can be on a line of its own, or inside a batch (« ✓ Lot : » then « ✗ … »).
+  notify(text, { tone: /^\s*✗/m.test(text) ? 'warn' : 'ok' });
 }
 
 /** The repository belongs to the target account (else: I am a collaborator). */
@@ -390,20 +400,24 @@ const MINE_PAGE_SIZE = 25;
  * Phones: the filter tabs scroll sideways. A fade on the right says « there is more »,
  * and the selected tab is brought into view.
  */
+function hintUpdate(bar) {
+  bar.classList.toggle('has-more', bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 2);
+}
+
+let hintBar = null; // the bar on the page: one resize listener for all the bars drawn
+window.addEventListener('resize', () => hintBar?.isConnected && hintUpdate(hintBar), { passive: true });
+
 function scrollHint(bar) {
-  const update = () => {
-    bar.classList.toggle('has-more', bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 2);
-  };
+  hintBar = bar;
   if (!bar.dataset.hint) {
     bar.dataset.hint = '1';
-    bar.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update, { passive: true });
+    bar.addEventListener('scroll', () => hintUpdate(bar), { passive: true });
   }
   const current = bar.querySelector('[aria-pressed="true"]');
   if (current && bar.scrollWidth > bar.clientWidth) {
     bar.scrollLeft = current.offsetLeft - (bar.clientWidth - current.offsetWidth) / 2;
   }
-  update();
+  hintUpdate(bar);
 }
 
 /** Filter tabs, table and pages: redrawn when filters or features change. */

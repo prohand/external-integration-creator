@@ -378,3 +378,19 @@ test('quota: answers in any order never make it go up within a window', () => {
   note(4600, reset);
   assert.deepEqual([gh.quota('graphql').remaining, gh.quota('graphql').resetAt], [4990, (reset + 3600) * 1000]);
 });
+
+test('readFile: a file over 1 MB (encoding « none ») is read through download_url', async () => {
+  const { GitHub } = await import('../src/github.js');
+  const asked = [];
+  const fake = {
+    async request(method, path) {
+      asked.push(path);
+      if (path.startsWith('/repos/')) {
+        return { status: 200, data: { encoding: 'none', content: '', size: 2_000_000, download_url: 'https://raw.example/big.json' } };
+      }
+      return { status: 200, data: '{"big":true}' };
+    },
+  };
+  assert.equal(await GitHub.prototype.readFile.call(fake, 'alice', 'repo', 'package-lock.json', 'main'), '{"big":true}');
+  assert.equal(asked[1], 'https://raw.example/big.json');
+});

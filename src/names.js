@@ -66,6 +66,25 @@ export function distinctiveWords(value) {
   return [...new Set(words(value).filter((w) => (w.length >= 3 || /\d/.test(w)) && !GENERIC_WORDS.has(w)))];
 }
 
+// Not a brand, even first in a name.
+const NOT_BRAND = new Set(['world', 'green', 'open', 'my', 'universal', 'general', 'national', 'city', 'ville']);
+
+/**
+ * The brand of a name: its first word, when it can be one (3 letters or more, not a
+ * generic word). « DSMR Reader » -> dsmr, « Smart Meter Texas » -> null, « 1-Wire » -> null.
+ */
+export function brandWord(value) {
+  const first = String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .find((w) => !NOISE_WORDS.has(w));
+  if (!first || first.length < 3 || !/[a-z]/.test(first) || GENERIC_WORDS.has(first) || NOT_BRAND.has(first)) return null;
+  return first;
+}
+
 /** How many of `names` use each distinctive word (a word in many names tells nothing). */
 export function wordCounts(names) {
   const counts = new Map();

@@ -12,6 +12,8 @@ export const MISS_MS = 10 * 60_000;
 export const LIVE_JOBS_MS = 55_000;
 
 /** Pull requests of a repository, newest first: the same address for every reader (one answer kept, one 304). */
+// Pages of comments of the tracking issue read at most (100 each).
+const COMMENT_PAGES = 10;
 export const pullsPath = (integ) => `/repos/${integ.owner}/${integ.repoName}/pulls?state=all&per_page=50`;
 const MAX_ACTIVITY = 60;
 const STOPPED = { failure: 'échec', cancelled: 'annulé', timed_out: 'délai dépassé' };
@@ -112,7 +114,15 @@ export async function devSnapshot(gh, integ, memo = {}, known = {}) {
   // 1. Issue comments: Claude's plan, messages.
   let comments = [];
   if (integ.issueNumber) {
-    comments = await gh.get(`${repo}/issues/${integ.issueNumber}/comments?per_page=100`);
+    // Oldest first: past 100 comments, Claude's newest ones are on the next pages (the
+    // pages already read answer 304 when unchanged: free in the GitHub quota).
+    comments = [];
+    for (let page = 1; page <= COMMENT_PAGES; page += 1) {
+      const list = await gh.get(`${repo}/issues/${integ.issueNumber}/comments?per_page=100&page=${page}`);
+      if (!Array.isArray(list)) break;
+      comments.push(...list);
+      if (list.length < 100) break;
+    }
     const tracking = [...comments].reverse().find((c) => c.user?.type === 'Bot' && parseTrackingComment(c.body));
     if (tracking) snap.plan = { ...parseTrackingComment(tracking.body), url: tracking.html_url, updatedAt: tracking.updated_at };
     for (const c of comments) {

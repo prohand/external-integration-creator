@@ -9,7 +9,7 @@ import { ApiError } from '../web.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installDev(app) {
-  const { config, db, ghFor, hub, monitor, postClaudeMessage, realInteg, router, runner } = app;
+  const { auth, config, db, ghFor, hub, monitor, postClaudeMessage, realInteg, router, runner } = app;
 
   // --- live development follow-up ---
   router.get('/api/launches/:id/dev', ({ params }) => monitor.latest(runner.find(params.id).id));
@@ -17,7 +17,7 @@ export function installDev(app) {
   router.get('/api/launches/:id/dev/events', ({ req, res, params }) => {
     const id = runner.find(params.id).id;
     const last = monitor.last.get(id)?.snap;
-    hub.open(req, res, devChannel(id), last ? [{ event: 'dev', data: last }] : []);
+    hub.open(req, res, devChannel(id), last ? [{ event: 'dev', data: last }] : [], { allowed: () => Boolean(auth.authenticate(req, { touch: false })) });
   });
 
   router.post('/api/launches/:id/dev/message', ({ params, body }) =>

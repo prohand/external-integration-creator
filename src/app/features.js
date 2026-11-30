@@ -403,7 +403,8 @@ export function installFeatures(app) {
         actions: {
           openPr: (target, branch) =>
             openClaudePr(target, { branch }, `${target.displayName} : déclencheurs, actions de scène, widgets et langues`),
-          askClaude: (target, text) => postClaudeMessage(target, text),
+          askClaude: (target, text, opts) => postClaudeMessage(target, text, opts),
+          cleanBranches: (target) => app.cleanClaudeBranches(target),
           startPublication,
         },
       });

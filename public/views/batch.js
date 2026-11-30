@@ -2,7 +2,7 @@
 // Page of a batch (#/lot/…).
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, extLink, formatDate, h, loading, pageHead, setView } from '../ui.js';
+import { api, errorBox, extLink, formatDate, h, loading, navId, pageHead, setView } from '../ui.js';
 import { OVERALL_LABELS, phaseBadge, statusBadge } from './shared.js';
 import { claudeStopped } from './mine-list.js';
 import { closeStream } from './dev.js';
@@ -36,11 +36,17 @@ function stageAlert(batch, progress) {
     'Le message de sortie sur le forum est prêt : il part tout seul en mode automatique, sinon depuis ', mine, '.');
 }
 
+let batchTimer = null; // the one reading planned of the batch page
+
 /** A batch: its launches one after the other, then the forum message. */
 export async function showBatch(id) {
   closeStream();
+  clearTimeout(batchTimer); // left and opened again: one reading loop, not two
+  const nav = navId();
   const head = pageHead({ back: { href: '#/mes-integrations', label: 'Mes intégrations' }, title: 'Lot de lancements' });
-  setView(head, loading());
+  // A reading failed (server restarting, network): the page stays, read again a bit later.
+  const notice = h('p', { class: 'alert alert-warn small', role: 'status', hidden: true });
+  setView(head, notice, loading());
   const labels = { waiting: 'En attente', gone: 'Oubliée', ...OVERALL_LABELS };
   const render = (batch) => {
     const finished = batch.launches.filter((l) => !['waiting', 'running'].includes(l.status)).length;
@@ -81,16 +87,31 @@ export async function showBatch(id) {
             `Alertes de sécurité à activer à la main (Watch → Custom → Security alerts) sur ${watchLeft} dépôt${watchLeft > 1 ? 's' : ''} du lot : la liste est dans `,
             h('a', { href: '#/mes-integrations' }, 'Mes intégrations'), '.')
         : null,
+      notice,
     );
     return batch.status === 'done';
   };
   const tick = async () => {
-    if (!location.hash.startsWith(`#/lot/${id}`)) return;
+    batchTimer = null;
+    if (nav !== navId()) return; // another page opened
+    let batch;
     try {
-      if (!render(await api(`batches/${encodeURIComponent(id)}`))) setTimeout(tick, 2000);
+      batch = await api(`batches/${encodeURIComponent(id)}`);
     } catch (err) {
-      setView(head, errorBox(err.message));
+      if (nav !== navId()) return;
+      // Server or network out of reach: tried again. A refusal (lot not found…): said, no more reading.
+      if (err.status && err.status < 500 && err.status !== 429) {
+        setView(head, errorBox(err.message));
+        return;
+      }
+      notice.textContent = `Lecture du lot impossible (${err.status ? err.message : 'serveur injoignable'}) : nouvel essai dans quelques secondes…`;
+      notice.hidden = false;
+      batchTimer = setTimeout(tick, 5000);
+      return;
     }
+    if (nav !== navId()) return;
+    notice.hidden = true;
+    if (!render(batch)) batchTimer = setTimeout(tick, 2000);
   };
   tick();
 }

@@ -17,7 +17,7 @@ import { REAL_LAUNCH_READY, card } from './shared.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installLaunches(app) {
-  const { BATCHES, announceReserve, board, checkBeforeAnnounce, checkReference, claudeSource, claudeTokenFor, config, db, depsFor, forumAuto, forumOf, forumTopicId, githubSource, githubTokenFor, hub, publisher, resolveOwner, router, runner, shortCache, willAnnounce } = app;
+  const { BATCHES, announceReserve, auth, board, checkBeforeAnnounce, checkReference, claudeSource, claudeTokenFor, config, db, depsFor, forumAuto, forumOf, forumTopicId, githubSource, githubTokenFor, hub, publisher, resolveOwner, router, runner, shortCache, willAnnounce } = app;
   // Defined by a part installed later: looked up when called.
   const claudeOptions = (...args) => app.claudeOptions(...args);
 
@@ -72,14 +72,27 @@ export function installLaunches(app) {
 
   router.post('/api/launches', ({ body, auth: who }) => startLaunch(validateLaunch(body ?? {}), who));
 
+  // Real launches between their check and their creation (« owner/repo » in lower case):
+  // a double click, or two people launching the same idea, makes one launch, not two.
+  const launching = new Set();
+  const lockKey = (fields) => `${fields.owner}/${fields.repoName}`.toLowerCase();
+  const release = (list) => {
+    for (const fields of list) if (!fields.simulate) launching.delete(lockKey(fields));
+  };
+
   async function startLaunch(request, who) {
     const fields = await prepareLaunch(request, who);
-    const announce = willAnnounce([fields], who);
-    if (announce) await checkBeforeAnnounce([fields], who);
-    const integ = await runner.create(fields);
-    if (announce) {
-      const forum = await announceReserve([integ.id], who);
-      if (forum?.status !== 'posted') log.warn(`Annonce « Je prends » de ${integ.displayName} : ${forum?.message}`);
+    let integ;
+    try {
+      const announce = willAnnounce([fields], who);
+      if (announce) await checkBeforeAnnounce([fields], who);
+      integ = await runner.create(fields);
+      if (announce) {
+        const forum = await announceReserve([integ.id], who);
+        if (forum?.status !== 'posted') log.warn(`Annonce « Je prends » de ${integ.displayName} : ${forum?.message}`);
+      }
+    } finally {
+      release([fields]);
     }
     runner.start(integ.id);
     return runner.view(runner.find(integ.id));
@@ -101,9 +114,20 @@ export function installLaunches(app) {
       (i) => !i.simulate && !simulate && i.owner.toLowerCase() === owner.toLowerCase() && i.repoName.toLowerCase() === request.repoName.toLowerCase(),
     );
     if (clash) throw new ApiError(409, `Ce dépôt a déjà été lancé depuis cette appli (${clash.displayName}).`);
+    // Taken now (no await since the check above), given back by the caller once created.
+    const key = lockKey({ owner, repoName: request.repoName });
+    if (!simulate) {
+      if (launching.has(key)) throw new ApiError(409, `Lancement de ${owner}/${request.repoName} déjà en cours.`);
+      launching.add(key);
+    }
 
     const referenceRepo = request.referenceRepo ?? (state.settings.referenceRepo || '');
-    if (referenceRepo && !simulate) await checkReference(referenceRepo, who.user.id);
+    try {
+      if (referenceRepo && !simulate) await checkReference(referenceRepo, who.user.id);
+    } catch (err) {
+      if (!simulate) launching.delete(key);
+      throw err;
+    }
     return {
       ...request,
       referenceRepo,
@@ -261,31 +285,37 @@ export function installLaunches(app) {
 
     // Everything is checked first: nothing is created if one idea is not ready.
     const prepared = [];
-    for (const key of keys) {
-      const idea = await findIdea(key);
-      if (!idea) throw new ApiError(404, `Idée introuvable dans le tracker : ${key}.`);
-      if (idea.bucket !== 'free') throw new ApiError(409, `« ${idea.name} » n’est plus libre (${idea.status}).`);
-      const request = validateLaunch({ ...autofillFromIdea(idea), simulate, actions });
-      prepared.push(await prepareLaunch(request, who));
-    }
-    const repos = prepared.map((f) => f.repoName.toLowerCase());
-    const twice = repos.find((r, i) => repos.indexOf(r) !== i);
-    if (twice) throw new ApiError(409, `Deux idées donnent le même dépôt (${twice}) : lancez-les séparément.`);
-    const announce = willAnnounce(prepared, { force: announceWanted });
-    if (announce) await checkBeforeAnnounce(prepared, who);
-
+    let announce;
     const batch = {
       id: randomUUID(),
       createdAt: new Date().toISOString(),
       launchedBy: { id: who.user.id, username: who.user.username, virtual: Boolean(who.virtual) },
       virtual: Boolean(who.virtual),
       simulate,
-      announce,
+      announce: false,
       status: 'running',
       ids: [],
       forum: null,
     };
-    for (const fields of prepared) batch.ids.push((await runner.create({ ...fields, batchId: batch.id })).id);
+    try {
+      const repos = new Set();
+      for (const key of keys) {
+        const idea = await findIdea(key);
+        if (!idea) throw new ApiError(404, `Idée introuvable dans le tracker : ${key}.`);
+        if (idea.bucket !== 'free') throw new ApiError(409, `« ${idea.name} » n’est plus libre (${idea.status}).`);
+        const request = validateLaunch({ ...autofillFromIdea(idea), simulate, actions });
+        const repo = request.repoName.toLowerCase();
+        if (repos.has(repo)) throw new ApiError(409, `Deux idées donnent le même dépôt (${repo}) : lancez-les séparément.`);
+        repos.add(repo);
+        prepared.push(await prepareLaunch(request, who));
+      }
+      announce = willAnnounce(prepared, { force: announceWanted });
+      batch.announce = announce;
+      if (announce) await checkBeforeAnnounce(prepared, who);
+      for (const fields of prepared) batch.ids.push((await runner.create({ ...fields, batchId: batch.id })).id);
+    } finally {
+      release(prepared);
+    }
     if (announce) batch.forum = await announceReserve(batch.ids, who);
     await db.update((s) => {
       s.batches = [...(s.batches ?? []), batch].slice(-50);
@@ -326,7 +356,7 @@ export function installLaunches(app) {
 
   router.get('/api/launches/:id/events', ({ req, res, params }) => {
     const integ = runner.view(runner.find(params.id));
-    hub.open(req, res, channelOf(params.id), [{ event: 'launch', data: integ }]);
+    hub.open(req, res, channelOf(params.id), [{ event: 'launch', data: integ }], { allowed: () => Boolean(auth.authenticate(req, { touch: false })) });
   });
 
   router.post('/api/launches/:id/steps/:step/retry', ({ params }) => {

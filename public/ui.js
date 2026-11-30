@@ -10,6 +10,21 @@ export function setLoggedOutHandler(fn) {
   onLoggedOut = fn;
 }
 
+/** The login page (or a forced step) is shown: the app pages must not draw over it. */
+export const isLoggedOut = () => document.body.classList.contains('logged-out');
+
+// Navigation counter: +1 at each page change (and at logout). A page keeps the value
+// it started with and checks it after each wait: a slow answer for a page left since
+// never draws over the current one.
+let navCount = 0;
+export const navId = () => navCount;
+let headingWanted = false; // a new page: its title gets the focus once drawn
+export function newNav() {
+  navCount += 1;
+  headingWanted = true;
+  return navCount;
+}
+
 /** Builds an element. Strings and numbers become text nodes. */
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -56,10 +71,13 @@ export async function api(path, { method = 'GET', body } = {}) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => ({}));
-  if (response.status === 401 && data.details?.login) onLoggedOut();
+  const loggedOut = response.status === 401 && data.details?.login;
+  if (loggedOut) onLoggedOut();
   if (!response.ok) {
     const error = new Error(data.error || `Erreur ${response.status}`);
     error.details = data.details;
+    error.status = response.status;
+    if (loggedOut) error.loggedOut = true; // the login page is shown: nothing more to draw
     throw error;
   }
   return data;
@@ -69,9 +87,58 @@ export function formatDate(iso) {
   return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
-export function setView(...children) {
+/**
+ * Runs a redraw, then gives the focus back to the field that had it (caret included)
+ * when that field is still on the page: moved by the redraw, not rebuilt.
+ */
+export function keepFocus(redraw) {
+  const active = document.activeElement;
+  let range = null;
+  try {
+    if (typeof active?.selectionStart === 'number') range = [active.selectionStart, active.selectionEnd, active.selectionDirection];
+  } catch {
+    /* no caret in this field */
+  }
+  const scroll = active?.scrollTop;
+  redraw();
+  if (!active || active === document.body || !active.isConnected || document.activeElement === active) return;
+  active.focus({ preventScroll: true });
+  try {
+    if (range) active.setSelectionRange(...range);
+  } catch {
+    /* no caret in this field */
+  }
+  if (scroll) active.scrollTop = scroll;
+}
+
+function drawView(children) {
   const view = document.getElementById('view');
-  view.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+  const nodes = children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false);
+  if (!headingWanted) {
+    keepFocus(() => view.replaceChildren(...nodes));
+    return;
+  }
+  view.replaceChildren(...nodes);
+  // A new page: its title gets the focus (screen readers say where we are). Kept for
+  // the next draw while the page is still loading (no title yet, or « Chargement… »).
+  const title = view.querySelector('h1');
+  if (title) {
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
+  }
+  headingWanted = !title || nodes.some((n) => n.classList?.contains('loading'));
+}
+
+/** Draws the page. Refused while the login page is shown (a late answer, a 401). */
+export function setView(...children) {
+  if (isLoggedOut()) return;
+  drawView(children);
+}
+
+/** Draws the login page (and the other steps before the app). */
+export function setAuthView(...children) {
+  headingWanted = false;
+  drawView(children);
 }
 
 export function errorBox(message) {
@@ -178,7 +245,7 @@ export function field(label, control, { hint, error } = {}) {
 // --- notifications and confirmations (instead of alert() and confirm()) -------------
 
 function toastHost() {
-  let host = document.getElementById('toasts');
+  let host = document.getElementById('toasts'); // in index.html: a live region must exist before its messages
   if (!host) {
     host = h('div', { id: 'toasts', class: 'toasts', role: 'status', 'aria-live': 'polite' });
     document.body.append(host);
@@ -203,7 +270,7 @@ function messageBody(message) {
  * A notification in the corner of the page; closes by itself (errors and long
  * messages stay longer). tone: 'info' | 'ok' | 'warn' | 'error'.
  */
-export function notify(message, { tone = 'info', title } = {}) {
+export function notify(message, { tone = 'info', title, sticky = false } = {}) {
   const close = () => {
     el.classList.add('is-leaving');
     setTimeout(() => el.remove(), 200);
@@ -216,6 +283,7 @@ export function notify(message, { tone = 'info', title } = {}) {
     h('button', { class: 'toast-close', type: 'button', 'aria-label': 'Fermer', onclick: close }, '×'),
   );
   toastHost().append(el);
+  if (sticky) return el; // closed by the caller (or the × button)
   const ms = tone === 'error' ? 12_000 : lines > 2 ? 15_000 : 5_000;
   let timer = setTimeout(close, ms);
   el.addEventListener('mouseenter', () => clearTimeout(timer));
@@ -225,8 +293,8 @@ export function notify(message, { tone = 'info', title } = {}) {
   return el;
 }
 
-/** An error notification. */
-export const notifyError = (message) => notify(message, { tone: 'error' });
+/** An error notification (none over the login page: a 401 already says it). */
+export const notifyError = (message) => (isLoggedOut() ? null : notify(message, { tone: 'error' }));
 
 /**
  * Confirmation in the page (instead of confirm()). Resolves true or false.

@@ -93,9 +93,13 @@ export function installHttp(app) {
         });
         if (result !== undefined && !res.headersSent) send(req, res, 200, result);
       } catch (err) {
-        const status = err instanceof ApiError ? err.status : 502;
+        // A bug or a system error (file path, stack…) is not shown: only in the logs. Errors of
+        // GitHub, the forum… are (written for the person, they say what to do).
+        const internal = !(err instanceof ApiError) && (err instanceof TypeError || err instanceof ReferenceError || err instanceof SyntaxError || err instanceof RangeError || /^E[A-Z]+$/.test(String(err.code ?? '')));
+        const status = err instanceof ApiError ? err.status : internal ? 500 : 502;
         if (!(err instanceof ApiError)) log.error(`${req.method} ${path} a échoué`, { error: err.message });
-        if (!res.headersSent) send(req, res, status, { error: err.message, details: err.details });
+        const message = internal ? 'Erreur interne de l’appli : le détail est dans les journaux du serveur.' : err.message;
+        if (!res.headersSent) send(req, res, status, { error: message, details: internal ? undefined : err.details });
         else res.end();
       }
       return undefined;

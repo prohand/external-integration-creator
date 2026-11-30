@@ -6,7 +6,7 @@
 export const AUTH_LIMITS = {
   window: 15 * 60_000, // failures are counted over 15 minutes
   perKey: 10, // then that address (or account) is blocked until the window ends
-  global: 100, // and every address is slowed down past this many failures
+  global: 100, // past this many failures (all addresses), logins are slowed down, never refused
   maxTracked: 10_000, // keys remembered at most (oldest dropped first)
 };
 
@@ -21,12 +21,18 @@ export function createLimiter({ limits = AUTH_LIMITS, now = () => Date.now() } =
   };
 
   return {
-    /** True when `key` (or everybody, past the global limit) must wait. */
-    blocked(key, { perKey = limits.perKey, useGlobal = true } = {}) {
+    /**
+     * True when `key` must wait. The global limit never blocks: a hard block would let
+     * anyone lock every user out (see overGlobal(), which slows logins down instead).
+     */
+    blocked(key, { perKey = limits.perKey } = {}) {
+      return (fresh(key, now())?.count ?? 0) >= perKey;
+    },
+    /** True past the global limit (failures of every address over the window). */
+    overGlobal() {
       const t = now();
       if (t - global.since > limits.window) global = { count: 0, since: t };
-      if ((fresh(key, t)?.count ?? 0) >= perKey) return true;
-      return useGlobal && global.count >= limits.global;
+      return global.count >= limits.global;
     },
     fail(key, { useGlobal = true } = {}) {
       const t = now();
@@ -42,6 +48,14 @@ export function createLimiter({ limits = AUTH_LIMITS, now = () => Date.now() } =
     },
     success(key) {
       failures.delete(key);
+    },
+    /** Takes back one failure counted in advance (the attempt turned out right). */
+    undo(key, { useGlobal = true } = {}) {
+      if (useGlobal && global.count > 0) global.count -= 1;
+      const entry = key ? fresh(key, now()) : null;
+      if (!entry) return;
+      entry.count -= 1;
+      if (entry.count <= 0) failures.delete(key);
     },
     /** Remaining wait for `key`, in minutes (rounded up). */
     waitMinutes(key) {

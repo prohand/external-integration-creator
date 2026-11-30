@@ -3,7 +3,7 @@
 // follow screen and the entry point of the page (showFollow).
 // -----------------------------------------------------------------------------
 
-import { api, emptyState, errorBox, extLink, formatDate, h, loading, notify, notifyError, setView } from '../ui.js';
+import { api, emptyState, errorBox, extLink, formatDate, h, keepFocus, loading, navId, notify, notifyError, setView } from '../ui.js';
 import { fmtTime } from './shared.js';
 import { serviceProblem } from './services.js';
 import { follow, renderFollow } from './follow.js';
@@ -14,17 +14,53 @@ let stream = null; // EventSource of the follow screen
 let devStream = null; // EventSource of the "Développement" tab
 let devWanted = null; // integration of the "Développement" tab shown (stream cut while the page is hidden)
 
+// Live streams cut (server restarted, network lost): a notice until they are back.
+// The browser reconnects by itself; a stream closed for good asks for a reload.
+const lostStreams = new Set();
+let lostNotice = null;
+
+function showLost() {
+  const closed = [...lostStreams].some((s) => s.readyState === EventSource.CLOSED);
+  const text = closed ? 'Connexion en direct perdue : rechargez la page.' : 'Connexion en direct perdue, reconnexion…';
+  if (!lostStreams.size) {
+    lostNotice?.remove();
+    lostNotice = null;
+  } else if (!lostNotice?.isConnected) {
+    lostNotice = notify(text, { tone: 'warn', sticky: true });
+  } else {
+    lostNotice.querySelector('.toast-text').textContent = text;
+  }
+}
+
+function watchStream(source) {
+  source.addEventListener('error', () => {
+    lostStreams.add(source);
+    showLost();
+  });
+  source.addEventListener('open', () => {
+    lostStreams.delete(source);
+    showLost();
+  });
+  return source;
+}
+
+function endStream(source) {
+  source.close();
+  lostStreams.delete(source);
+  showLost();
+}
+
 export function closeDevStream({ keep = false } = {}) {
   if (!keep) devWanted = null;
   if (devStream) {
-    devStream.close();
+    endStream(devStream);
     devStream = null;
   }
 }
 
 export function closeStream() {
   if (stream) {
-    stream.close();
+    endStream(stream);
     stream = null;
   }
   closeDevStream();
@@ -90,7 +126,7 @@ async function devAction(path, body, button) {
 /** Message box: created once, so a draft survives the live refreshes. */
 function composeCard() {
   if (follow.compose) return follow.compose;
-  const text = h('textarea', { rows: 3, placeholder: 'Votre message à Claude (posté dans l’issue avec @claude)' });
+  const text = h('textarea', { rows: 3, placeholder: 'Votre message à Claude (posté dans l’issue avec @claude)', 'aria-label': 'Message à Claude' });
   const send = h(
     'button',
     {
@@ -373,7 +409,8 @@ export function renderDev() {
       : h('p', { class: 'muted' }, 'Rien pour l’instant.'),
   );
 
-  el.replaceChildren(
+  // The message box is moved, not rebuilt: a message being typed keeps its focus and caret.
+  keepFocus(() => el.replaceChildren(
     ...alerts,
     autopilotLine(follow.integ?.autopilot?.last),
     featuresRequestLine(follow.integ),
@@ -385,7 +422,7 @@ export function renderDev() {
       h('div', { class: 'dev-col' }, prCard, commitsCard, activityCard),
     ),
     h('p', { class: 'muted small', id: 'dev-stamp' }, `Mis à jour à ${fmtTime(snap.updatedAt)} · GitHub est relu toutes les 20 s, seulement quand cette page est ouverte et visible.`),
-  );
+  ));
   return el;
 }
 
@@ -393,7 +430,7 @@ export function openDevStream(id) {
   devWanted = id;
   // Hidden page (another tab, minimized window): GitHub is not read for nobody.
   if (devStream || document.hidden) return;
-  devStream = new EventSource(`api/launches/${encodeURIComponent(id)}/dev/events`);
+  devStream = watchStream(new EventSource(`api/launches/${encodeURIComponent(id)}/dev/events`));
   devStream.addEventListener('dev', (e) => {
     follow.dev = JSON.parse(e.data);
     follow.devError = null;
@@ -402,6 +439,11 @@ export function openDevStream(id) {
   devStream.addEventListener('dev-ping', (e) => {
     const { updatedAt } = JSON.parse(e.data);
     if (follow.dev) follow.dev.updatedAt = updatedAt;
+    // GitHub answered again (nothing new): the « n’a pas répondu » warning goes.
+    if (follow.devError) {
+      follow.devError = null;
+      if (follow.tab === 'dev') renderDev();
+    }
     const stamp = document.getElementById('dev-stamp');
     if (stamp) stamp.firstChild.textContent = `Mis à jour à ${fmtTime(updatedAt)} · GitHub est relu toutes les 20 s, seulement quand cette page est ouverte et visible.`;
   });
@@ -419,6 +461,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 export async function showFollow(id, tab) {
+  const nav = navId();
   closeStream();
   if (follow.integ?.id !== id) {
     follow.open = new Set();
@@ -431,16 +474,20 @@ export async function showFollow(id, tab) {
     setView(loading());
   }
   follow.tab = tab === 'dev' ? 'dev' : 'lancement';
+  let integ;
   try {
-    follow.integ = await api(`launches/${encodeURIComponent(id)}`);
+    integ = await api(`launches/${encodeURIComponent(id)}`);
   } catch (err) {
-    setView(errorBox(err.message), h('a', { class: 'button', href: '#/mes-integrations' }, 'Mes intégrations'));
+    if (nav === navId()) setView(errorBox(err.message), h('a', { class: 'button', href: '#/mes-integrations' }, 'Mes intégrations'));
     return;
   }
+  // Another page opened meanwhile: nothing drawn, no stream opened.
+  if (nav !== navId()) return;
+  follow.integ = integ;
   renderFollow();
 
   if (stream) return;
-  stream = new EventSource(`api/launches/${encodeURIComponent(id)}/events`);
+  stream = watchStream(new EventSource(`api/launches/${encodeURIComponent(id)}/events`));
   stream.addEventListener('launch', (e) => {
     follow.integ = JSON.parse(e.data);
     for (const step of follow.integ.stepList) if (step.status !== 'running') delete follow.live[step.id];

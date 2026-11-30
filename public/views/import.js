@@ -2,7 +2,7 @@
 // « Mes intégrations »: the import panel (repositories, invitations).
 // -----------------------------------------------------------------------------
 
-import { api, emptyState, errorBox, extLink, formatDate, h, icon, loading, notify, notifyError } from '../ui.js';
+import { api, emptyState, errorBox, extLink, formatDate, h, icon, loading, navId, notify, notifyError } from '../ui.js';
 import { fmtTime, normalize } from './shared.js';
 import { mine } from './mine-list.js';
 import { loadInvitations, showMine } from './mine.js';
@@ -13,17 +13,46 @@ const IMPORT_TABS = {
   invites: { label: 'Invitations', path: 'import/invitations' },
 };
 
-export function closeImport() {
-  document.getElementById('import-drawer')?.remove();
-  document.getElementById('import-button')?.setAttribute('aria-expanded', 'false');
-  document.removeEventListener('keydown', importEscape);
+/** Closes the panel. `focusBack`: closed by the user, the focus goes back to « Importer ». */
+export function closeImport({ focusBack = false } = {}) {
+  const drawer = document.getElementById('import-drawer');
+  drawer?.remove();
+  const trigger = document.getElementById('import-button');
+  trigger?.setAttribute('aria-expanded', 'false');
+  document.removeEventListener('keydown', importKeys);
+  if (drawer && focusBack) trigger?.focus();
 }
 
-function importEscape(e) {
-  if (e.key === 'Escape') closeImport();
+const closeByUser = () => closeImport({ focusBack: true });
+
+/** Modal panel: Escape closes it, Tab stays inside it. */
+function importKeys(e) {
+  if (e.key === 'Escape') {
+    if (document.querySelector('dialog[open]')) return; // a confirmation over the panel: closed first
+    closeByUser();
+    return;
+  }
+  if (e.key !== 'Tab') return;
+  const panel = document.querySelector('#import-drawer .drawer');
+  if (!panel) return;
+  const items = [...panel.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => !el.disabled && el.getClientRects().length);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!panel.contains(document.activeElement)) {
+    e.preventDefault();
+    first.focus();
+  } else if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
 }
 
-window.addEventListener('hashchange', closeImport);
+window.addEventListener('hashchange', () => closeImport());
 
 /**
  * « Importer des dépôts existants », in a panel on the right over the page:
@@ -32,7 +61,7 @@ window.addEventListener('hashchange', closeImport);
  */
 export function showImport(tab) {
   if (document.getElementById('import-drawer')) {
-    if (typeof tab !== 'string') return closeImport();
+    if (typeof tab !== 'string') return closeByUser();
     document.querySelector(`#import-drawer [data-tab="${tab}"]`)?.click();
     return;
   }
@@ -50,7 +79,7 @@ export function showImport(tab) {
   const drawer = h(
     'div',
     { id: 'import-drawer', class: 'drawer-layer' },
-    h('div', { class: 'drawer-backdrop', onclick: closeImport }),
+    h('div', { class: 'drawer-backdrop', onclick: closeByUser }),
     h(
       'aside',
       { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'import-title' },
@@ -59,7 +88,7 @@ export function showImport(tab) {
         { class: 'drawer-head' },
         h('div', { class: 'import-head' },
           h('h2', { id: 'import-title' }, 'Importer des dépôts'),
-          h('button', { class: 'button small icon-button', type: 'button', 'aria-label': 'Fermer', onclick: closeImport }, icon('close'))),
+          h('button', { class: 'button small icon-button', type: 'button', 'aria-label': 'Fermer', onclick: closeByUser }, icon('close'))),
         h('p', { class: 'muted small' }, 'Intégrations Gladys pas encore suivies ici. Après l’import : Demander à Claude, Terminer, publication et forum.'),
         h('div', { class: 'import-tabs', role: 'tablist' }, tabButtons),
       ),
@@ -67,7 +96,7 @@ export function showImport(tab) {
     ),
   );
   document.body.append(drawer);
-  document.addEventListener('keydown', importEscape);
+  document.addEventListener('keydown', importKeys);
   select(typeof tab === 'string' ? tab : mine.importTab ?? 'owner');
   tabButtons.find((b) => b.dataset.tab === mine.importTab)?.focus();
   // Counts on the tabs, even for the ones not open.
@@ -206,24 +235,30 @@ function importChooser(found, refresh) {
     oninput: (e) => {
       const q = normalize(e.target.value.trim());
       for (const b of boxes) b.input.closest('li').hidden = Boolean(q) && !normalize(`${b.c.displayName} ${b.c.owner}/${b.c.repoName}`).includes(q);
+      refreshLabel();
     },
   });
   const secret = h('input', { type: 'checkbox' });
   const go = h('button', { class: 'button button-primary', type: 'button' }, icon('download'), h('span', {}, ''));
   const goText = go.lastChild;
   const counter = h('span', { class: 'muted small' });
+  const shown = (b) => !b.input.closest('li')?.hidden;
   const refreshLabel = () => {
     const n = boxes.filter((b) => b.input.checked).length;
+    // Checked rows hidden by the filter are imported too: said, never a surprise.
+    const hiddenChecked = boxes.filter((b) => b.input.checked && !shown(b)).length;
     goText.textContent = n ? `Importer ${n > 1 ? `les ${n} dépôts` : 'le dépôt'}` : 'Rien de coché';
-    counter.textContent = `${n} / ${boxes.length} coché${n > 1 ? 's' : ''}`;
+    counter.textContent = `${n} / ${boxes.length} coché${n > 1 ? 's' : ''}${hiddenChecked ? ` (dont ${hiddenChecked} masqué${hiddenChecked > 1 ? 's' : ''} par le filtre)` : ''}`;
     go.disabled = !n;
   };
+  // « Tout cocher » / « Tout décocher »: the rows shown by the filter only.
   const checkAll = (value) => () => {
-    for (const b of boxes) b.input.checked = value;
+    for (const b of boxes) if (shown(b)) b.input.checked = value;
     refreshLabel();
   };
   for (const b of boxes) b.input.addEventListener('change', refreshLabel);
   go.addEventListener('click', async () => {
+    const nav = navId();
     const repos = boxes.filter((b) => b.input.checked).map((b) => `${b.c.owner}/${b.c.repoName}`);
     go.disabled = true;
     for (const b of boxes) b.input.disabled = true;
@@ -257,6 +292,8 @@ function importChooser(found, refresh) {
       ].join('\n'),
       { title: 'Import', tone: errors ? 'warn' : 'ok' },
     );
+    // Another page opened during the import (the panel closed with it): the result is in the notice only.
+    if (nav !== navId()) return;
     closeImport();
     showMine();
   });

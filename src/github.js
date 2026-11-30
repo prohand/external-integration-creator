@@ -686,8 +686,10 @@ export class GitHub {
     );
     if (status === 404) return null;
     if (data?.encoding === 'base64') return Buffer.from(data.content, 'base64').toString('utf8');
-    if (typeof data?.content === 'string') return data.content;
-    // Files over 1 MB: download_url.
+    // Files over 1 MB: GitHub answers encoding « none » and an empty content (not the
+    // file's): read through download_url.
+    const tooBig = data?.encoding === 'none' || (data?.content === '' && Number(data?.size) > 0);
+    if (!tooBig && typeof data?.content === 'string') return data.content;
     if (data?.download_url) {
       return (await this.request('GET', data.download_url, { raw: true, accept: '*/*' })).data;
     }

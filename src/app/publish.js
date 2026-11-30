@@ -101,10 +101,23 @@ export function installPublish(app) {
     { role: 'admin' },
   );
 
+  // Publications between their checks and their start: two clicks (or the button and the
+  // automatic publication) at once start one publication, never reset a running one.
+  const starting = new Set();
+
   /** « Publier » (button, or automatic once the pull request is merged). */
   async function startPublication(integ) {
     if (runner.active.has(integ.id)) throw new ApiError(409, 'Le lancement est encore en cours.');
-    if (publisher.active.has(integ.id)) throw new ApiError(409, 'La publication est déjà en cours.');
+    if (publisher.active.has(integ.id) || starting.has(integ.id)) throw new ApiError(409, 'La publication est déjà en cours.');
+    starting.add(integ.id);
+    try {
+      await startPublicationChecked(integ);
+    } finally {
+      starting.delete(integ.id);
+    }
+  }
+
+  async function startPublicationChecked(integ) {
     const launch = runner.summary(integ).status;
     if (!['done', 'warning'].includes(launch)) {
       throw new ApiError(409, 'Le lancement doit être terminé avant de publier (voir les étapes en erreur).');

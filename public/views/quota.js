@@ -5,7 +5,7 @@
 // quotas from GitHub's answers).
 // -----------------------------------------------------------------------------
 
-import { api, h } from '../ui.js';
+import { api, h, isLoggedOut } from '../ui.js';
 import { state } from './shared.js';
 
 export const num = (n) => Number(n ?? 0).toLocaleString('fr-FR');
@@ -159,11 +159,13 @@ export function openQuotaPop() {
 
 /** Reads the quotas now, then every minute. */
 export async function loadQuota() {
+  if (isLoggedOut()) return; // read again at the next login
   try {
     state.quota = await api('quota');
   } catch {
     // the app itself out of reach: the next read says it
   }
+  if (isLoggedOut()) return;
   renderGauge();
   for (const fn of listeners) fn();
   clearTimeout(timer);
