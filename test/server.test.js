@@ -127,12 +127,13 @@ test('failures are limited per key, globally, and the tracked keys are capped', 
   assert.equal(limiter.blocked('ip-b'), false);
   limiter.fail('ip-c');
   limiter.fail('ip-d');
-  assert.equal(limiter.blocked('ip-new'), true, 'every key is slowed down past the global limit');
+  assert.equal(limiter.overGlobal(), true, 'past the global limit: logins are slowed down');
+  assert.equal(limiter.blocked('ip-new'), false, 'never a hard block for everybody');
   limiter.fail('ip-e');
   assert.ok(limiter.tracked() <= 3, 'memory stays bounded');
   t = 2000; // window over
   assert.equal(limiter.blocked('ip-a'), false);
-  assert.equal(limiter.blocked('ip-new'), false);
+  assert.equal(limiter.overGlobal(), false);
 });
 
 test('DNS rebinding: unknown host names are refused', async () => {
