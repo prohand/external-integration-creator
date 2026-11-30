@@ -133,7 +133,7 @@ export function installLaunches(app) {
 
   function batchView(batch) {
     const integrations = db.read().integrations;
-    return {
+    const view = {
       ...batch,
       launches: batch.ids.map((id) => {
         const integ = integrations.find((i) => i.id === id);
@@ -150,9 +150,27 @@ export function installLaunches(app) {
           publish: { status: publisher.summary(integ).status },
           release: integ.release ? { version: integ.release.version } : null,
           simulate: Boolean(integ.simulate),
+          // Release message on the forum (one for the whole batch), and the « Security alerts » reminder.
+          released: integ.release && integ.forum?.released?.version === integ.release.version ? { url: integ.forum.released.url ?? null } : null,
+          watchPending: needsWatchReminder(integ),
+          // For « Claude arrêté » (same fields as in Mes intégrations).
+          autopilot: integ.autopilot?.last ? { last: { outcome: integ.autopilot.last.outcome } } : null,
         };
       }),
     };
+    // After the launches: how many are out, and the release message of the batch.
+    const real = view.launches.filter((l) => !l.simulate && !['gone', 'waiting'].includes(l.status) && l.status !== 'error');
+    const published = real.filter((l) => l.release).length;
+    view.progress = {
+      total: real.length,
+      published,
+      left: real.filter((l) => !l.release).map((l) => l.displayName),
+      stopped: real.filter((l) => !l.release && l.autopilot?.last?.outcome === 'claude-stopped').map((l) => l.displayName),
+      // posted: every one announced; ready: all out, not posted yet; waiting: one at least not out.
+      releaseMessage: !real.length ? null : published < real.length ? 'waiting' : real.every((l) => l.released) ? 'posted' : 'ready',
+      releaseUrl: real.find((l) => l.released?.url)?.released.url ?? null,
+    };
+    return view;
   }
 
   /** Posts a batched announcement with the person's forum account. */

@@ -371,6 +371,7 @@ Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez 
 - **Avant les lancements**, un seul message « Je prends : » avec la liste est posté dans le sujet du forum (case cochée par défaut en mode automatique, compte du forum connecté). Les noms sont vérifiés d'abord : si l'un est déjà pris, rien n'est lancé ni annoncé. Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
 - La case **Confier à Claude** peut être décochée : avec Claude, les dépôts sont développés en même temps, ce qui consomme vite les limites de l'abonnement.
 - La page du lot montre l'avancement ; les lots récents sont listés dans **Mes intégrations**. Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
+- Après les lancements, la page du lot suit les **publications** (« 4 / 5 publiées », ce qui reste, **Claude arrêté** s'il le faut) et le **message de sortie** sur le forum : un seul pour tout le lot, quand la dernière est publiée. Dans **Lots récents**, le badge dit « 4 / 5 publiées » tant que tout n'est pas sorti, puis « Tout publié ».
 
 ---
 

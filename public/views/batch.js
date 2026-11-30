@@ -4,9 +4,37 @@
 
 import { api, errorBox, extLink, formatDate, h, loading, pageHead, setView } from '../ui.js';
 import { OVERALL_LABELS, phaseBadge, statusBadge } from './shared.js';
+import { claudeStopped } from './mine-list.js';
 import { closeStream } from './dev.js';
 
 // --- my integrations ---------------------------------------------------------------------
+
+/** Where the batch stands after its launches: development, publications, release message. */
+function stageAlert(batch, progress) {
+  if (batch.status !== 'done') return h('div', { class: 'alert alert-info' }, 'Lancements en cours…');
+  if (batch.simulate) return h('div', { class: 'alert alert-ok' }, 'Simulation terminée : rien n’a été créé ni posté.');
+  if (!progress?.total) return h('div', { class: 'alert alert-warn' }, 'Aucun lancement réussi dans ce lot.');
+  const mine = h('a', { href: '#/mes-integrations' }, 'Mes intégrations');
+  if (progress.releaseMessage === 'waiting') {
+    return h('div', { class: 'alert alert-info' },
+      h('strong', {}, `${progress.published} sur ${progress.total} publiée${progress.published > 1 ? 's' : ''}. `),
+      `Reste : ${progress.left.join(', ')}. `,
+      progress.stopped?.length
+        ? [h('strong', {}, `Claude s’est arrêté sur ${progress.stopped.join(', ')}`), ' : à relancer depuis ', mine, '. ']
+        : 'Claude y travaille. ',
+      'Le message de sortie sur le forum attend tout le lot : un seul message quand la dernière sera publiée.');
+  }
+  if (progress.releaseMessage === 'posted') {
+    return h('div', { class: 'alert alert-ok' },
+      h('strong', {}, 'Tout le lot est publié. '),
+      'Sorties annoncées sur le forum',
+      progress.releaseUrl ? [' : ', extLink(progress.releaseUrl, 'voir le message')] : '',
+      '.');
+  }
+  return h('div', { class: 'alert alert-ok' },
+    h('strong', {}, 'Tout le lot est publié. '),
+    'Le message de sortie sur le forum est prêt : il part tout seul en mode automatique, sinon depuis ', mine, '.');
+}
 
 /** A batch: its launches one after the other, then the forum message. */
 export async function showBatch(id) {
@@ -17,6 +45,8 @@ export async function showBatch(id) {
   const render = (batch) => {
     const finished = batch.launches.filter((l) => !['waiting', 'running'].includes(l.status)).length;
     const forum = batch.forum;
+    const progress = batch.progress;
+    const watchLeft = batch.status === 'done' && !batch.simulate ? batch.launches.filter((l) => l.watchPending).length : 0;
     setView(
       pageHead({
         back: { href: '#/mes-integrations', label: 'Mes intégrations' },
@@ -24,28 +54,31 @@ export async function showBatch(id) {
         intro: `Lancé le ${formatDate(batch.createdAt)}${batch.launchedBy && !batch.launchedBy.virtual ? ` par ${batch.launchedBy.username}` : ''}. Les lancements se font l’un après l’autre.`,
       }),
       h('div', { class: 'step-progress' },
-        h('progress', { max: batch.launches.length, value: finished, 'aria-label': 'Avancement du lot' }),
+        h('progress', { max: batch.launches.length, value: finished, 'aria-label': 'Lancements du lot' }),
         h('span', { class: 'muted small' }, `${finished} / ${batch.launches.length} lancements terminés`)),
+      batch.status === 'done' && progress?.total
+        ? h('div', { class: 'step-progress' },
+            h('progress', { max: progress.total, value: progress.published, 'aria-label': 'Publications du lot' }),
+            h('span', { class: 'muted small' }, `${progress.published} / ${progress.total} publiée${progress.published > 1 ? 's' : ''}`))
+        : null,
       h('ul', { class: 'mine' }, batch.launches.map((l) =>
         h('li', { class: 'mine-item' },
           h('span', { class: 'mine-avatar', 'aria-hidden': 'true' }, (l.displayName || '?').trim().charAt(0).toUpperCase()),
           h('div', { class: 'mine-main' },
             l.status === 'gone' ? h('span', { class: 'mine-name' }, l.displayName) : h('a', { href: `#/suivi/${l.id}`, class: 'mine-name' }, l.displayName),
             h('span', { class: 'muted small' }, l.message ?? l.repo ?? '')),
-          ['waiting', 'gone'].includes(l.status) ? statusBadge(l.status, labels) : phaseBadge(l)))),
+          h('div', { class: 'mine-state' },
+            ['waiting', 'gone'].includes(l.status) ? statusBadge(l.status, labels) : phaseBadge(l),
+            claudeStopped(l) ? h('span', { class: 'badge st st-error', title: 'Claude s’est arrêté : « Relancer Claude » sur sa page de suivi ou dans Mes intégrations.' }, 'Claude arrêté') : null)))),
       forum?.status === 'posted'
         ? h('div', { class: 'alert alert-ok' }, `Message « Je prends : » posté sur le forum avant les lancements, pour ${forum.count} intégration${forum.count > 1 ? 's' : ''} : `, extLink(forum.url, `message n° ${forum.postNumber}`))
         : forum
           ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, forum.message, ' ', h('a', { href: '#/mes-integrations' }, 'Mes intégrations'))
           : null,
-      batch.status !== 'done'
-        ? h('div', { class: 'alert alert-info' }, 'Lancements en cours…')
-        : h('div', { class: 'alert alert-ok' }, batch.simulate
-            ? 'Simulation terminée : rien n’a été créé ni posté.'
-            : 'Lancements terminés : Claude développe maintenant chaque intégration (voir le badge de chacune), puis vient la publication.'),
-      batch.status === 'done' && !batch.simulate
+      stageAlert(batch, progress),
+      watchLeft
         ? h('div', { class: 'alert alert-info' },
-            'Pensez à activer les alertes de sécurité (Watch → Custom → Security alerts) sur les nouveaux dépôts : la liste est dans ',
+            `Alertes de sécurité à activer à la main (Watch → Custom → Security alerts) sur ${watchLeft} dépôt${watchLeft > 1 ? 's' : ''} du lot : la liste est dans `,
             h('a', { href: '#/mes-integrations' }, 'Mes intégrations'), '.')
         : null,
     );

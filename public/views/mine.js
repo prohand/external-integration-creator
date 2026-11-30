@@ -90,7 +90,7 @@ export async function showMine() {
             h('span', { class: 'list-main' },
               h('a', { href: `#/lot/${b.id}` }, `Lot de ${b.launches.length} : ${b.launches.map((l) => l.displayName).join(', ')}`),
               h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ' · simulation' : ''}`)),
-            statusBadge(b.status === 'done' ? 'done' : 'running', OVERALL_LABELS)))))
+            batchBadge(b)))))
     : null;
   const refilter = () => {
     mine.page = 0;
@@ -353,6 +353,15 @@ async function renderForumBatch() {
   mine.todo.waiting = info.release.pending.filter((p) => p.waiting);
   mine.todo.auto = info.auto;
   updateTodo();
+}
+
+/** « Lancements en cours », « 4 / 5 publiées », « Tout publié » (not « Terminé » while some are in development). */
+function batchBadge(b) {
+  if (b.status !== 'done') return statusBadge('running', { running: 'Lancements en cours' });
+  const p = b.progress;
+  if (b.simulate || !p?.total) return statusBadge('done', OVERALL_LABELS);
+  if (p.published < p.total) return h('span', { class: 'badge st st-running', title: `Reste : ${p.left.join(', ')}` }, `${p.published} / ${p.total} publiée${p.published > 1 ? 's' : ''}`);
+  return statusBadge('done', { done: 'Tout publié' });
 }
 
 /** « leur lot (2 sur 5 sorties) », or « leurs lots » when they belong to several. */
