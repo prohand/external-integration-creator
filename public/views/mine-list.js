@@ -321,9 +321,11 @@ function mineRow(integ) {
         { class: 'mine-actions' },
         finish,
         askButton,
-        h('a', { href: `#/suivi/${integ.id}` }, 'Suivi'),
-        repoUrl && !integ.simulate ? h('a', { href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
-        forget,
+        // Links kept together: below the button when the column is narrow.
+        h('span', { class: 'mine-links' },
+          h('a', { href: `#/suivi/${integ.id}` }, 'Suivi'),
+          repoUrl && !integ.simulate ? h('a', { href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
+          forget),
       ),
     ),
   );

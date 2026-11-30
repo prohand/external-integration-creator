@@ -91,9 +91,9 @@ export async function showMine() {
   };
   const search = h('input', {
     type: 'search',
-    placeholder: 'Rechercher (nom, dépôt, personne…)',
+    placeholder: 'Nom, dépôt, personne…',
     value: mine.search,
-    'aria-label': 'Rechercher',
+    'aria-label': 'Rechercher par nom, dépôt ou personne',
     oninput: (e) => {
       mine.search = e.target.value;
       refilter();
