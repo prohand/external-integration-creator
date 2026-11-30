@@ -370,6 +370,7 @@ Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez 
 
 - Tout est vérifié avant de commencer (idées encore libres, noms de dépôts) : si une idée pose problème, rien n'est créé.
 - Les lancements se font **l'un après l'autre** (pour ménager les limites de GitHub), chacun avec les mêmes étapes qu'un lancement normal.
+- **Avant de lancer**, chaque idée est vérifiée comme un lancement seul. Si l'une a quelque chose à voir (nom déjà pris, **intégration proche** de même marque ou même sigle, message du forum qui la cite), une fenêtre liste les idées avec ce qui a été trouvé : celles-là sont décochées, on coche celles à lancer quand même.
 - **Avant les lancements**, un seul message « Je prends : » avec la liste est posté dans le sujet du forum (case cochée par défaut en mode automatique, compte du forum connecté). Les noms sont vérifiés d'abord : si l'un est déjà pris, rien n'est lancé ni annoncé. Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
 - La case **Confier à Claude** peut être décochée : avec Claude, les dépôts sont développés en même temps, ce qui consomme vite les limites de l'abonnement.
 - La page du lot montre l'avancement ; les lots récents sont listés dans **Mes intégrations**. Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
@@ -411,6 +412,8 @@ La page **Mes intégrations** montre :
 - **Dépôt supprimé** quand GitHub ne trouve plus le dépôt (404) : le même bouton le retire de la liste.
 - avec des centaines de dépôts, la lecture se fait **en arrière-plan** : la page montre tout de suite ce qui est connu, puis se complète (« lecture des dépôts sur GitHub : 340 / 1131 » en haut), vos dépôts d'abord. La lecture avance par paquets de 20 dépôts (1 appel GraphQL pour leurs manifestes, puis le reste) : les lignes se remplissent au fur et à mesure. Les derniers résultats sont **gardés sur disque** (`features-cache.json` dans `/data`, enregistré toutes les 30 secondes pendant la lecture) : après un redémarrage ou une mise à jour, la liste s'affiche aussitôt, puis se met à jour. Les journaux du serveur disent où en est une longue lecture (« Mes intégrations : 340 / 1131 dépôts lus »).
 - **Claude arrêté** quand la fin automatique a vu Claude s'arrêter sur une erreur, ou après 3 relances sans finir : il n'avance plus tout seul. Le bouton **Relancer Claude** de la ligne lui demande de reprendre ; l'onglet **Claude arrêté** et une ligne de **À faire** les regroupent (sans appel GitHub de plus : c'est le dernier passage de la fin automatique).
+
+**Intégrations proches** : la vérification du nom (lancement, lot) cherche aussi une intégration déjà faite ou en cours **de même marque ou de même sigle**, sous un autre nom (« DSMR Reader » / « DSMR Smart Meter », « Engie France » / « ENGIE Belgium ») : un mot rare dans le tracker et le store, pas un mot courant (« google », « météo », « smart »…). Ce n'est pas un blocage : un avertissement à vérifier avant de lancer.
 
 **Branches ouvertes** : dans **À faire**, « N branches à trier » ouvre la liste des branches de chaque dépôt (sauf la branche principale), avec leur état :
 

@@ -125,8 +125,8 @@ export function renderChecks(checks) {
     checks.map((c) =>
       h(
         'li',
-        { class: `check check-${c.ok === true ? 'ok' : c.ok === false ? 'ko' : 'unknown'}` },
-        h('span', { class: 'check-icon', 'aria-hidden': 'true' }, CHECK_ICONS[String(c.ok)]),
+        { class: `check check-${c.warn ? 'warn' : c.ok === true ? 'ok' : c.ok === false ? 'ko' : 'unknown'}` },
+        h('span', { class: 'check-icon', 'aria-hidden': 'true' }, c.warn ? '!' : CHECK_ICONS[String(c.ok)]),
         h('strong', {}, c.label),
         ' ',
         h('span', {}, c.message),
