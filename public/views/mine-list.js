@@ -46,6 +46,11 @@ const FEATURE_LABELS = {
   translations: ['Langues DE/ES', 'traductions allemand et espagnol'],
 };
 
+/** Launched here and not published yet: first development (Claude still works in the repository). */
+export function firstDevelopment(integ) {
+  return !integ.release && !integ.imported;
+}
+
 /**
  * Something missing that a request to Claude should add: published, or imported (not
  * developed from here). Launched here and not published yet: Claude is still on its first

@@ -4,7 +4,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, ask, extLink, formatDate, h, isLoggedOut, notify, notifyError } from '../ui.js';
-import { mine } from './mine-list.js';
+import { firstDevelopment, mine } from './mine-list.js';
 import { updateTodo } from './mine.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
@@ -37,9 +37,14 @@ export function branchesReading() {
   return p ? `lecture des branches sur GitHub : ${p.done.toLocaleString('fr-FR')} / ${p.total.toLocaleString('fr-FR')}` : null;
 }
 
-/** Branches to sort out among `list` (the integrations shown): all but those with an open pull request. */
+/**
+ * Branches to sort out among `list` (the integrations shown): all but those with an open
+ * pull request. Never those of an integration in first development (not published yet):
+ * its branches are the work in progress, sorted out once it is published.
+ */
 export function branchesToSort(list) {
-  return list.flatMap((integ) => (mine.branches?.[integ.id]?.branches ?? []).filter((b) => b.state !== 'open').map((b) => ({ integ, b })));
+  return list.filter((integ) => !firstDevelopment(integ))
+    .flatMap((integ) => (mine.branches?.[integ.id]?.branches ?? []).filter((b) => b.state !== 'open').map((b) => ({ integ, b })));
 }
 
 /** « 3 sans pull request · 5 déjà fusionnées · 2 vides » */
@@ -204,6 +209,7 @@ export function renderBranches(list) {
   const host = document.getElementById('branches-detail');
   if (!host) return;
   const repos = list
+    .filter((integ) => !firstDevelopment(integ))
     .map((integ) => ({ integ, data: mine.branches?.[integ.id] }))
     .filter(({ data }) => data?.branches?.length)
     .map(({ integ, data }) => ({ integ, data, toSort: data.branches.filter((b) => b.state !== 'open').length }))
@@ -220,7 +226,8 @@ export function renderBranches(list) {
       h('h2', {}, 'Branches ouvertes sur les dépôts'),
       h('p', { class: 'muted small' },
         'Toutes les branches autres que la branche principale. « Sans pull request » : du travail jamais proposé, à ouvrir en pull request ou à supprimer. ',
-        '« Déjà fusionnée » ou « rien de plus » : la branche peut partir sans rien perdre. Une branche dont la pull request est ouverte ne se supprime pas d’ici.'),
+        '« Déjà fusionnée » ou « rien de plus » : la branche peut partir sans rien perdre. Une branche dont la pull request est ouverte ne se supprime pas d’ici. ',
+        'Les intégrations en premier développement (pas encore publiées) ne sont pas listées : leurs branches sont le travail en cours.'),
       selectionBar(rows),
       repos.map(({ integ, data }) =>
         h('div', { class: 'branches-repo' },
