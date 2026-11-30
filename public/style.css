@@ -3133,6 +3133,10 @@ fieldset > p {
   font-size: 0.9rem;
 }
 
+.toast-action {
+  margin-top: 8px;
+}
+
 .toast-title {
   margin: 0 0 2px;
   font-weight: 600;
@@ -3651,6 +3655,51 @@ fieldset > p {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
   margin-bottom: 1.25rem;
+}
+
+/* A folded block (« Lots récents »): one line closed, its list when opened. */
+.fold {
+  max-width: var(--content);
+  margin-bottom: 1.25rem;
+}
+
+.fold > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary::before {
+  content: '▸';
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.fold[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.fold > .list {
+  width: auto;
+  padding: 0 1rem 0.35rem;
+}
+
+.fold .list-main {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.fold .list-main a {
+  overflow-wrap: anywhere;
 }
 
 .todo-head {
@@ -4361,6 +4410,7 @@ h1 {
 .mine-table-box,
 .todo-box,
 .todo,
+.fold,
 .batch,
 .dev-card,
 .auth-card,

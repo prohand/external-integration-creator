@@ -15,21 +15,22 @@ let devStream = null; // EventSource of the "Développement" tab
 let devWanted = null; // integration of the "Développement" tab shown (stream cut while the page is hidden)
 
 // Live streams cut (server restarted, network lost): a notice until they are back.
-// The browser reconnects by itself; a stream closed for good asks for a reload.
+// The browser reconnects by itself; a stream closed for good has an « Actualiser » button
+// (an installed app has no reload button).
 const lostStreams = new Set();
 let lostNotice = null;
+let lostClosed = false; // what the notice shown says
 
 function showLost() {
   const closed = [...lostStreams].some((s) => s.readyState === EventSource.CLOSED);
-  const text = closed ? 'Connexion en direct perdue : rechargez la page.' : 'Connexion en direct perdue, reconnexion…';
-  if (!lostStreams.size) {
-    lostNotice?.remove();
-    lostNotice = null;
-  } else if (!lostNotice?.isConnected) {
-    lostNotice = notify(text, { tone: 'warn', sticky: true });
-  } else {
-    lostNotice.querySelector('.toast-text').textContent = text;
-  }
+  if (lostStreams.size && lostNotice?.isConnected && closed === lostClosed) return;
+  lostNotice?.remove();
+  lostNotice = null;
+  if (!lostStreams.size) return;
+  lostClosed = closed;
+  lostNotice = closed
+    ? notify('Connexion en direct perdue.', { tone: 'warn', sticky: true, action: { label: 'Actualiser', onclick: () => refreshFollow() } })
+    : notify('Connexion en direct perdue, reconnexion…', { tone: 'warn', sticky: true });
 }
 
 function watchStream(source) {
@@ -459,6 +460,13 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) closeDevStream({ keep: true });
   else if (devWanted && follow.tab === 'dev' && follow.integ?.id === devWanted) openDevStream(devWanted);
 });
+
+/** « Actualiser » of the follow page: read again, the live streams opened again. */
+export function refreshFollow() {
+  if (!follow.integ) return location.reload();
+  closeStream();
+  return showFollow(follow.integ.id, follow.tab);
+}
 
 export async function showFollow(id, tab) {
   const nav = navId();

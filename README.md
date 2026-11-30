@@ -373,12 +373,15 @@ Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez 
 - **Avant de lancer**, chaque idée est vérifiée comme un lancement seul. Si l'une a quelque chose à voir (nom déjà pris, **intégration proche** de même marque ou même sigle, message du forum qui la cite), une fenêtre liste les idées avec ce qui a été trouvé : celles-là sont décochées, on coche celles à lancer quand même.
 - **Avant les lancements**, un seul message « Je prends : » avec la liste est posté dans le sujet du forum (case cochée par défaut en mode automatique, compte du forum connecté). Les noms sont vérifiés d'abord : si l'un est déjà pris, rien n'est lancé ni annoncé. Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
 - La case **Confier à Claude** peut être décochée : avec Claude, les dépôts sont développés en même temps, ce qui consomme vite les limites de l'abonnement.
-- La page du lot montre l'avancement ; les lots récents sont listés dans **Mes intégrations**. Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
+- La page du lot montre l'avancement ; les lots récents sont listés en haut de **Mes intégrations**, sous **À faire** (bloc **Lots récents**, replié : un clic l'ouvre, et le navigateur s'en souvient). Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
+- **Actualiser** (en haut de la page du lot) relit le lot : une fois les lancements terminés, la page ne se relit plus toute seule, alors que les publications continuent.
 - Après les lancements, la page du lot suit les **publications** (« 4 / 5 publiées », ce qui reste, **Claude arrêté** s'il le faut) et le **message de sortie** sur le forum : un seul pour tout le lot, quand la dernière est publiée. Dans **Lots récents**, le badge dit « 4 / 5 publiées » tant que tout n'est pas sorti, puis « Tout publié ».
 
 ---
 
 ## Suivre le développement en direct
+
+**Actualiser** (en haut de la page de suivi) relit l'intégration et rouvre le suivi en direct. Si la connexion en direct est perdue pour de bon, la notification propose le même bouton : pas besoin de recharger la page (pratique dans l'appli installée, qui n'a pas de bouton de rechargement).
 
 L'onglet **Développement** d'une intégration montre ce qui se passe dans le dépôt :
 
@@ -422,6 +425,8 @@ La page **Mes intégrations** montre :
 - **pull request ouverte** : montrée pour mémoire, jamais supprimée d'ici.
 
 **Par lot** : **Supprimer les N sans risque** (dans **À faire**) supprime d'un coup les branches déjà fusionnées ou sans rien de plus que la branche principale. Dans la liste, chaque branche a une case : **Cocher les N sans risque**, puis **Supprimer la sélection** (on peut aussi cocher des branches avec du travail : la confirmation prévient qu'il sera perdu). Juste avant, l'appli relit les branches : une branche dont la pull request est ouverte n'est jamais supprimée, et en « sans risque », une branche qui a reçu du travail entre-temps est gardée. La suppression se fait **sur le serveur, en arrière-plan**, une branche après l'autre (GitHub n'aime pas les rafales) : **À faire** montre l'avancement (« Suppression des branches : 12 / 45 », avec une barre), et les pauses que GitHub demande parfois (« reprise dans 40 s ») sont attendues au lieu de tout arrêter. On peut quitter la page : en revenant, l'avancement est là ; à la fin, le résultat (supprimées, gardées et pourquoi).
+
+Les intégrations en **premier développement** (lancées ici, pas encore publiées) ne sont pas comptées ni listées : leurs branches sont le travail en cours de Claude. Elles apparaissent une fois l'intégration publiée.
 
 La branche principale ne se supprime jamais. Les branches sont lues **ensemble** avec GraphQL (1 appel pour 20 dépôts, quota GraphQL à part), 30 par dépôt au plus, gardées 30 minutes (**Actualiser** relit tout). Avec des centaines de dépôts, la lecture se fait en arrière-plan (« lecture des branches sur GitHub : 340 / 1131 » dans **À faire**) ; les dernières branches lues sont gardées sur disque (`branches-cache.json` dans `/data`) : après un redémarrage, elles s'affichent aussitôt. Ensuite, un dépôt n'est **relu que s'il a reçu une poussée** depuis la dernière lecture (sa date est demandée à GitHub : 1 appel GraphQL léger pour 50 dépôts) ; une relecture complète reste faite une fois par jour. Pareil pour **Mes intégrations**. Chaque suppression est notée dans le journal d'audit.
 
