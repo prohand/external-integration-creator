@@ -132,7 +132,7 @@ test('wrong code, cancel, failed download: error shown, folder deleted', { skip:
   }
 });
 
-test('shared token: administrators only, one generation at a time', { skip: !hasScript && 'util-linux script missing' }, async () => {
+test('accounts on: no common token generated; one generation at a time', { skip: !hasScript && 'util-linux script missing' }, async () => {
   const { app, admin } = await setup();
   try {
     await admin('POST', 'users', { username: 'bob', role: 'member', password: 'temporary-password-1' });
@@ -141,14 +141,19 @@ test('shared token: administrators only, one generation at a time', { skip: !has
     await bob('POST', 'account/password', { current: 'temporary-password-1', password: 'a fresh secret phrase' });
     assert.equal((await bob('POST', 'claude-token/generate', { target: 'shared' })).status, 403);
 
-    await admin('POST', 'claude-token/generate', { target: 'shared' });
+    const common = await admin('POST', 'claude-token/generate', { target: 'shared' });
+    assert.equal(common.status, 409);
+    assert.match(common.body.error, /Plus de jeton Claude commun/);
+
+    await admin('POST', 'claude-token/generate', { target: 'personal' });
     assert.equal((await bob('POST', 'claude-token/generate', { target: 'personal' })).status, 409, 'one at a time');
     assert.equal((await bob('GET', 'claude-token/generate')).body.busy, true);
     await until(admin, (b) => b.state === 'waiting_code');
     await admin('POST', 'claude-token/generate/code', { code: 'good-code#123' });
     await until(admin, (b) => b.state === 'done');
-    assert.equal((await admin('GET', 'settings')).body.claudeTokenSet, true, 'saved as the shared token');
-    assert.equal((await bob('GET', 'status')).body.claudeTokenSource, 'shared');
+    assert.equal((await admin('GET', 'settings')).body.claudeTokenSet, false, 'never saved as a common token');
+    assert.equal((await admin('GET', 'status')).body.claudeTokenSource, 'personal');
+    assert.equal((await bob('GET', 'status')).body.claudeTokenSource, null, 'the token of one person is not used by another');
   } finally {
     await app.close();
   }

@@ -258,7 +258,7 @@ export async function showSettings() {
     }),
     statTiles([
       { label: 'Jeton GitHub commun', value: settings.githubTokenSet ? 'Réglé' : 'Non réglé', tone: settings.githubTokenSet ? 'ok' : undefined },
-      { label: 'Jeton Claude commun', value: settings.claudeTokenSet ? 'Réglé' : 'Non réglé', tone: settings.claudeTokenSet ? 'ok' : undefined },
+      authDisabled() ? { label: 'Jeton Claude', value: settings.claudeTokenSet ? 'Réglé' : 'Non réglé', tone: settings.claudeTokenSet ? 'ok' : undefined } : null,
       { label: 'Mode simulation', value: s.dryRun ? 'Oui' : 'Non', tone: s.dryRun ? 'warn' : undefined, hint: s.dryRun ? 'DRY_RUN : rien n’est créé' : null },
       s.backup
         ? {
@@ -286,7 +286,7 @@ export async function showSettings() {
         h('p', { class: 'muted small' },
           authDisabled()
             ? 'Les jetons utilisés par l’appli.'
-            : 'Seulement pour les personnes qui n’ont pas mis leurs jetons dans « Mon compte ». De préférence, chacun met les siens : ses lancements utilisent alors son compte GitHub et son abonnement Claude.'),
+            : 'Le jeton GitHub commun sert aux personnes qui n’ont pas mis le leur dans « Mon compte ». Pour Claude, pas de jeton commun : chacun met le sien.'),
         h('h3', { class: 'settings-sub' }, 'GitHub'),
         secretField(
           'Jeton GitHub commun',
@@ -299,18 +299,26 @@ export async function showSettings() {
           hint: 'Vide = le compte du jeton GitHub utilisé.',
         }),
         h('h3', { class: 'settings-sub' }, 'Claude (abonnement Pro, Max, Team ou Enterprise)'),
-        secretField(
-          'Jeton Claude commun',
-          'claudeToken',
-          settings.claudeTokenSet,
-          `Facultatif. Utilisé pour les personnes sans jeton personnel : il consomme l’abonnement de celui qui l’a créé (« claude setup-token », la ligne qui commence par sk-ant-oat01-). Jamais réaffiché.${settings.claudeTokenHint ? ` Enregistré : ${settings.claudeTokenHint}.` : ''}`,
-          values,
-        ),
-        settings.claudeTokenBadFormat
-          ? h('div', { class: 'alert alert-error' }, `Le jeton commun enregistré (${settings.claudeTokenHint}) n’a pas le format d’un jeton Claude (sk-ant-oat01-…) : remplacez-le.`)
-          : null,
-        admin && settings.claudeTokenSet ? claudeTester({ target: 'shared' }) : null,
-        admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
+        // Accounts on: no Claude token shared between people (each one has their own, Mon compte).
+        authDisabled()
+          ? [
+              secretField(
+                'Jeton Claude',
+                'claudeToken',
+                settings.claudeTokenSet,
+                `Le jeton de votre propre abonnement (« claude setup-token », la ligne qui commence par sk-ant-oat01-). Un abonnement Claude ne se partage pas entre plusieurs personnes. Jamais réaffiché.${settings.claudeTokenHint ? ` Enregistré : ${settings.claudeTokenHint}.` : ''}`,
+                values,
+              ),
+              settings.claudeTokenBadFormat
+                ? h('div', { class: 'alert alert-error' }, `Le jeton enregistré (${settings.claudeTokenHint}) n’a pas le format d’un jeton Claude (sk-ant-oat01-…) : remplacez-le.`)
+                : null,
+              admin && settings.claudeTokenSet ? claudeTester({ target: 'shared' }) : null,
+              admin ? claudeGenerator({ target: 'shared', onDone: () => showSettings() }) : null,
+            ]
+          : h('p', { class: 'alert alert-info small' },
+              'Pas de jeton Claude commun : les conditions d’Anthropic ne permettent pas de partager un abonnement entre plusieurs personnes. Chacun met le jeton de son propre abonnement dans ',
+              h('a', { href: '#/compte' }, 'Mon compte → Claude'),
+              '. Un dépôt qui a encore un ancien jeton commun : « Jeton Claude » dans Mes intégrations le remplace par le vôtre.'),
       ),
       h(
         'fieldset',

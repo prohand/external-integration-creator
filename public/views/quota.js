@@ -58,6 +58,41 @@ export function takeQuotaScroll() {
   return wanted;
 }
 
+/** « à 14:30 », or « mardi à 09:00 » when it is not today. */
+export function resetWhen(iso) {
+  const d = new Date(iso);
+  const today = d.toDateString() === new Date().toDateString();
+  return `${today ? '' : `${d.toLocaleDateString('fr-FR', { weekday: 'long' })} `}à ${hm(iso)}`;
+}
+
+/** « Abonnement de alice » ; the token of Réglages (accounts off) ; a common token of an older version. */
+export const subscriptionName = (s) => (s.shared ? (s.old ? 'Ancien jeton commun' : 'Jeton de Réglages') : `Abonnement de ${s.username ?? '?'}`);
+
+/** Claude subscriptions whose limit is reached (seen by the automatic loops), mine first. */
+export function claudeLimited() {
+  return (state.quota?.claude ?? []).filter((s) => s.limited).sort((a, b) => Number(b.mine) - Number(a.mine));
+}
+
+/** One Claude subscription: limit reached or not, what runs, what waits. */
+function claudeRow(s) {
+  const parts = [
+    s.working ? `${s.working} en cours` : null,
+    s.queued ? `${s.queued} en file` : null,
+    `${s.repos} dépôt${s.repos > 1 ? 's' : ''}`,
+  ].filter(Boolean).join(' · ');
+  return h('div', { class: `quota-row${s.limited ? ' is-low' : ''}` },
+    h('div', { class: 'quota-head' },
+      h('strong', {}, subscriptionName(s), s.mine ? h('span', { class: 'muted small' }, ' (le vôtre)') : null),
+      s.limited
+        ? h('span', { class: 'badge st st-error' }, 'Limite atteinte')
+        : h('span', { class: 'badge st st-done' }, 'Pas de limite vue')),
+    h('p', { class: 'muted small' },
+      s.limited
+        ? `${s.limited.resetAt ? `Reprise ${resetWhen(s.limited.resetAt)}` : 'Heure de reprise inconnue'} · ${s.limited.count} en attente (${s.limited.names.join(', ')}${s.limited.count > s.limited.names.length ? '…' : ''}) · ${parts}`
+        : parts),
+    s.old ? h('p', { class: 'small' }, 'À remplacer : « Jeton Claude » dans Mes intégrations met le vôtre sur ces dépôts.') : null);
+}
+
 /** REST calls short (below the reserve of the automatic loops): { remaining, resetAt }, else null. */
 export function quotaShort() {
   const q = state.quota;
@@ -117,6 +152,12 @@ function fillPop() {
             h('span', { class: 'muted' }, `${num(c.count)}${c.free ? ` (+${num(c.free)} gratuits)` : ''}`))))
         : h('p', { class: 'muted small' }, 'Aucun appel pour l’instant.')),
     h('a', { href: '#/reglages', class: 'small', onclick: () => { scrollWanted = true; closePop(); } }, 'Tout voir dans Réglages →'),
+    q.claude?.length
+      ? h('div', { class: 'quota-pop-claude' },
+          h('strong', {}, 'Abonnements Claude'),
+          q.claude.map(claudeRow),
+          h('p', { class: 'muted small' }, 'Ce que l’appli a vu, sans appel en plus. Le pourcentage utilisé (5 h, semaine) n’est pas lisible avec un jeton « claude setup-token ».'))
+      : null,
   ].filter(Boolean));
 }
 
@@ -141,7 +182,7 @@ function closePop() {
 export function openQuotaPop() {
   if (pop) return closePop();
   const button = document.getElementById('quota');
-  pop = h('div', { class: 'quota-pop', role: 'dialog', 'aria-label': 'Quotas GitHub' });
+  pop = h('div', { class: 'quota-pop', role: 'dialog', 'aria-label': 'Quotas GitHub et abonnements Claude' });
   fillPop();
   document.body.append(pop);
   // Computer: next to the gauge of the menu; phone: under the top bar (CSS).

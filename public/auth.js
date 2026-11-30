@@ -993,9 +993,7 @@ function claudeSection(account, refresh) {
         'Un jeton commence par « sk-ant-oat01- » (la longue ligne affichée à la fin de « claude setup-token ») ; le code affiché après la connexion n’est pas le jeton. Remplacez-le ci-dessous.')
     : account.claudeTokenSet
     ? h('div', { class: 'alert alert-ok' }, `Vos lancements utilisent votre propre abonnement Claude. Jeton enregistré : ${account.claudeTokenHint}.`)
-    : account.sharedClaudeToken
-      ? h('div', { class: 'alert alert-warn' }, 'Aucun jeton personnel : vos lancements utilisent le jeton commun (Réglages), donc l’abonnement de la personne qui l’a créé.')
-      : h('div', { class: 'alert alert-warn' }, 'Aucun jeton : Claude ne travaillera pas sur vos lancements.');
+    : h('div', { class: 'alert alert-warn' }, 'Aucun jeton : Claude ne travaillera pas sur vos lancements. Il n’y a pas de jeton commun : chacun utilise son propre abonnement Claude.');
   return h(
     'div',
     { class: 'mfa-method' },

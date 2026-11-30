@@ -178,6 +178,33 @@ test('Claude stopped by the turn limit: resumed automatically (3 times at most),
   }
 });
 
+test('Claude stopped by the subscription limit: waits for the reset, and « Abonnements Claude » says when', async () => {
+  const world = await startWorld();
+  try {
+    const integ = await launched(world);
+    const repo = world.github.repos.get(REPO);
+    world.github.pushBranch(REPO, BRANCH, ['feat: start'], []);
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    world.github.addRun(REPO, {
+      path: '.github/workflows/claude.yml',
+      conclusion: 'failure',
+      jobs: [{ name: 'claude', conclusion: 'failure', log: `Claude AI usage limit reached|${reset}\n` }],
+    });
+    const comments = repo.comments.length;
+    await world.app.autopilot.checkAll();
+    const saved = world.app.db.read().integrations.find((i) => i.id === integ.id).autopilot;
+    assert.equal(saved.last.outcome, 'claude-limit');
+    assert.equal(saved.limitResetAt, new Date(reset * 1000).toISOString());
+    assert.equal(repo.comments.length, comments, 'not resumed before the reset');
+
+    const { claude } = (await world.call('GET', 'quota')).body;
+    assert.equal(claude.length, 1);
+    assert.deepEqual([claude[0].limited.count, claude[0].limited.resetAt], [1, saved.limitResetAt]);
+  } finally {
+    await world.close();
+  }
+});
+
 test('an old error of the automatic end (rate limit…) is forgotten once a later pass goes through', async () => {
   const world = await startWorld();
   try {

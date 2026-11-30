@@ -58,7 +58,7 @@ Ouvrez ensuite `http://localhost:3000` sur le serveur :
 
 1. **Première installation** : entrez le code affiché dans les journaux, puis créez le compte administrateur (nom + mot de passe de 12 caractères minimum). Le code change à chaque redémarrage tant qu'aucun compte n'existe.
 2. **Double authentification** : elle est obligatoire par défaut. Ajoutez une application d'authentification (QR code) ou une clé d'accès (passkey). Notez les 10 codes de secours affichés.
-3. **Réglages** (jetons communs) ou **Mon compte** (jetons personnels) : collez le jeton GitHub et le jeton Claude (voir plus bas).
+3. **Mon compte** : collez votre jeton GitHub et votre jeton Claude (voir plus bas). Un jeton GitHub commun peut aussi être mis dans **Réglages** ; pour Claude, il n'y a pas de jeton commun.
 
 > **Le port est ouvert sur `127.0.0.1` par défaut** : l'appli ne répond alors qu'au serveur lui-même, pas aux autres postes du réseau. Le journal le rappelle au démarrage (`Port publié par docker compose…`).
 
@@ -129,7 +129,7 @@ Les changements sensibles redemandent le mot de passe si la connexion date de pl
 
 | Rôle | Peut |
 | --- | --- |
-| Administrateur | tout, dont les comptes et les réglages communs (jeton GitHub, jeton Claude commun) |
+| Administrateur | tout, dont les comptes et les réglages communs (jeton GitHub commun) |
 | Membre | lancer, suivre et publier des intégrations, écrire à Claude |
 | Lecteur | consulter seulement |
 
@@ -277,6 +277,18 @@ Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 
 ---
 
+### Abonnements Claude : limite atteinte, reprise
+
+Le panneau des quotas (jauge **API GitHub** du menu) a aussi un bloc **Abonnements Claude**, un par jeton utilisé (le vôtre, ceux des autres) :
+
+- **Limite atteinte** ou **Pas de limite vue** ;
+- l'heure de **reprise** quand Claude l'a donnée, et les intégrations qui attendent (relancées toutes seules ensuite) ;
+- le nombre d'intégrations **en cours**, de demandes **en file**, et de dépôts sur cet abonnement.
+
+Quand une limite est atteinte, **À faire** (dans **Mes intégrations**) le dit aussi, avec l'heure de reprise.
+
+C'est ce que l'appli a déjà vu dans les exécutions de Claude (fin automatique, demandes à Claude) : aucun appel en plus, ni à GitHub ni à Claude. Le **pourcentage utilisé** (limite de 5 heures, limite de la semaine) n'est pas affiché : un jeton `claude setup-token` ne permet pas de le lire.
+
 ## Dépôt de référence (CI et options du dépôt)
 
 Par défaut, un nouveau dépôt reprend la CI du modèle officiel et les options de `config/repo-settings.json`. Pour partir plutôt d'un dépôt existant (une intégration déjà publiée par exemple), indiquez-le dans **Réglages → Dépôt de référence**, sous la forme `propriétaire/dépôt` (un lien GitHub est aussi accepté). La valeur peut être changée à chaque lancement (formulaire de lancement, partie avancée ; laisser vide = sans référence).
@@ -340,9 +352,16 @@ docker run --rm -it node:22 npx -y @anthropic-ai/claude-code@latest setup-token
 
 Connectez-vous avec votre compte Claude (sur un serveur, appuyez sur `c` pour copier le lien et ouvrez-le sur un autre appareil). Le jeton s'affiche à la fin : collez-le dans **Mon compte → Claude**. Il est gardé dans `/data` et n'est **jamais réaffiché**.
 
-Chaque personne met son propre jeton : ses lancements utilisent **son** abonnement (sur l'offre Team, son siège). Un administrateur peut aussi régler un **jeton commun** (page **Réglages**), utilisé pour les personnes sans jeton personnel : il consomme l'abonnement de celui qui l'a créé.
+Chaque personne met son propre jeton dans **Mon compte → Claude** : ses lancements utilisent **son** abonnement (sur l'offre Team, son siège).
 
-**Tester le jeton** : une fois le jeton enregistré, le bouton **Tester le jeton Claude** (dans **Mon compte → Claude**, et dans **Réglages** pour le jeton commun) vérifie qu'il marche, comme le feront les lancements :
+**Pas de jeton Claude commun.** Les [conditions d'Anthropic](https://code.claude.com/docs/en/legal-and-compliance) ne permettent pas de partager un abonnement Claude entre plusieurs personnes. Depuis la version 0.32 :
+
+- sans jeton personnel, Claude ne travaille pas sur vos lancements (la case Claude est décochée) ;
+- un jeton commun enregistré par une version précédente est **supprimé au démarrage** (noté dans le journal d'audit), et **Réglages** n'en accepte plus ;
+- les dépôts qui ont reçu cet ancien jeton le gardent comme secret GitHub : le panneau des quotas les liste sous **Ancien jeton commun**. **Jeton Claude** dans **Mes intégrations** le remplace par le vôtre. Pensez aussi à révoquer l'ancien jeton côté Claude ;
+- comptes désactivés (`NO_PASSWORD=true`) : l'appli n'a qu'une personne, son jeton Claude se règle dans **Réglages**.
+
+**Tester le jeton** : une fois le jeton enregistré, le bouton **Tester le jeton Claude** (dans **Mon compte → Claude** ; dans **Réglages** quand les comptes sont désactivés) vérifie qu'il marche, comme le feront les lancements :
 
 1. le serveur télécharge Claude Code dans `/data/claude-check` (environ 1 minute) ;
 2. il lance la commande officielle `claude -p "Réponds seulement : OK"` avec le jeton ;
@@ -442,7 +461,7 @@ Avant la version 0.13, les règles données à Claude lui faisaient retirer les 
 - **Brancher Claude** (sur la ligne, ou **Brancher Claude (N)** dans **À faire**) : pour un dépôt sans `claude.yml`. L'appli ajoute `.github/workflows/claude.yml` (mêmes versions d'actions que la CI du dépôt, tours, modèle et effort des **Réglages**), autorise les Actions à ouvrir des pull requests, enregistre votre jeton Claude comme secret `CLAUDE_CODE_OAUTH_TOKEN` et crée l'issue de suivi. Rien ne démarre : **Demander à Claude** ensuite.
 - **Jeton Claude** (sur la ligne, ou en haut de la page pour tous les dépôts affichés qui ont `claude.yml`) : enregistre votre jeton Claude comme secret `CLAUDE_CODE_OAUTH_TOKEN`, à la place de l'actuel. Utile après un jeton expiré, ou pour faire travailler Claude sur votre abonnement.
 
-Le jeton envoyé est le vôtre (**Mon compte**), sinon le jeton commun (**Réglages**). La file « une demande à la fois par abonnement » suit ensuite ce jeton. Les deux actions sont notées dans le journal d'audit ; à la limite de GitHub, le reste n'est pas tenté.
+Le jeton envoyé est le vôtre (**Mon compte** ; **Réglages** quand les comptes sont désactivés). La file « une demande à la fois par abonnement » suit ensuite ce jeton. Les deux actions sont notées dans le journal d'audit ; à la limite de GitHub, le reste n'est pas tenté.
 
 **Suivre les demandes** : dans **À faire**, « N demandes à Claude » résume où elles en sont (en file, envoyées, en PR / CI, à fusionner, à regarder, publiées) ; **Suivre** ouvre la liste : chaque demande avec son étape, sa place dans la file (« 2ᵉ sur 3 » : une demande à la fois par abonnement Claude), la date d'envoi, le lien du message, et **Relancer Claude** quand il s'est arrêté. Les problèmes en premier ; les demandes publiées restent 3 jours dans la liste. Quand toutes sont terminées, la ligne de **À faire** passe en vert (« 5 demandes à Claude terminées ») et disparaît avec **Vu** (retenu dans ce navigateur). La liste se met à jour toute seule toutes les 30 secondes, sans appel GitHub (c'est ce que la file et la fin automatique ont déjà vu).
 
@@ -641,7 +660,7 @@ scrape_configs:
 4. **Suivi, onglet Développement** : voir [Suivre le développement en direct](#suivre-le-développement-en-direct).
    Le bouton **Publier**, sous les étapes du lancement : voir [Publier dans le store](#publier-dans-le-store).
 5. **Mes intégrations** : toutes vos intégrations lancées et leur état, et le message « Je prends : » à poster sur le forum pour celles pas encore annoncées. Une simulation peut être oubliée, une intégration **retirée** de la liste (voir plus haut).
-6. **Réglages communs** (pour toute l'appli, modifiables par les administrateurs) : jeton GitHub, compte GitHub cible, dépôt de référence, topics en plus, collaborateurs invités et leur droit, suivi des dépôts (Watch), jeton Claude commun, nombre de tours de Claude, sujet du forum.
+6. **Réglages communs** (pour toute l'appli, modifiables par les administrateurs) : jeton GitHub, compte GitHub cible, dépôt de référence, topics en plus, collaborateurs invités et leur droit, suivi des dépôts (Watch), nombre de tours de Claude, sujet du forum.
 
    - **Topic** : chaque nouveau dépôt reçoit le topic `gladys-assistant-integration` dès le lancement (réglable dans `config/repo-settings.json`, `topics.launch`).
    - **Collaborateurs** : par défaut `guim31`, `cicoub13`, `William-De71` et `LM1LC3N7` reçoivent une invitation sur chaque nouveau dépôt, avec le droit « Écriture ». Le droit choisi ne compte que pour un dépôt d'organisation (sur un compte personnel, GitHub donne toujours l'écriture). Le compte propriétaire n'est jamais invité.

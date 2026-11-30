@@ -217,7 +217,7 @@ async function quickLaunch(item, button) {
   const message = simulated
     ? `Simuler le lancement de « ${item.name} » ? Rien ne sera créé.`
     : `Lancer « ${item.name} » ?\n\nLe dépôt public ${repo} va être créé sur GitHub, avec son issue de suivi` +
-      `${s.claudeTokenSet ? `, et Claude se met au travail (${s.claudeTokenSource === 'personal' ? 'votre abonnement Claude' : 'jeton Claude commun'})` : ''}.\n\nTout est rempli depuis le tracker ; Claude rédige ensuite les descriptions.`;
+      `${s.claudeTokenSet ? `, et Claude se met au travail (votre abonnement Claude)` : ''}.\n\nTout est rempli depuis le tracker ; Claude rédige ensuite les descriptions.`;
   if (!(await ask(message, { ok: simulated ? 'Simuler' : 'Lancer' }))) return;
   button.disabled = true;
   try {

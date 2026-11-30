@@ -77,7 +77,7 @@ export function installAutopilot(app) {
   registerAuthRoutes(router, {
     auth,
     config,
-    hasSharedClaudeToken: () => Boolean(db.state.secrets?.claudeToken),
+    hasSharedClaudeToken: () => Boolean(app.instanceClaudeToken()),
     hasSharedGithubToken: () => Boolean(githubToken()),
     onGithubChange: forgetGithub,
   });

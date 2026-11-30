@@ -12,7 +12,7 @@ import { closeImport, showImport } from './import.js';
 import { branchesReading, branchesSummary, branchesToSort, deleteBranches, deletionProgress, followDeletion, loadBranches, renderBranches, safeBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
 import { followRequests, markSeen, renderRequests, requestsOf, requestsSummary, unseenDone } from './requests.js';
-import { hm as hourMinute, onQuota, openQuotaPop, quotaShort } from './quota.js';
+import { claudeLimited, hm as hourMinute, onQuota, openQuotaPop, quotaShort, resetWhen, subscriptionName } from './quota.js';
 
 let featuresTimer = null;
 
@@ -534,6 +534,11 @@ export function updateTodo() {
           `jusqu’à ${hourMinute(short.resetAt)} : sous ${short.reserve}, les boucles automatiques (fin automatique, suivi) attendent la remise à zéro, vos clics passent d’abord`,
           button('Détail', (e) => { e.stopPropagation(); openQuotaPop(); }))
       : null),
+    // A Claude subscription at its limit: its integrations wait, started again by themselves after.
+    ...claudeLimited().map((s) => ranked(1,
+      line('warn', `${subscriptionName(s)} : limite Claude atteinte`,
+        `${s.limited.resetAt ? `reprise ${resetWhen(s.limited.resetAt)}` : 'heure de reprise inconnue'} · ${plural(s.limited.count, 'intégration')} en attente (${s.limited.names.join(', ')}${s.limited.count > s.limited.names.length ? '…' : ''}) : relance automatique ensuite`,
+        button('Détail', (e) => { e.stopPropagation(); openQuotaPop(); })))),
     // GitHub or Claude in trouble (their status pages): launches, CI or Claude may fail meanwhile.
     ...services.map((p) => ranked(p.tone === 'error' ? 0 : 1,
       line(p.tone === 'error' ? 'error' : p.tone === 'info' ? 'info' : 'warn', `${p.name} : ${p.text}`,

@@ -142,8 +142,11 @@ export class AutoPilot {
       const resumes = pilot.resumes ?? 0;
       if (pilot.resumedRun === snap.claudeRun.id) return 'claude-resume-sent';
       if (stop.reason === 'error' || resumes >= MAX_RESUMES) return 'claude-stopped';
-      if (stop.reason === 'limit' && stop.resetAt && new Date(stop.resetAt) > new Date()) return 'claude-limit';
-      if (stop.reason === 'limit' && !stop.resetAt) return 'claude-limit';
+      if (stop.reason === 'limit' && (!stop.resetAt || new Date(stop.resetAt) > new Date())) {
+        // Kept for « Abonnements Claude » (when the limit ends, when Claude said it).
+        if ((pilot.limitResetAt ?? null) !== (stop.resetAt ?? null)) await this.save(integ.id, { ...pilot, limitResetAt: stop.resetAt ?? null });
+        return 'claude-limit';
+      }
       const why =
         stop.reason === 'max-turns'
           ? `la dernière exécution a atteint la limite de ${stop.turns} tours`

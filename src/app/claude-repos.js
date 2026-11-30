@@ -32,7 +32,7 @@ export function installClaudeRepos(app) {
   /** My Claude token, else a clear error (nothing is tried). */
   function myToken(who) {
     const token = claudeTokenFor(who.user.id);
-    if (!token) throw new ApiError(400, 'Aucun jeton Claude réglé : Mon compte (jeton personnel) ou Réglages (jeton commun).');
+    if (!token) throw new ApiError(400, config.noPassword ? 'Aucun jeton Claude réglé : Réglages d’abord.' : 'Aucun jeton Claude réglé : mettez le vôtre dans « Mon compte → Claude ».');
     return token;
   }
 

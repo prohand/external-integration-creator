@@ -29,18 +29,21 @@ export function installClaudeTokens(app) {
         });
       }
       // Awaited: the generation is « done » only once the journal says so.
-      await auth.audit(job.target === 'shared' ? 'Jeton Claude commun généré' : 'Jeton Claude personnel généré', {
+      await auth.audit(job.target === 'shared' ? 'Jeton Claude généré (Réglages)' : 'Jeton Claude personnel généré', {
         actor: job.username,
       });
     },
   });
 
-  /** personal: my own token (accounts on); shared: the common one (administrators). */
+  /** personal: my own token (accounts on); shared: the token of Réglages (accounts off only). */
   function setupTarget(who, target) {
     const t = target === 'shared' ? 'shared' : 'personal';
     if (t === 'shared' && who.user.role !== 'admin') throw new ApiError(403, 'Réservé aux administrateurs.');
+    if (t === 'shared' && !config.noPassword) {
+      throw new ApiError(409, 'Plus de jeton Claude commun : chaque personne génère le sien dans « Mon compte → Claude ».');
+    }
     if (t === 'personal' && who.virtual) {
-      throw new ApiError(409, 'Comptes désactivés (NO_PASSWORD=true) : générez le jeton commun depuis Réglages.');
+      throw new ApiError(409, 'Comptes désactivés (NO_PASSWORD=true) : générez le jeton depuis Réglages.');
     }
     return t;
   }
@@ -77,10 +80,10 @@ export function installClaudeTokens(app) {
     const target = setupTarget(who, body?.target);
     const token = target === 'shared' ? db.state.secrets?.claudeToken : auth.findUser(who.user.id)?.claudeToken;
     if (!token) {
-      throw new ApiError(400, target === 'shared' ? 'Aucun jeton Claude commun à tester.' : 'Aucun jeton Claude personnel à tester.');
+      throw new ApiError(400, target === 'shared' ? 'Aucun jeton Claude à tester.' : 'Aucun jeton Claude personnel à tester.');
     }
     if (claudeSetup.active()) throw new ApiError(409, 'Une génération de jeton est en cours : réessayez dans quelques minutes.');
-    await auth.audit(target === 'shared' ? 'Jeton Claude commun testé' : 'Jeton Claude personnel testé', { actor: who.user.username });
+    await auth.audit(target === 'shared' ? 'Jeton Claude testé (Réglages)' : 'Jeton Claude personnel testé', { actor: who.user.username });
     const model = db.state.settings?.claudeModel || '';
     return setupCall(() => claudeCheck.start({ ownerId: who.user.id, username: who.user.username, target, token, model }));
   });

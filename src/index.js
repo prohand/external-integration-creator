@@ -34,6 +34,7 @@ const db = await new Db(config.dataDir).load();
 for (const value of Object.values(db.read().secrets)) registerSecret(value);
 const app = createApp({ config, db });
 await app.auth.init();
+await app.dropSharedClaudeToken(); // accounts on: no Claude token shared between people
 await app.claudeSetup.cleanup(); // leftovers of a token generation stopped by a restart
 await app.claudeCheck.cleanup(); // same for a token test
 await app.runner.recover();
