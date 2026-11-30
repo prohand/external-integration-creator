@@ -10,14 +10,31 @@ import { updateTodo } from './mine.js';
 const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
 /** Branches of the repositories (read with GraphQL by the server, kept 30 minutes). */
+let branchesTimer = null;
+
+/**
+ * Branches of the repositories. The server answers within a few seconds with what it knows
+ * (kept on disk across restarts) and reads the rest in the background: asked again every
+ * 5 seconds while it reads. On an error, the branches known so far stay shown.
+ */
 export async function loadBranches({ force = false } = {}) {
   if (!mine.list.some((i) => !i.simulate && i.repoCreated)) return;
+  clearTimeout(branchesTimer);
   try {
-    mine.branches = await api(`branches${force ? '?force=1' : ''}`);
+    const { branches, progress } = await api(`branches?progress=1${force ? '&force=1' : ''}`);
+    mine.branches = branches;
+    mine.branchesProgress = progress;
   } catch {
-    mine.branches = {}; // GitHub out of reach: no line, the rest of the page works
+    mine.branchesProgress = null; // out of reach: what was known stays, the next visit asks again
   }
+  if (mine.branchesProgress && location.hash.startsWith('#/mes-integrations')) branchesTimer = setTimeout(() => loadBranches(), 5000);
   updateTodo();
+}
+
+/** « lecture des dépôts 340 / 1131 » while the branches are read, else null. */
+export function branchesReading() {
+  const p = mine.branchesProgress;
+  return p ? `lecture des branches sur GitHub : ${p.done.toLocaleString('fr-FR')} / ${p.total.toLocaleString('fr-FR')}` : null;
 }
 
 /** Branches to sort out among `list` (the integrations shown): all but those with an open pull request. */

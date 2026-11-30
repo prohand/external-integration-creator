@@ -9,7 +9,7 @@ import { OVERALL_LABELS, state, statusBadge } from './shared.js';
 import { closeStream } from './dev.js';
 import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
-import { branchesSummary, branchesToSort, deleteBranches, deletionProgress, followDeletion, loadBranches, renderBranches, safeBranches } from './branches.js';
+import { branchesReading, branchesSummary, branchesToSort, deleteBranches, deletionProgress, followDeletion, loadBranches, renderBranches, safeBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
 import { followRequests, markSeen, renderRequests, requestsOf, requestsSummary, unseenDone } from './requests.js';
 import { hm as hourMinute, onQuota, openQuotaPop, quotaShort } from './quota.js';
@@ -555,9 +555,13 @@ export function updateTodo() {
             h('p', {}, h('strong', {}, deleting.title), h('span', { class: 'muted' }, ` — ${deleting.text}`)),
             deleting.bar))
       : null),
+    // Nothing known yet, read in the background: said, so the line is not just missing.
+    ranked(6, !branches.length && !deleting && branchesReading()
+      ? line('wait', 'Branches ouvertes', `${branchesReading()}…`)
+      : null),
     ranked(5, branches.length && !deleting
       ? line('info', `${plural(branches.length, 'branche')} à trier`,
-          `sur ${plural(new Set(branches.map(({ integ }) => integ.id)).size, 'dépôt')} : ${branchesSummary(branches)}`,
+          `sur ${plural(new Set(branches.map(({ integ }) => integ.id)).size, 'dépôt')} : ${branchesSummary(branches)}${branchesReading() ? ` · ${branchesReading()}…` : ''}`,
           detailButton('branches', 'Voir'),
           safeBranches(branches).length
             ? (() => {

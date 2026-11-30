@@ -6,12 +6,16 @@
 // -----------------------------------------------------------------------------
 
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { withSource } from '../github.js';
 import { log } from '../log.js';
 import { ApiError } from '../web.js';
 
 // Read with GraphQL (own quota), 20 repositories a call: kept 30 minutes, « Actualiser » forces.
 const BRANCHES_TTL_MS = 30 * 60_000;
+const READ_BRANCHES_PACK = 20; // repositories per GraphQL call
 // Branches deleted per call of « Supprimer la sélection » (the page sends the rest after: no long request).
 export const DELETE_BATCH_MAX = 25;
 // Branches of one deletion in the background (the page follows it).
@@ -43,8 +47,31 @@ export function installBranches(app) {
   const base = (integ) => integ.defaultBranch || 'main';
 
   /** Branches of `list` not read for 30 minutes, read together (one GraphQL call per 20). */
-  async function readMissing(list, force) {
-    const stale = list.filter((i) => force || !(Date.now() - (known.get(i.id)?.at ?? 0) < BRANCHES_TTL_MS));
+  // Kept on disk: after a restart (update), the branches are shown at once, read again behind.
+  const branchesFile = join(config.dataDir, 'branches-cache.json');
+  try {
+    const saved = JSON.parse(readFileSync(branchesFile, 'utf8'));
+    for (const [id, at, value] of Array.isArray(saved?.entries) ? saved.entries : []) {
+      if (typeof id === 'string' && typeof at === 'number' && value?.branches) known.set(id, { at, value });
+    }
+  } catch {
+    // first start, or an unreadable file: read from GitHub
+  }
+  async function saveBranches() {
+    const tmp = `${branchesFile}.tmp`;
+    try {
+      await writeFile(tmp, JSON.stringify({ version: 1, entries: [...known].map(([id, { at, value }]) => [id, at, value]) }), { mode: 0o600 });
+      await rename(tmp, branchesFile);
+    } catch (err) {
+      log.warn(`Cache des branches non enregistré : ${err.message}`);
+    }
+  }
+
+  const isStale = (integ) => !(Date.now() - (known.get(integ.id)?.at ?? 0) < BRANCHES_TTL_MS);
+
+  /** Branches of `list` not read for 30 minutes (all with `force`), by packs of 20 (one GraphQL call each). */
+  async function readMissing(list, force, onPack = () => {}) {
+    const stale = list.filter((i) => force || isStale(i));
     const byClient = new Map();
     for (const integ of stale) {
       const gh = ghFor(integ.launchedBy?.id);
@@ -52,18 +79,56 @@ export function installBranches(app) {
       byClient.get(gh).push(integ);
     }
     for (const [gh, group] of byClient) {
-      if (!gh.token) continue;
-      const read = await gh.readBranches(group.map((i) => ({ owner: i.owner, repo: i.repoName, base: base(i) }))).catch(() => []);
-      group.forEach((integ, n) => {
-        if (read[n]) known.set(integ.id, { at: Date.now(), value: read[n] });
-      });
+      for (let at = 0; at < group.length; at += READ_BRANCHES_PACK) {
+        const pack = group.slice(at, at + READ_BRANCHES_PACK);
+        const read = gh.token ? await gh.readBranches(pack.map((i) => ({ owner: i.owner, repo: i.repoName, base: base(i) }))).catch(() => []) : [];
+        pack.forEach((integ, n) => {
+          if (read[n]) known.set(integ.id, { at: Date.now(), value: read[n] });
+        });
+        onPack(pack.length);
+      }
     }
   }
 
+  // Reading every repository (hundreds take minutes): in the background, one at a time.
+  let branchRead = null; // { promise, done, total }
+  function startBranchRead(list, force) {
+    if (branchRead) return branchRead;
+    const total = list.filter((i) => force || isStale(i)).length;
+    if (!total) return null;
+    const job = { done: 0, total };
+    let saved = Date.now();
+    job.promise = withSource('branches', () =>
+      readMissing(list, force, async (n) => {
+        job.done += n;
+        if (Date.now() - saved > 30_000) {
+          saved = Date.now();
+          await saveBranches();
+        }
+      }),
+    )
+      .then(() => saveBranches())
+      .catch((err) => log.warn(`Lecture des branches interrompue : ${err.message}`))
+      .finally(() => {
+        if (branchRead === job) branchRead = null;
+      });
+    branchRead = job;
+    return job;
+  }
+
+  // ?progress=1 (the page): answers within a few seconds with { branches, progress }, the rest
+  // read in the background. Without it: waits for the whole read (scripts, tests).
   router.get('/api/branches', async ({ query }) => {
     const force = query.get('force') === '1';
+    const progress = query.get('progress') === '1';
     const list = db.read().integrations.filter((i) => !i.simulate && i.repoCreated);
-    await withSource('branches', () => readMissing(list, force));
+    const job = startBranchRead(list, force);
+    if (job && !progress) await job.promise;
+    else if (job) {
+      let timer;
+      await Promise.race([job.promise, new Promise((r) => { timer = setTimeout(r, 3000); })]);
+      clearTimeout(timer);
+    }
     const out = {};
     for (const integ of list) {
       const value = known.get(integ.id)?.value;
@@ -74,7 +139,8 @@ export function installBranches(app) {
         branches: value.branches.map((b) => ({ ...b, state: branchState(b) })),
       };
     }
-    return out;
+    if (!progress) return out;
+    return { branches: out, progress: branchRead ? { done: branchRead.done, total: branchRead.total } : null };
   });
 
   /** The branch of a real integration, never its default branch. */
