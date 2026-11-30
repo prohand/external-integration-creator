@@ -53,7 +53,12 @@ test('tout automatique: Claude’s PR opened, CI failure sent back once, merged 
     });
     assert.equal(await check(), 'fix-asked');
     assert.match(repo.comments.at(-1).body, /^@claude La CI échoue sur la pull request #\d+ .*test \(22\) → npm test/);
+    assert.equal(repo.comments.at(-1).on, pr.number, 'on the pull request: Claude fixes its branch, starts no new one');
     assert.equal(await check(), 'ci-failed', 'not asked twice for the same commit');
+
+    // Branches left by earlier runs of Claude: one with nothing in it, one with work never proposed.
+    repo.refs['claude/issue-1-20260101-1100'] = repo.refs.main;
+    world.github.pushBranch(REPO, 'claude/issue-1-20260101-1000', ['wip: other idea'], []);
 
     // Fixed: green CI on the new commit, merged, then published.
     world.github.pushBranch(REPO, BRANCH, ['feat: Oral-B client', 'fix: tests'], []);
@@ -62,6 +67,11 @@ test('tout automatique: Claude’s PR opened, CI failure sent back once, merged 
     assert.equal(await check(), 'merged');
     assert.equal(pr.state, 'closed');
     assert.ok(pr.merged_at);
+    // After the merge: the merged branch and the empty one are deleted, the work never proposed is kept.
+    assert.ok(!(BRANCH in repo.refs), 'merged branch deleted');
+    assert.ok(!('claude/issue-1-20260101-1100' in repo.refs), 'empty branch deleted');
+    assert.ok('claude/issue-1-20260101-1000' in repo.refs, 'work never merged: kept');
+    assert.ok('main' in repo.refs);
     const published = await world.settlePublish(integ.id);
     assert.equal(published.publish.status, 'warning', JSON.stringify(published.publish.stepList.map((s) => [s.id, s.status])));
     assert.equal(published.release.version, '1.1.0');

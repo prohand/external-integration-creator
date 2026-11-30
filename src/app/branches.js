@@ -334,6 +334,33 @@ export function installBranches(app) {
 
   router.get('/api/branches/delete-job', () => ({ job: jobView(deleteJob) }));
 
+  /**
+   * After a pull request of Claude is merged: its `claude/…` branches with nothing left to
+   * keep (merged, or nothing more than the default branch) are deleted. Each message to
+   * Claude on the issue starts a new branch: without this, they pile up. A branch with
+   * work never merged, or with an open pull request, is kept. Never throws.
+   */
+  async function cleanClaudeBranches(integ) {
+    if (config.dryRun || integ.simulate || !integ.repoCreated) return [];
+    try {
+      await withSource('branches', () => readMissing([integ], true));
+      const items = (known.get(integ.id)?.value?.branches ?? [])
+        .filter((b) => b.name.startsWith('claude/') && SAFE.includes(branchState(b)))
+        .map((b) => ({ id: integ.id, branch: b.name }));
+      if (!items.length) return [];
+      const { results } = await deleteItems(items, new Map([[integ.id, integ]]), true);
+      const deleted = results.filter((r) => r.outcome === 'deleted').map((r) => r.branch);
+      if (deleted.length) {
+        await auth.audit(`Branches de Claude supprimées après la fusion (${integ.owner}/${integ.repoName}) : ${deleted.join(', ')}`);
+      }
+      return deleted;
+    } catch (err) {
+      log.warn(`Nettoyage des branches de ${integ.owner}/${integ.repoName} : ${err.message}`);
+      return [];
+    }
+  }
+  Object.assign(app, { cleanClaudeBranches });
+
   // « Supprimer »: never the default branch, never a branch whose pull request is open.
   router.post('/api/launches/:id/branches/delete', async ({ params, body, auth: who }) => {
     const { integ, branch } = branchOf(params, body);

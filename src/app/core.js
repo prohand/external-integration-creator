@@ -235,12 +235,16 @@ export function installCore(app) {
     return integ;
   }
 
-  async function postClaudeMessage(integ, text) {
+  /**
+   * « @claude … » on the tracking issue, or on the pull request `on` (its number): there,
+   * Claude pushes on the branch of the pull request instead of starting a new branch.
+   */
+  async function postClaudeMessage(integ, text, { on } = {}) {
     const clean = String(text ?? '').trim();
     if (clean.length < 2 || clean.length > 5000) throw new ApiError(400, 'Message vide ou trop long (5000 caractères au plus).');
     const body = /^@claude\b/i.test(clean) ? clean : `@claude ${clean}`;
     if (config.dryRun) return { simulated: true, body };
-    const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/issues/${integ.issueNumber}/comments`, { body });
+    const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/issues/${on ?? integ.issueNumber}/comments`, { body });
     monitor.soon(integ.id);
     return { url: data.html_url, body };
   }

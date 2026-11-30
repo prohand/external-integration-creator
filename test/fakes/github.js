@@ -645,7 +645,11 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
     // --- live development
     if ((m = /^\/issues\/(\d+)\/comments$/.exec(rest))) {
       if (method === 'GET') return { body: repo.comments };
-      if (method === 'POST') return { status: 201, body: fake.comment(full, body.body, { bot: false }) };
+      if (method === 'POST') {
+        const c = fake.comment(full, body.body, { bot: false });
+        c.on = Number(m[1]); // the issue or pull request commented
+        return { status: 201, body: c };
+      }
     }
     if ((m = /^\/actions\/workflows\/([\w.-]+)\/runs$/.exec(rest)) && method === 'GET') {
       const runs = repo.runs.filter((r) => r.path === `.github/workflows/${m[1]}`);

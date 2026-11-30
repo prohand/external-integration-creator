@@ -28,7 +28,8 @@ export function installAutopilot(app) {
       ['done', 'warning'].includes(runner.summary(integ).status),
     actions: {
       openPr: openClaudePr,
-      askClaude: (integ, text) => postClaudeMessage(integ, text),
+      askClaude: (integ, text, opts) => postClaudeMessage(integ, text, opts),
+      cleanBranches: (integ) => app.cleanClaudeBranches(integ),
       startPublication,
       // Same pace as the follow-up after « Terminer » (4 to 7 calls each time): not every 5 minutes.
       finishFeatures: (integ) => {

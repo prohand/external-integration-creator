@@ -200,7 +200,7 @@ export function featuresPending(integ) {
  * @param {object} o
  * @param {boolean} o.merge - merge the pull request when its CI is green
  * @param {boolean} o.publishing - a publication is running
- * @param {object} o.actions - { openPr(integ, branch), askClaude(integ, text), startPublication(integ) }
+ * @param {object} o.actions - { openPr(integ, branch), askClaude(integ, text, { on }), startPublication(integ), cleanBranches(integ) }
  */
 export async function finishFeatures(gh, integ, { merge, publishing, actions }) {
   const since = integ.featuresRequest?.at;
@@ -227,9 +227,13 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
     if (stop.reason === 'limit' && (!stop.resetAt || new Date(stop.resetAt) > new Date())) {
       return done('claude-limit', { limitResetAt: stop.resetAt ?? null });
     }
+    // On the open pull request when there is one: Claude goes on with its branch
+    // (on the issue, claude-code-action would start a new branch).
+    const open = await claudeWork(gh, integ).catch(() => null);
     await actions.askClaude(
       integ,
       'Reprends le travail là où tu t’es arrêté. Termine ce qui manque (déclencheurs, actions de scène, widgets, traductions), relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.',
+      open?.kind === 'pr' ? { on: open.pr.number } : undefined,
     );
     return done('claude-resumed', { resumedRun: run.id, resumes: resumes + 1 });
   }
@@ -242,6 +246,7 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
   if (mergedPr) {
     if (memo.publishedFor === mergedPr.number) return done(integ.publish?.status === 'error' ? 'publish-error' : 'publishing');
     await actions.startPublication(integ);
+    await actions.cleanBranches?.(integ);
     return done('publish', { publishedFor: mergedPr.number });
   }
 
@@ -267,6 +272,7 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
     await actions.askClaude(
       integ,
       `La CI échoue sur la pull request #${work.pr.number} (${ci.html_url}). Corrige le problème sur la même branche, relance npm test, npm run lint et npm run format:check, puis pousse.`,
+      { on: work.pr.number }, // on the pull request: the fix goes on its branch, not a new one
     );
     return done('fix-asked', { fixAskedFor: sha });
   }
@@ -276,5 +282,6 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
     commit_title: `${pr?.title ?? 'Claude'} (#${work.pr.number})`,
   });
   await actions.startPublication(integ);
+  await actions.cleanBranches?.(integ);
   return done('merged', { publishedFor: work.pr.number });
 }

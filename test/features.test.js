@@ -266,6 +266,7 @@ test('published integration: Claude’s branch without pull request is read, the
     gh.addRun(REPO, { path: '.github/workflows/ci.yml', head_sha: pr.head.sha, conclusion: 'success' });
     assert.equal((await world.call('POST', `launches/${id}/features/finish`)).body.outcome, 'merged');
     assert.ok(pr.merged_at);
+    assert.ok(!(branch in repo.refs), 'merged branch of Claude deleted after the merge');
     const second = await world.settlePublish(id);
     assert.notEqual(second.release.version, first.release.version);
     const after = (await world.call('GET', 'features?force=1')).body[id];
@@ -310,6 +311,8 @@ test('published integration: no second request while Claude works; Claude stoppe
     stopped();
     assert.equal(await finish(), 'claude-resumed');
     assert.match(repo.comments.at(-1).body, /^@claude Reprends le travail/);
+    const issue = world.app.db.read().integrations.find((i) => i.id === id).issueNumber;
+    assert.equal(repo.comments.at(-1).on, issue, 'no pull request yet: on the tracking issue');
     assert.equal(await finish(), 'claude-working', 'once per stopped run');
     stopped();
     assert.equal(await finish(), 'claude-resumed');
