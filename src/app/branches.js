@@ -10,6 +10,9 @@ import { ApiError } from '../web.js';
 
 // Read with GraphQL (own quota), 20 repositories a call: kept 30 minutes, « Actualiser » forces.
 const BRANCHES_TTL_MS = 30 * 60_000;
+// Branches deleted per call of « Supprimer la sélection » (the page sends the rest after: no long request).
+export const DELETE_BATCH_MAX = 25;
+const SAFE = ['merged', 'empty'];
 
 /**
  * Where a branch stands:
@@ -95,6 +98,65 @@ export function installBranches(app) {
     });
     forget(integ);
     return { number: data.number, url: data.html_url };
+  });
+
+  /**
+   * « Supprimer la sélection »: up to DELETE_BATCH_MAX branches of any repositories. The
+   * repositories are read again first (one GraphQL call per 20): a branch whose pull request
+   * is open now is never deleted, and with `safeOnly` a branch that got work since (no
+   * longer merged or empty) is kept. One call to GitHub per branch deleted.
+   */
+  router.post('/api/branches/delete', async ({ body, auth: who }) => {
+    const items = Array.isArray(body?.items) ? body.items : [];
+    if (!items.length) throw new ApiError(400, 'Aucune branche choisie.');
+    if (items.length > DELETE_BATCH_MAX) throw new ApiError(400, `${DELETE_BATCH_MAX} branches au plus par envoi.`);
+    const safeOnly = body?.safeOnly === true;
+    const integs = new Map();
+    for (const item of items) {
+      const integ = runner.find(String(item?.id ?? ''));
+      if (integ.simulate || !integ.repoCreated) throw new ApiError(409, `${integ.displayName} : pas de dépôt réel.`);
+      integs.set(integ.id, integ);
+    }
+    if (config.dryRun) return { simulated: true, results: items.map((i) => ({ id: i.id, branch: i.branch, outcome: 'simulated' })) };
+    await withSource('branches', () => readMissing([...integs.values()], true));
+    const results = [];
+    let stopped = null;
+    for (const item of items) {
+      const integ = integs.get(String(item.id));
+      const branch = String(item?.branch ?? '').trim();
+      const result = { id: integ.id, branch, repo: `${integ.owner}/${integ.repoName}` };
+      results.push(result);
+      if (stopped) {
+        Object.assign(result, { outcome: 'not-tried', message: stopped });
+        continue;
+      }
+      const fresh = known.get(integ.id)?.value;
+      const now = fresh?.branches.find((b) => b.name === branch);
+      const state = now ? branchState(now) : null;
+      if (!branch || branch === base(integ)) Object.assign(result, { outcome: 'refused', message: 'branche principale' });
+      else if (!fresh) Object.assign(result, { outcome: 'refused', message: 'branches du dépôt illisibles pour l’instant' });
+      else if (!now) Object.assign(result, { outcome: 'gone', message: 'déjà supprimée' });
+      else if (state === 'open') Object.assign(result, { outcome: 'refused', message: `pull request #${now.pr.number} ouverte` });
+      else if (safeOnly && !SAFE.includes(state)) Object.assign(result, { outcome: 'refused', message: 'a reçu du travail depuis la lecture : gardée' });
+      else {
+        try {
+          const { status } = await withSource('branches', () =>
+            ghFor(integ.launchedBy?.id).request('DELETE', `${repoPath(integ)}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`, { allow: [404, 422] }),
+          );
+          Object.assign(result, status === 204 || status === 200 ? { outcome: 'deleted' } : { outcome: 'gone', message: 'déjà supprimée' });
+        } catch (err) {
+          Object.assign(result, { outcome: 'error', message: err.message });
+          // GitHub's limit: the rest is not tried (no call wasted).
+          if (err.rateLimit || /^Limite/.test(err.message)) stopped = err.message;
+        }
+      }
+    }
+    for (const integ of integs.values()) forget(integ);
+    const deleted = results.filter((r) => r.outcome === 'deleted');
+    if (deleted.length && !who.virtual) {
+      await auth.audit(`${deleted.length} branche${deleted.length > 1 ? 's' : ''} supprimée${deleted.length > 1 ? 's' : ''} : ${deleted.map((r) => `${r.repo}:${r.branch}`).join(', ')}`, { actor: who.user.username });
+    }
+    return { results, stopped };
   });
 
   // « Supprimer »: never the default branch, never a branch whose pull request is open.

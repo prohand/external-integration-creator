@@ -9,7 +9,7 @@ import { loadMineFeatures, showMine, updateTodo } from './mine.js';
 
 // « Mes intégrations »: filters kept while moving between pages.
 // scope 'own': my repositories by default, the ones in collaboration one choice away.
-export const mine = { search: '', phase: '', scope: 'own', list: [], features: {}, featuresError: null, todo: {}, branches: {} };
+export const mine = { search: '', phase: '', scope: 'own', list: [], features: {}, featuresError: null, todo: {}, branches: {}, branchSel: new Set() };
 
 const PHASES = {
   running: 'Lancement ou publication en cours',

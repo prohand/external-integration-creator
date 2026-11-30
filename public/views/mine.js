@@ -9,7 +9,7 @@ import { OVERALL_LABELS, state, statusBadge } from './shared.js';
 import { closeStream } from './dev.js';
 import { canAskFeatures, canFinish, claudeStopped, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
-import { branchesSummary, branchesToSort, loadBranches, renderBranches } from './branches.js';
+import { branchesSummary, branchesToSort, deleteBranches, loadBranches, renderBranches, safeBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
 import { hm as hourMinute, onQuota, openQuotaPop, quotaShort } from './quota.js';
 
@@ -502,7 +502,15 @@ export function updateTodo() {
     branches.length
       ? line('info', `${plural(branches.length, 'branche')} à trier`,
           `sur ${plural(new Set(branches.map(({ integ }) => integ.id)).size, 'dépôt')} : ${branchesSummary(branches)}`,
-          detailButton('branches', 'Voir'))
+          detailButton('branches', 'Voir'),
+          safeBranches(branches).length
+            ? (() => {
+                const safe = safeBranches(branches);
+                const b = button(`Supprimer les ${safe.length} sans risque`, () => deleteBranches(safe, { safeOnly: true, button: b }), true);
+                b.title = 'Déjà fusionnées, ou sans rien de plus que la branche principale : rien n’est perdu.';
+                return b;
+              })()
+            : null)
       : null,
   ].filter(Boolean);
   rows.replaceChildren(...lines);
