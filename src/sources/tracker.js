@@ -134,7 +134,7 @@ export function parseIdeas(text) {
         categories: mapTrackerCategories(r.category),
         usage: r.usage || '',
         access: r.access && r.access !== '—' ? r.access : '',
-        noHardware: /^oui|yes|x$/i.test(r.noHardware || ''),
+        noHardware: /^\s*(oui|yes|x)\s*$/i.test(r.noHardware || ''),
         docUrl: httpUrl(r.docUrl),
         gladysName: r.gladysName || '',
         author: r.author || '',

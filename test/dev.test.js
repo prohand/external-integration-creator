@@ -242,3 +242,18 @@ test('a development page where nothing moves is read less often; full rhythm whi
     await world.close();
   }
 });
+
+test('past 100 comments on the tracking issue, Claude’s newest plan is still read', async () => {
+  const world = await startWorld();
+  try {
+    const id = await launched(world);
+    const gh = world.github;
+    gh.comment(REPO, TRACKING.replace(BRANCH, 'claude/issue-1-old').replace(encodeURIComponent(BRANCH), 'claude%2Fissue-1-old'));
+    for (let i = 0; i < 120; i += 1) gh.comment(REPO, `@claude demande ${i}`, { bot: false });
+    gh.comment(REPO, TRACKING);
+    const snap = (await world.call('GET', `launches/${id}/dev`)).body;
+    assert.equal(snap.branch, BRANCH, 'the newest tracking comment (page 2)');
+  } finally {
+    await world.close();
+  }
+});

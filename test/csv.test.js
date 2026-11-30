@@ -18,3 +18,13 @@ test('handles CRLF, a BOM, empty fields and blank lines', () => {
     ['', '2'],
   ]);
 });
+
+test('a quote inside an unquoted field is a plain character', async () => {
+  const { parseCsv } = await import('../src/sources/csv.js');
+  assert.deepEqual(parseCsv('a,b,c\n1,Ecran 5" pouces,3\n4,5,6\n'), [
+    ['a', 'b', 'c'],
+    ['1', 'Ecran 5" pouces', '3'],
+    ['4', '5', '6'],
+  ]);
+  assert.deepEqual(parseCsv('"x, y","a ""b"""\n'), [['x, y', 'a "b"']], 'quoted fields as before');
+});

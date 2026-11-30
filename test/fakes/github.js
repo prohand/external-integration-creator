@@ -646,7 +646,12 @@ export async function startFakeGitHub({ login = 'alice', ownerType = 'User', isT
 
     // --- live development
     if ((m = /^\/issues\/(\d+)\/comments$/.exec(rest))) {
-      if (method === 'GET') return { body: repo.comments };
+      if (method === 'GET') {
+        // Oldest first, by pages, like GitHub.
+        const perPage = Number(query.get('per_page') ?? 30);
+        const page = Number(query.get('page') ?? 1);
+        return { body: repo.comments.slice((page - 1) * perPage, page * perPage) };
+      }
       if (method === 'POST') {
         const c = fake.comment(full, body.body, { bot: false });
         c.on = Number(m[1]); // the issue or pull request commented

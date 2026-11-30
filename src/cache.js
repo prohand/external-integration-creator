@@ -23,18 +23,22 @@ export class Cache {
     if (entry?.pending) {
       return entry.pending;
     }
+    // Still this load's entry: when clear() ran meanwhile, the value loaded may be the
+    // old one (read before the change): given to its callers, not stored.
+    const ours = () => this.entries.get(key)?.pending === pending;
     const pending = (async () => {
+      await null; // `pending` is set before the loader can end (even a loader that throws at once)
       try {
         const value = await loader();
         const fetchedAt = this.now();
-        this.entries.set(key, { value, fetchedAt });
+        if (ours()) this.entries.set(key, { value, fetchedAt });
         return { value, fetchedAt, stale: false, error: null };
       } catch (error) {
         if (entry?.value !== undefined) {
-          this.entries.set(key, { value: entry.value, fetchedAt: entry.fetchedAt });
+          if (ours()) this.entries.set(key, { value: entry.value, fetchedAt: entry.fetchedAt });
           return { value: entry.value, fetchedAt: entry.fetchedAt, stale: true, error };
         }
-        this.entries.delete(key);
+        if (ours()) this.entries.delete(key);
         throw error;
       }
     })();
