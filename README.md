@@ -417,13 +417,7 @@ La page **Mes intégrations** montre :
 - **déjà fusionnée** ou **rien de plus que la branche principale** : **Supprimer** ne perd rien ;
 - **pull request ouverte** : montrée pour mémoire, jamais supprimée d'ici.
 
-La branche principale ne se supprime jamais. Les branches sont lues **ensemble** avec GraphQL (1 appel pour 20 dépôts, quota GraphQL à part), 30 par dépôt au plus, gardées 30 minutes (**Actualiser** relit tout). Chaque suppression est notée dans le journal d'audit.
-
-**Branches ouvertes** : dans **À faire**, « N branches à trier » ouvre la liste des branches de chaque dépôt (sauf la branche principale), avec leur état :
-
-- **sans pull request** (ou pull request fermée sans fusion) : du travail jamais proposé, souvent de Claude. **Ouvrir la PR** le propose sur la branche principale ; **Supprimer** le jette (l'appli prévient que ses commits ne seront plus sur aucune branche) ;
-- **déjà fusionnée** ou **rien de plus que la branche principale** : **Supprimer** ne perd rien ;
-- **pull request ouverte** : montrée pour mémoire, jamais supprimée d'ici.
+**Par lot** : **Supprimer les N sans risque** (dans **À faire**) supprime d'un coup les branches déjà fusionnées ou sans rien de plus que la branche principale. Dans la liste, chaque branche a une case : **Cocher les N sans risque**, puis **Supprimer la sélection** (on peut aussi cocher des branches avec du travail : la confirmation prévient qu'il sera perdu). Juste avant, l'appli relit les branches : une branche dont la pull request est ouverte n'est jamais supprimée, et en « sans risque », une branche qui a reçu du travail entre-temps est gardée. Les suppressions partent par paquets de 25, avec l'avancement sur le bouton, puis le résultat (supprimées, gardées et pourquoi).
 
 La branche principale ne se supprime jamais. Les branches sont lues **ensemble** avec GraphQL (1 appel pour 20 dépôts, quota GraphQL à part), 30 par dépôt au plus, gardées 30 minutes (**Actualiser** relit tout). Chaque suppression est notée dans le journal d'audit.
 
