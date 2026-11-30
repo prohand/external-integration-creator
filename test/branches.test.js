@@ -139,3 +139,35 @@ test('« Supprimer la sélection »: branches read again first, safe ones delete
     await world.close();
   }
 });
+
+test('many branches: deleted in the background, the page follows the progress', async () => {
+  const world = await startWorld();
+  try {
+    const { body } = await world.call('POST', 'launches', { ...FORM, simulate: false });
+    await world.settle(body.id);
+    const repo = world.github.repos.get(REPO);
+    const names = Array.from({ length: 30 }, (_, i) => `old/b${i}`);
+    for (const name of names) repo.refs[name] = repo.refs.main;
+    world.github.addPull(REPO, { title: 'Bump', branch: 'dependabot/y' });
+    await world.call('GET', 'branches?force=1');
+
+    const items = [...names, 'dependabot/y'].map((branch) => ({ id: body.id, branch }));
+    const started = await world.call('POST', 'branches/delete-job', { safeOnly: true, items });
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    assert.equal(started.body.job.total, 31, 'more than 25: one job, no packs');
+
+    let job;
+    for (let i = 0; i < 200; i += 1) {
+      ({ job } = (await world.call('GET', 'branches/delete-job')).body);
+      if (job.finishedAt) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(job.finishedAt, 'over');
+    assert.deepEqual([job.done, job.deleted, job.keptCount], [31, 30, 1]);
+    assert.match(job.kept[0].message, /pull request #\d+ ouverte/);
+    assert.ok(names.every((n) => !(n in repo.refs)));
+    assert.ok('dependabot/y' in repo.refs);
+  } finally {
+    await world.close();
+  }
+});

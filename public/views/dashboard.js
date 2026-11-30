@@ -367,6 +367,55 @@ function renderDashboard() {
   renderBatchBar();
 }
 
+/**
+ * The checks of a batch, when one idea or more has something to read: each idea with its
+ * box (checked only when nothing was found; never when its name is taken), what was found,
+ * and the links. Resolves with the keys to launch, or null.
+ */
+function chooseBatch(results) {
+  return new Promise((resolve) => {
+    const chosen = new Set(results.filter((r) => !r.conflicts.length && !r.warnings.length).map((r) => r.key));
+    const go = h('button', { class: 'button button-primary', value: 'ok' });
+    const count = () => {
+      go.textContent = `Lancer la sélection (${chosen.size})`;
+      go.disabled = chosen.size < 2;
+    };
+    const finding = (f, tone) => h('li', { class: `small batch-check-${tone}` }, f.text, f.link ? [' ', extLink(f.link, 'voir')] : null);
+    const dialog = h('dialog', { class: 'dialog batch-check' },
+      h('form', { method: 'dialog' },
+        h('h2', { class: 'dialog-title' }, 'Avant de lancer le lot'),
+        h('p', { class: 'muted small' },
+          'Ces idées ont quelque chose à vérifier : une intégration proche (même marque ou même sigle), un message du forum, ou un nom déjà pris. ',
+          'Elles sont décochées : cochez celles à lancer quand même.'),
+        h('ul', { class: 'batch-check-list' }, results.map((r) => {
+          const box = h('input', {
+            type: 'checkbox',
+            checked: chosen.has(r.key),
+            disabled: r.conflicts.length > 0,
+            onchange: (e) => {
+              if (e.target.checked) chosen.add(r.key);
+              else chosen.delete(r.key);
+              count();
+            },
+          });
+          return h('li', {},
+            h('label', { class: 'check-line' }, box, ' ', h('strong', {}, r.name),
+              r.conflicts.length ? h('span', { class: 'badge st st-error' }, 'Nom déjà pris') : r.warnings.length ? h('span', { class: 'badge st st-warning' }, 'À vérifier') : h('span', { class: 'badge st st-done' }, 'Libre')),
+            r.conflicts.length || r.warnings.length
+              ? h('ul', { class: 'batch-check-findings' }, r.conflicts.map((f) => finding(f, 'ko')), r.warnings.map((f) => finding(f, 'warn')))
+              : null);
+        })),
+        h('div', { class: 'dialog-actions' }, h('button', { class: 'button', value: 'cancel' }, 'Annuler'), go)));
+    count();
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'ok' ? [...chosen] : null);
+      dialog.remove();
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 /** Bar shown while ideas are chosen: launch them together. */
 function renderBatchBar() {
   const host = document.getElementById('batch-bar');
@@ -392,12 +441,32 @@ function renderBatchBar() {
           `${announce.checked ? '\nAvant les lancements, un seul message « Je prends : » est posté sur le forum avec la liste (noms vérifiés d’abord).' : ''}` +
           `${claude.checked ? `\n\nClaude travaillera sur les ${n} dépôts en même temps : cela consomme vite les limites de l’abonnement.` : ''}`;
       const launchButton = e.currentTarget;
-      if (!(await ask(message, { ok: `Lancer les ${n}` }))) return;
+      // Each idea checked first (names, close integrations, forum): only when something is
+      // found, a list to choose from; else the usual question.
+      let keys = [...state.selection.keys()];
+      launchButton.disabled = true;
+      const label = launchButton.textContent;
+      launchButton.textContent = 'Vérification des noms…';
+      let checks = [];
+      try {
+        checks = await api('batches/check', { method: 'POST', body: { ideaKeys: keys } });
+      } catch (err) {
+        notifyError(`Vérification impossible : ${err.message}`);
+      } finally {
+        launchButton.disabled = false;
+        launchButton.textContent = label;
+      }
+      if (checks.some((r) => r.conflicts.length || r.warnings.length)) {
+        keys = await chooseBatch(checks);
+        if (!keys) return;
+      } else if (!(await ask(message, { ok: `Lancer les ${n}` }))) {
+        return;
+      }
       launchButton.disabled = true;
       try {
         const batch = await api('batches', {
           method: 'POST',
-          body: { ideaKeys: [...state.selection.keys()], simulate: simulated, announce: announce.checked, claude: claude.checked },
+          body: { ideaKeys: keys, simulate: simulated, announce: announce.checked, claude: claude.checked },
         });
         state.selection.clear();
         state.dashboard = null;

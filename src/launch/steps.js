@@ -82,6 +82,10 @@ async function stepCheckName(ctx) {
     }
     return { status: 'warning', message: 'Nom libre, mais une source n’a pas pu être vérifiée.', data: report };
   }
+  if (report.similar) {
+    const close = report.checks.find((c) => c.warn);
+    return { status: 'warning', message: `Nom libre, mais ${close.message.charAt(0).toLowerCase()}${close.message.slice(1)} (journal).`, data: report };
+  }
   if (report.mentions) {
     return {
       status: 'warning',

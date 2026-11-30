@@ -5,13 +5,17 @@
 // on the shared `app` object.
 // -----------------------------------------------------------------------------
 
+import { randomUUID } from 'node:crypto';
 import { withSource } from '../github.js';
+import { log } from '../log.js';
 import { ApiError } from '../web.js';
 
 // Read with GraphQL (own quota), 20 repositories a call: kept 30 minutes, « Actualiser » forces.
 const BRANCHES_TTL_MS = 30 * 60_000;
 // Branches deleted per call of « Supprimer la sélection » (the page sends the rest after: no long request).
 export const DELETE_BATCH_MAX = 25;
+// Branches of one deletion in the background (the page follows it).
+export const DELETE_JOB_MAX = 1000;
 const SAFE = ['merged', 'empty'];
 
 /**
@@ -106,18 +110,25 @@ export function installBranches(app) {
    * is open now is never deleted, and with `safeOnly` a branch that got work since (no
    * longer merged or empty) is kept. One call to GitHub per branch deleted.
    */
-  router.post('/api/branches/delete', async ({ body, auth: who }) => {
-    const items = Array.isArray(body?.items) ? body.items : [];
-    if (!items.length) throw new ApiError(400, 'Aucune branche choisie.');
-    if (items.length > DELETE_BATCH_MAX) throw new ApiError(400, `${DELETE_BATCH_MAX} branches au plus par envoi.`);
-    const safeOnly = body?.safeOnly === true;
+  /** The integrations of `items` ([{ id, branch }]), real ones only. */
+  function integrationsOf(items) {
     const integs = new Map();
     for (const item of items) {
       const integ = runner.find(String(item?.id ?? ''));
       if (integ.simulate || !integ.repoCreated) throw new ApiError(409, `${integ.displayName} : pas de dépôt réel.`);
       integs.set(integ.id, integ);
     }
-    if (config.dryRun) return { simulated: true, results: items.map((i) => ({ id: i.id, branch: i.branch, outcome: 'simulated' })) };
+    return integs;
+  }
+
+  /**
+   * Deletes `items` one after the other. The repositories are read again first (one GraphQL
+   * call per 20): a branch whose pull request is open now is never deleted, and with
+   * `safeOnly` a branch that got work since (no longer merged or empty) is kept.
+   * `pause(seconds)`: when given, a « wait » asked by GitHub (secondary limit) is waited for
+   * and the branch tried again; else it is an error. GitHub's hourly limit stops the rest.
+   */
+  async function deleteItems(items, integs, safeOnly, { onResult = () => {}, pause = null } = {}) {
     await withSource('branches', () => readMissing([...integs.values()], true));
     const results = [];
     let stopped = null;
@@ -126,38 +137,108 @@ export function installBranches(app) {
       const branch = String(item?.branch ?? '').trim();
       const result = { id: integ.id, branch, repo: `${integ.owner}/${integ.repoName}` };
       results.push(result);
-      if (stopped) {
-        Object.assign(result, { outcome: 'not-tried', message: stopped });
-        continue;
-      }
       const fresh = known.get(integ.id)?.value;
       const now = fresh?.branches.find((b) => b.name === branch);
       const state = now ? branchState(now) : null;
-      if (!branch || branch === base(integ)) Object.assign(result, { outcome: 'refused', message: 'branche principale' });
+      if (stopped) Object.assign(result, { outcome: 'not-tried', message: stopped });
+      else if (!branch || branch === base(integ)) Object.assign(result, { outcome: 'refused', message: 'branche principale' });
       else if (!fresh) Object.assign(result, { outcome: 'refused', message: 'branches du dépôt illisibles pour l’instant' });
       else if (!now) Object.assign(result, { outcome: 'gone', message: 'déjà supprimée' });
       else if (state === 'open') Object.assign(result, { outcome: 'refused', message: `pull request #${now.pr.number} ouverte` });
       else if (safeOnly && !SAFE.includes(state)) Object.assign(result, { outcome: 'refused', message: 'a reçu du travail depuis la lecture : gardée' });
       else {
-        try {
-          const { status } = await withSource('branches', () =>
-            ghFor(integ.launchedBy?.id).request('DELETE', `${repoPath(integ)}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`, { allow: [404, 422] }),
-          );
-          Object.assign(result, status === 204 || status === 200 ? { outcome: 'deleted' } : { outcome: 'gone', message: 'déjà supprimée' });
-        } catch (err) {
-          Object.assign(result, { outcome: 'error', message: err.message });
-          // GitHub's limit: the rest is not tried (no call wasted).
-          if (err.rateLimit || /^Limite/.test(err.message)) stopped = err.message;
+        for (let tries = 0; ; tries += 1) {
+          try {
+            const { status } = await withSource('branches', () =>
+              ghFor(integ.launchedBy?.id).request('DELETE', `${repoPath(integ)}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`, { allow: [404, 422] }),
+            );
+            Object.assign(result, status === 204 || status === 200 ? { outcome: 'deleted' } : { outcome: 'gone', message: 'déjà supprimée' });
+            break;
+          } catch (err) {
+            if (pause && err.retryAfter && !err.rateLimit && tries < 5) {
+              await pause(err.retryAfter);
+              continue;
+            }
+            Object.assign(result, { outcome: 'error', message: err.message });
+            // GitHub's limit: the rest is not tried (no call wasted).
+            if (err.rateLimit || /^Limite/.test(err.message)) stopped = err.message;
+            break;
+          }
         }
       }
+      onResult(result);
     }
     for (const integ of integs.values()) forget(integ);
+    return { results, stopped };
+  }
+
+  async function auditDeleted(results, who) {
     const deleted = results.filter((r) => r.outcome === 'deleted');
     if (deleted.length && !who.virtual) {
       await auth.audit(`${deleted.length} branche${deleted.length > 1 ? 's' : ''} supprimée${deleted.length > 1 ? 's' : ''} : ${deleted.map((r) => `${r.repo}:${r.branch}`).join(', ')}`, { actor: who.user.username });
     }
+  }
+
+  // A few branches at once, the answer when done (DELETE_BATCH_MAX at most).
+  router.post('/api/branches/delete', async ({ body, auth: who }) => {
+    const items = Array.isArray(body?.items) ? body.items : [];
+    if (!items.length) throw new ApiError(400, 'Aucune branche choisie.');
+    if (items.length > DELETE_BATCH_MAX) throw new ApiError(400, `${DELETE_BATCH_MAX} branches au plus par envoi.`);
+    const integs = integrationsOf(items);
+    if (config.dryRun) return { simulated: true, results: items.map((i) => ({ id: i.id, branch: i.branch, outcome: 'simulated' })) };
+    const { results, stopped } = await deleteItems(items, integs, body?.safeOnly === true);
+    await auditDeleted(results, who);
     return { results, stopped };
   });
+
+  // --- many branches: in the background, followed by the page ----------------------------
+  // One at a time (GitHub asks for no burst of deletions): the page asks how far it is,
+  // even after leaving and coming back. GitHub's « wait » is waited for, and said.
+  let deleteJob = null;
+  const jobView = (job) => job && {
+    id: job.id,
+    total: job.total,
+    done: job.results.length,
+    deleted: job.results.filter((r) => r.outcome === 'deleted' || r.outcome === 'gone').length,
+    kept: job.results.filter((r) => !['deleted', 'gone'].includes(r.outcome)).slice(0, 20),
+    keptCount: job.results.filter((r) => !['deleted', 'gone'].includes(r.outcome)).length,
+    waitingUntil: job.waitingUntil,
+    stopped: job.stopped,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+  };
+
+  router.post('/api/branches/delete-job', async ({ body, auth: who }) => {
+    if (deleteJob && !deleteJob.finishedAt) throw new ApiError(409, 'Une suppression de branches est déjà en cours.');
+    const items = Array.isArray(body?.items) ? body.items : [];
+    if (!items.length) throw new ApiError(400, 'Aucune branche choisie.');
+    if (items.length > DELETE_JOB_MAX) throw new ApiError(400, `${DELETE_JOB_MAX} branches au plus à la fois.`);
+    const integs = integrationsOf(items);
+    if (config.dryRun) return { simulated: true };
+    const job = { id: randomUUID(), total: items.length, results: [], waitingUntil: null, stopped: null, startedAt: new Date().toISOString(), finishedAt: null };
+    deleteJob = job;
+    const pause = async (seconds) => {
+      job.waitingUntil = new Date(Date.now() + seconds * 1000).toISOString();
+      await new Promise((r) => setTimeout(r, seconds * 1000 + 250));
+      job.waitingUntil = null;
+    };
+    deleteItems(items, integs, body?.safeOnly === true, { onResult: (r) => job.results.push(r), pause })
+      .then(async ({ stopped }) => {
+        job.stopped = stopped;
+        await auditDeleted(job.results, who);
+      })
+      .catch((err) => {
+        job.stopped = err.message;
+        log.warn(`Suppression de branches interrompue : ${err.message}`);
+      })
+      .finally(() => {
+        job.waitingUntil = null;
+        job.finishedAt = new Date().toISOString();
+      });
+    return { job: jobView(job) };
+  });
+
+  router.get('/api/branches/delete-job', () => ({ job: jobView(deleteJob) }));
 
   // « Supprimer »: never the default branch, never a branch whose pull request is open.
   router.post('/api/launches/:id/branches/delete', async ({ params, body, auth: who }) => {

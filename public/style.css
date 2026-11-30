@@ -1018,6 +1018,12 @@ fieldset > .button {
   background: var(--warn-bg);
 }
 
+.check-warn .check-icon {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  font-weight: 700;
+}
+
 .check-notes {
   margin: 0.2rem 0 0 1.75rem;
   padding: 0;
@@ -3802,6 +3808,65 @@ fieldset > p {
 
 .dot-error {
   background: var(--error-text);
+}
+
+.requests .request-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* A deletion of branches running on the server: its line in « À faire ». */
+.deletion-progress {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.deletion-progress p {
+  margin: 0;
+  flex: none; /* not the 320px basis of the other lines: here it would be a height */
+}
+
+.deletion-bar {
+  max-width: 560px;
+  margin-top: 0;
+}
+
+/* « Avant de lancer le lot »: each idea with what was found. */
+.batch-check {
+  width: min(640px, calc(100vw - 2rem));
+}
+
+.batch-check-list {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.batch-check-list .check-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.batch-check-findings {
+  margin: 0.3rem 0 0 2.6rem;
+  padding-left: 1rem;
+}
+
+.batch-check-ko {
+  color: var(--error-text);
+}
+
+.batch-check-warn {
+  color: var(--warn-text);
 }
 
 /* Nothing to do yet (waits for the rest of a batch). */

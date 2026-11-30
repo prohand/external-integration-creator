@@ -5,7 +5,7 @@
 // community topic, and GitHub (the repository must 404).
 // -----------------------------------------------------------------------------
 
-import { namesMatch } from '../names.js';
+import { namesMatch, similarTo, wordCounts } from '../names.js';
 import { claimsFor } from '../sources/forum-topic.js';
 
 const LABELS = {
@@ -13,6 +13,7 @@ const LABELS = {
   store: 'Store Gladys',
   forum: 'Forum',
   github: 'GitHub',
+  similar: 'Intégrations proches',
 };
 
 function result(source, ok, message, link) {
@@ -102,6 +103,36 @@ export async function checkName(target, deps) {
       return check;
     }),
 
+    // Same brand or acronym as an integration already made or in progress, under another
+    // name (« DSMR Reader » / « DSMR Smart Meter »): not taken, but to check before launching.
+    safely('similar', async () => {
+      // Only a warning: a source out of reach does not make the name « unknown » (the other checks say it).
+      const sources = await Promise.all([deps.board(), deps.storeIndex()]).catch(() => null);
+      if (!sources) return result('similar', true, 'Non vérifié (tracker ou store injoignable)');
+      const [board, index] = sources;
+      const { exists, progress, free } = board.columns;
+      const counts = wordCounts([...exists, ...progress, ...free].map((i) => i.name).concat(index.map((e) => e.name)));
+      const seen = new Set();
+      const candidates = [
+        ...[...exists, ...progress]
+          // An archived or deleted integration does not stop doing it again.
+          .filter((i) => i.key !== ideaKey && !isOurs(i.repo) && !sameName(i.name) && !/archiv|d[ée]pr[ée]ci|supprim/i.test(String(i.status ?? '')))
+          .map((i) => ({ name: i.name, where: `tracker : ${i.status}`, link: i.repo ? `https://github.com/${i.repo}` : i.docUrl })),
+        ...index.filter((e) => !isOurs(e.slug) && !sameName(e.name)).map((e) => ({ name: e.name, where: 'store', link: e.repoUrl })),
+      ].filter((c) => {
+        const key = c.name.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const close = similarTo(displayName, candidates, counts);
+      if (!close.length) return result('similar', true, 'Aucune intégration au même sigle ou à la même marque');
+      const check = result('similar', true, `Proche de « ${close[0].name} » (${close[0].where}) : vérifiez que ce n’est pas la même chose`, close[0].link);
+      check.warn = true;
+      if (close.length > 1) check.notes = close.slice(1, 4).map((c) => ({ text: `Aussi : « ${c.name} » (${c.where})`, link: c.link }));
+      return check;
+    }),
+
     safely('github', async () => {
       if (!fullName) return result('github', null, 'Compte GitHub cible non réglé (page Réglages)');
       const exists = await deps.github.exists(`/repos/${fullName}`);
@@ -115,7 +146,9 @@ export async function checkName(target, deps) {
     checks,
     conflicts: checks.filter((c) => c.ok === false).length,
     unknown: checks.filter((c) => c.ok === null).length,
-    mentions: checks.reduce((n, c) => n + (c.notes?.length ?? 0), 0),
+    mentions: checks.filter((c) => !c.warn).reduce((n, c) => n + (c.notes?.length ?? 0), 0),
+    // Close to an integration already made or in progress (same brand or acronym).
+    similar: checks.filter((c) => c.warn).length,
     free: checks.every((c) => c.ok === true),
   };
 }

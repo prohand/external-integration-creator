@@ -73,9 +73,19 @@ export async function retryClaude(integ, button) {
 }
 
 /** Published, Claude asked, new version not out yet: « Terminer » (pull request, merge, publication). */
+// What the last pass saw: Claude still at work, or stopped (« Relancer Claude »): not finished.
+const NOT_FINISHED = ['claude-working', 'claude-resumed', 'claude-resume-sent', 'claude-stopped', 'claude-limit', 'nothing'];
+// Work to carry on: a pull request (CI, merge) or a branch without one.
+const WORK_FOUND = ['pr-opened', 'pr-draft', 'ci-requested', 'ci-running', 'fix-asked', 'ci-failed', 'wait-merge'];
+
 export function canFinish(integ) {
   const f = mine.features[integ.id];
-  return Boolean(!integ.simulate && integ.release && f && !f.error && f.request?.pending);
+  const last = integ.featuresFinish?.last?.outcome;
+  // Already being published (merged, new version on its way): nothing left to finish.
+  const publishing = integ.publish?.status === 'running' || ['merged', 'publish', 'publishing'].includes(last);
+  // Claude has finished: his work is there (pull request or branch), and he is not at work or stopped.
+  const ready = WORK_FOUND.includes(last) || (!last && ['pr', 'branch'].includes(f?.where));
+  return Boolean(!integ.simulate && integ.release && f && !f.error && f.request?.pending && !publishing && !NOT_FINISHED.includes(last) && ready);
 }
 
 /** One « Terminer » step; returns the text of what was done (throws on error). */

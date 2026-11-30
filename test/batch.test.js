@@ -187,3 +187,22 @@ test('automatic mode: the « sorties » message of a batch waits until all its i
     await world.close();
   }
 });
+
+test('before a batch: each idea checked, close integrations and taken names said, nothing created', async () => {
+  const world = await startWorld();
+  try {
+    const free = (await world.call('POST', 'batches/check', { ideaKeys: IDEAS })).body;
+    assert.deepEqual(free.map((r) => [r.name, r.conflicts.length, r.warnings.length]), [['Oral-B', 0, 0], ['Météo Truc', 0, 0], ['Velux', 0, 0]]);
+
+    // Another integration of the same brand in the store: to check, not taken.
+    world.store.integrations = [{ store_slug: 'bob/gladys-velux-active', repo_url: 'https://github.com/bob/gladys-velux-active', manifest: { name: 'Velux Active', keywords: [] } }];
+    world.app.cache.clear();
+    const close = (await world.call('POST', 'batches/check', { ideaKeys: IDEAS })).body.find((r) => r.name === 'Velux');
+    assert.equal(close.conflicts.length, 0);
+    assert.match(close.warnings[0].text, /^Intégrations proches : Proche de « Velux Active » \(store\)/);
+    assert.equal(close.warnings[0].link, 'https://github.com/bob/gladys-velux-active');
+    assert.equal(world.github.repos.size, 1, 'nothing created (only the template)');
+  } finally {
+    await world.close();
+  }
+});

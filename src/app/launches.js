@@ -219,6 +219,38 @@ export function installLaunches(app) {
     }
   }
 
+  /**
+   * Before a batch: each idea checked like a single launch, nothing created. For each one:
+   * what takes it (conflicts) and what is to read first (close integration, forum mentions).
+   */
+  router.post('/api/batches/check', async ({ body, auth: who }) => {
+    const keys = [...new Set((Array.isArray(body?.ideaKeys) ? body.ideaKeys : []).map(String))].slice(0, BATCH_MAX);
+    if (!keys.length) throw new ApiError(400, 'Aucune idée choisie.');
+    const owner = await resolveOwner(who.user.id);
+    const results = [];
+    for (const key of keys) {
+      const idea = await findIdea(key);
+      if (!idea) {
+        results.push({ key, name: key, conflicts: [{ text: 'Idée introuvable dans le tracker' }], warnings: [] });
+        continue;
+      }
+      const { displayName, repoName } = autofillFromIdea(idea);
+      const report = await checkName({ displayName, repoName, owner, ideaKey: key, forumUser: forumOf(who)?.username ?? '' }, depsFor(who.user.id));
+      const line = (c) => ({ text: `${c.label} : ${c.message}`, link: c.link });
+      results.push({
+        key,
+        name: displayName,
+        conflicts: report.checks.filter((c) => c.ok === false).map(line),
+        warnings: [
+          ...report.checks.filter((c) => c.warn).flatMap((c) => [line(c), ...(c.notes ?? [])]),
+          // Cited in the community topic without being claimed: to read.
+          ...report.checks.filter((c) => !c.warn && c.ok === true && c.notes?.length).flatMap((c) => [{ text: `${c.label} : ${c.message}` }, ...c.notes]),
+        ],
+      });
+    }
+    return results;
+  });
+
   router.post('/api/batches', async ({ body, auth: who }) => {
     const keys = [...new Set((Array.isArray(body?.ideaKeys) ? body.ideaKeys : []).map(String))];
     if (keys.length < 2 || keys.length > BATCH_MAX) throw new ApiError(400, `Choisissez de 2 à ${BATCH_MAX} idées.`);

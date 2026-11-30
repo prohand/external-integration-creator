@@ -370,6 +370,7 @@ Sur le **tableau de bord**, chaque idée « Libre » a une case **Lot**. Cochez 
 
 - Tout est vérifié avant de commencer (idées encore libres, noms de dépôts) : si une idée pose problème, rien n'est créé.
 - Les lancements se font **l'un après l'autre** (pour ménager les limites de GitHub), chacun avec les mêmes étapes qu'un lancement normal.
+- **Avant de lancer**, chaque idée est vérifiée comme un lancement seul. Si l'une a quelque chose à voir (nom déjà pris, **intégration proche** de même marque ou même sigle, message du forum qui la cite), une fenêtre liste les idées avec ce qui a été trouvé : celles-là sont décochées, on coche celles à lancer quand même.
 - **Avant les lancements**, un seul message « Je prends : » avec la liste est posté dans le sujet du forum (case cochée par défaut en mode automatique, compte du forum connecté). Les noms sont vérifiés d'abord : si l'un est déjà pris, rien n'est lancé ni annoncé. Sans compte du forum, le message attend dans **Mes intégrations**, prêt à poster.
 - La case **Confier à Claude** peut être décochée : avec Claude, les dépôts sont développés en même temps, ce qui consomme vite les limites de l'abonnement.
 - La page du lot montre l'avancement ; les lots récents sont listés dans **Mes intégrations**. Si l'appli redémarre pendant un lot, il reprend avec les lancements pas encore commencés.
@@ -412,13 +413,15 @@ La page **Mes intégrations** montre :
 - avec des centaines de dépôts, la lecture se fait **en arrière-plan** : la page montre tout de suite ce qui est connu, puis se complète (« lecture des dépôts sur GitHub : 340 / 1131 » en haut), vos dépôts d'abord. La lecture avance par paquets de 20 dépôts (1 appel GraphQL pour leurs manifestes, puis le reste) : les lignes se remplissent au fur et à mesure. Les derniers résultats sont **gardés sur disque** (`features-cache.json` dans `/data`, enregistré toutes les 30 secondes pendant la lecture) : après un redémarrage ou une mise à jour, la liste s'affiche aussitôt, puis se met à jour. Les journaux du serveur disent où en est une longue lecture (« Mes intégrations : 340 / 1131 dépôts lus »).
 - **Claude arrêté** quand la fin automatique a vu Claude s'arrêter sur une erreur, ou après 3 relances sans finir : il n'avance plus tout seul. Le bouton **Relancer Claude** de la ligne lui demande de reprendre ; l'onglet **Claude arrêté** et une ligne de **À faire** les regroupent (sans appel GitHub de plus : c'est le dernier passage de la fin automatique).
 
+**Intégrations proches** : la vérification du nom (lancement, lot) cherche aussi une intégration déjà faite ou en cours **de même marque ou de même sigle**, sous un autre nom (« DSMR Reader » / « DSMR Smart Meter », « Engie France » / « ENGIE Belgium ») : un mot rare dans le tracker et le store, pas un mot courant (« google », « météo », « smart »…). Ce n'est pas un blocage : un avertissement à vérifier avant de lancer.
+
 **Branches ouvertes** : dans **À faire**, « N branches à trier » ouvre la liste des branches de chaque dépôt (sauf la branche principale), avec leur état :
 
 - **sans pull request** (ou pull request fermée sans fusion) : du travail jamais proposé, souvent de Claude. **Ouvrir la PR** le propose sur la branche principale ; **Supprimer** le jette (l'appli prévient que ses commits ne seront plus sur aucune branche) ;
 - **déjà fusionnée** ou **rien de plus que la branche principale** : **Supprimer** ne perd rien ;
 - **pull request ouverte** : montrée pour mémoire, jamais supprimée d'ici.
 
-**Par lot** : **Supprimer les N sans risque** (dans **À faire**) supprime d'un coup les branches déjà fusionnées ou sans rien de plus que la branche principale. Dans la liste, chaque branche a une case : **Cocher les N sans risque**, puis **Supprimer la sélection** (on peut aussi cocher des branches avec du travail : la confirmation prévient qu'il sera perdu). Juste avant, l'appli relit les branches : une branche dont la pull request est ouverte n'est jamais supprimée, et en « sans risque », une branche qui a reçu du travail entre-temps est gardée. Les suppressions partent par paquets de 25, avec l'avancement sur le bouton, puis le résultat (supprimées, gardées et pourquoi).
+**Par lot** : **Supprimer les N sans risque** (dans **À faire**) supprime d'un coup les branches déjà fusionnées ou sans rien de plus que la branche principale. Dans la liste, chaque branche a une case : **Cocher les N sans risque**, puis **Supprimer la sélection** (on peut aussi cocher des branches avec du travail : la confirmation prévient qu'il sera perdu). Juste avant, l'appli relit les branches : une branche dont la pull request est ouverte n'est jamais supprimée, et en « sans risque », une branche qui a reçu du travail entre-temps est gardée. La suppression se fait **sur le serveur, en arrière-plan**, une branche après l'autre (GitHub n'aime pas les rafales) : **À faire** montre l'avancement (« Suppression des branches : 12 / 45 », avec une barre), et les pauses que GitHub demande parfois (« reprise dans 40 s ») sont attendues au lieu de tout arrêter. On peut quitter la page : en revenant, l'avancement est là ; à la fin, le résultat (supprimées, gardées et pourquoi).
 
 La branche principale ne se supprime jamais. Les branches sont lues **ensemble** avec GraphQL (1 appel pour 20 dépôts, quota GraphQL à part), 30 par dépôt au plus, gardées 30 minutes (**Actualiser** relit tout). Chaque suppression est notée dans le journal d'audit.
 
@@ -426,6 +429,8 @@ Avant la version 0.13, les règles données à Claude lui faisaient retirer les 
 
 1. ajoute les nouvelles règles dans `CLAUDE.md` du dépôt ;
 2. écrit à Claude dans l'issue de suivi, en listant ce qui manque (et lui demande de vérifier `transports` et `countries`).
+
+**Suivre les demandes** : dans **À faire**, « N demandes à Claude » résume où elles en sont (en file, envoyées, en PR / CI, à fusionner, à regarder, publiées) ; **Suivre** ouvre la liste : chaque demande avec son étape, sa place dans la file (« 2ᵉ sur 3 » : une demande à la fois par abonnement Claude), la date d'envoi, le lien du message, et **Relancer Claude** quand il s'est arrêté. Les problèmes en premier ; les demandes publiées restent 3 jours. La liste se met à jour toute seule toutes les 30 secondes, sans appel GitHub (c'est ce que la file et la fin automatique ont déjà vu).
 
 Quand sa pull request est fusionnée : **Publier une nouvelle version** sur la page de suivi (automatique pour une intégration pas encore publiée, si la fin automatique est active). Les nouveaux lancements ont déjà ces règles, et un `SECURITY.md` au nom de l'intégration.
 
