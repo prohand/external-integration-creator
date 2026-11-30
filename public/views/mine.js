@@ -235,7 +235,10 @@ const BATCH_TEXTS = {
 
 /** One batch message ("Je prends :" or "sorties") for the community topic. */
 function batchSection(kind, batch, info) {
-  const chosen = new Set(batch.pending.map((p) => p.id));
+  // Releases waiting for the rest of their batch: unchecked, unless nothing else is there.
+  const someReady = batch.pending.some((p) => !p.waiting);
+  const checkedFirst = (p) => !p.waiting || !someReady;
+  const chosen = new Set(batch.pending.filter(checkedFirst).map((p) => p.id));
   const text = h('textarea', { rows: Math.min(14, 4 + batch.pending.length), spellcheck: 'true' });
   text.value = batch.message;
   const result = h('div');
@@ -264,13 +267,20 @@ function batchSection(kind, batch, info) {
         }
       },
     },
-    'Poster sur le forum',
+    someReady || !batch.pending.length ? 'Poster sur le forum' : 'Poster quand même',
   );
   const texts = BATCH_TEXTS[kind];
+  const early = !someReady && batch.pending.length
+    ? h('p', { class: 'alert alert-warn' },
+        info.auto
+          ? 'Rien à faire : l’appli poste un seul message quand tout le lot sera sorti. En postant maintenant, le reste du lot aura un message à part.'
+          : 'Le lot n’est pas fini : attendez qu’il soit sorti pour un seul message. En postant maintenant, le reste du lot aura un message à part.')
+    : null;
   return h(
     'section',
     { class: 'batch' },
-    h('h2', {}, texts.title(batch.pending.length)),
+    h('h2', {}, texts.title(chosen.size)),
+    early,
     h(
       'p',
       { class: 'muted small' },
@@ -287,7 +297,7 @@ function batchSection(kind, batch, info) {
           { class: 'check-line' },
           h('input', {
             type: 'checkbox',
-            checked: true,
+            checked: checkedFirst(p),
             onchange: (e) => {
               if (e.target.checked) chosen.add(p.id);
               else chosen.delete(p.id);
@@ -295,6 +305,7 @@ function batchSection(kind, batch, info) {
           }),
           ` ${p.displayName} `,
           h('span', { class: 'muted small' }, p.repo),
+          p.waiting ? h('span', { class: 'muted small' }, ` · attend le reste de son lot (${p.waiting.done} sur ${p.waiting.total} sorties)`) : null,
         ),
       ),
     ),
@@ -327,8 +338,18 @@ async function renderForumBatch() {
     ...['reserve', 'release'].filter((kind) => info[kind].pending.length).map((kind) => batchSection(kind, info[kind], info)),
   );
   mine.todo.reserve = info.reserve.pending.length;
-  mine.todo.release = info.release.pending.length;
+  mine.todo.release = info.release.pending.filter((p) => !p.waiting).length;
+  mine.todo.waiting = info.release.pending.filter((p) => p.waiting);
+  mine.todo.auto = info.auto;
   updateTodo();
+}
+
+/** « leur lot (2 sur 5 sorties) », or « leurs lots » when they belong to several. */
+function waitingBatchText(waiting) {
+  const totals = new Set(waiting.map((p) => `${p.waiting.done}/${p.waiting.total}`));
+  if (totals.size > 1) return 'leurs lots';
+  const [{ waiting: w }] = waiting;
+  return `${waiting.length > 1 ? 'leur' : 'son'} lot (${w.done} sur ${w.total} sortie${w.total > 1 ? 's' : ''})`;
 }
 
 /** « À faire » of « Mes intégrations »: one short line per thing to do, with its button. */
@@ -336,7 +357,7 @@ export function updateTodo() {
   const box = document.getElementById('mine-todo');
   const rows = document.getElementById('todo-rows');
   if (!box || !rows) return;
-  const { watch = 0, reserve = 0, release = 0, invites = 0 } = mine.todo;
+  const { watch = 0, reserve = 0, release = 0, invites = 0, waiting = [], auto = false } = mine.todo;
   // Same filters as the list (« Les miens », type, search): the numbers match the tabs below.
   const list = mine.list.filter((i) => mineMatches(i, { ignorePhase: true }));
   const missing = list.filter((i) => mine.features[i.id]?.missing?.length);
@@ -424,6 +445,12 @@ export function updateTodo() {
     watch ? line('warn', plural(watch, 'dépôt'), 'alertes de sécurité à activer à la main sur GitHub', detailButton('watch', 'Ouvrir')) : null,
     reserve || release
       ? line('info', [reserve ? `${reserve} « Je prends »` : null, release ? plural(release, 'sortie') : null].filter(Boolean).join(' et '), 'à annoncer sur le forum', detailButton('forum', 'Relire et poster'))
+      : null,
+    // Releases of a batch not fully out: nothing to do yet, one message for the whole batch later.
+    waiting.length && !reserve && !release
+      ? line('wait', `${plural(waiting.length, 'sortie')} en attente de ${waitingBatchText(waiting)}`,
+          auto ? 'un seul message sera posté sur le forum, tout seul, quand le lot sera sorti' : 'un seul message à poster sur le forum quand le lot sera sorti',
+          detailButton('forum', 'Voir'))
       : null,
   ].filter(Boolean);
   rows.replaceChildren(...lines);

@@ -3394,6 +3394,11 @@ fieldset > p {
   background: var(--primary);
 }
 
+/* Nothing to do yet (waits for the rest of a batch). */
+.dot-wait {
+  background: var(--muted);
+}
+
 .todo-detail {
   border-top: 1px solid var(--border);
   padding: 0 1.1rem 1rem;

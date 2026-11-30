@@ -579,6 +579,10 @@ test('updates asked in batch: one forum message for the whole batch, once they a
     await world.settlePublish(a.id);
     await new Promise((r) => setTimeout(r, 100));
     assert.equal(posts().length, before, 'waits for the whole batch');
+    // « Mes intégrations » says it waits for its batch, not « à annoncer ».
+    const waiting = (await world.call('GET', 'forum/batch')).body;
+    assert.equal(waiting.auto, true);
+    assert.deepEqual(waiting.release.pending.map((p) => [p.displayName, p.waiting]), [['Oral-B', { done: 1, total: 2 }]]);
 
     // The second one too: one message for both.
     world.github.commitTo(b.full, 'main', { 'src/b.js': 'export {};\n' });

@@ -67,17 +67,7 @@ export function installAnnounce(app) {
     const state = db.read();
     const integ = state.integrations.find((i) => i.id === integId);
     if (!integ?.release) return null;
-    const ready = BATCHES.release.pending(state).filter((i) => {
-      if (i.launchedBy?.id !== integ.launchedBy?.id) return false;
-      // Updates asked together (« Demander à Claude » / « Terminer » in batch): one message for the whole batch.
-      const updates = i.updateBatchId ? (state.updateBatches ?? []).find((b) => b.id === i.updateBatchId) : null;
-      if (updates && !updates.done && !updateBatchSettled(state, updates)) return false;
-      if (!i.batchId) return true;
-      const batch = (state.batches ?? []).find((b) => b.id === i.batchId);
-      return state.integrations
-        .filter((m) => batch?.ids.includes(m.id) && !m.simulate && m.repoCreated)
-        .every((m) => m.release && m.forum?.releaseQueuedAt);
-    });
+    const ready = BATCHES.release.pending(state).filter((i) => i.launchedBy?.id === integ.launchedBy?.id && !waitingBatch(state, i));
     if (!ready.length) return null;
     const who = whoLaunched(integ.launchedBy);
     if (!forumOf(who)) {
@@ -110,6 +100,25 @@ export function installAnnounce(app) {
   function updateBatchSettled(state, batch) {
     if (Date.now() - new Date(batch.at).getTime() > UPDATE_BATCH_MAX_WAIT_MS) return true;
     return state.integrations.filter((m) => batch.ids.includes(m.id)).every((m) => updateMemberSettled(m, batch));
+  }
+
+  /**
+   * A release whose batch is not out yet: one forum message for the whole batch, so
+   * it waits. { done, total } (members out / members), or null when it can be announced.
+   */
+  function waitingBatch(state, integ) {
+    // Updates asked together (« Demander à Claude » / « Terminer » in batch).
+    const updates = integ.updateBatchId ? (state.updateBatches ?? []).find((b) => b.id === integ.updateBatchId) : null;
+    if (updates && !updates.done && !updateBatchSettled(state, updates)) {
+      const members = state.integrations.filter((m) => updates.ids.includes(m.id));
+      return { done: members.filter((m) => updateMemberSettled(m, updates)).length, total: members.length };
+    }
+    // Launched together: announced once every launched one is published.
+    if (!integ.batchId) return null;
+    const batch = (state.batches ?? []).find((b) => b.id === integ.batchId);
+    const members = state.integrations.filter((m) => batch?.ids.includes(m.id) && !m.simulate && m.repoCreated);
+    const done = members.filter((m) => m.release && m.forum?.releaseQueuedAt).length;
+    return done < members.length ? { done, total: members.length } : null;
   }
 
   /** Several integrations updated together: one forum message for all of them. */
@@ -150,5 +159,5 @@ export function installAnnounce(app) {
 
   /** Every check of a launch, without writing anything: the fields of the new launch. */
 
-  Object.assign(app, { announceReserve, announceUpdateBatches, checkBeforeAnnounce, forumAuto, groupUpdates, publishThenAnnounce, willAnnounce });
+  Object.assign(app, { waitingBatch, announceReserve, announceUpdateBatches, checkBeforeAnnounce, forumAuto, groupUpdates, publishThenAnnounce, willAnnounce });
 }
