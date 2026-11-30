@@ -39,6 +39,10 @@ export const COOKIE = 'eic_session';
 const TICKET_MS = 5 * 60_000;
 const CHALLENGE_MS = 5 * 60_000;
 const MAX_SESSIONS_PER_USER = 20;
+// Failures of one account (password or second factor) before it waits for the window to end.
+const USER_MAX_FAILURES = 20;
+// Past the global limit of failures, logins wait their turn, one per second.
+const BUSY_DELAY_MS = 1000;
 const AUDIT_MAX = 500;
 const USERNAME = /^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/;
 
@@ -99,6 +103,7 @@ export class AuthService {
     this.challenges = new Expiring(); // WebAuthn challenges
     this.totpPending = new Expiring(); // TOTP secret shown, not confirmed yet
     this.seen = new Map(); // session id -> last request time (ms)
+    this.busyQueue = Promise.resolve(); // logins slowed down past the global limit
     this.setupCode = null;
     this.sessionMs = config.sessionDays * 86_400_000;
     this.idleMs = config.sessionIdleHours * 3_600_000;
@@ -363,14 +368,16 @@ export class AuthService {
 
   async requirePassword(user, password, client) {
     const key = `user:${user.id}`;
-    if (this.limiter.blocked(key, { useGlobal: false })) {
+    if (this.limiter.blocked(key)) {
       throw new ApiError(429, `Trop d’essais : réessayez dans ${this.limiter.waitMinutes(key)} min.`);
     }
+    // Counted before the check (taken back when right): requests sent at once cannot all get through.
+    this.limiter.fail(key, { useGlobal: false });
     if (!(await verifyPassword(password, user.passwordHash))) {
-      this.limiter.fail(key, { useGlobal: false });
       this.audit('Mot de passe incorrect (confirmation)', { actor: user.username, ip: client?.ip, ok: false });
       throw new ApiError(403, 'Mot de passe actuel incorrect.');
     }
+    this.limiter.undo(key, { useGlobal: false });
   }
 
   // --- recovery codes ---------------------------------------------------------------
@@ -400,18 +407,39 @@ export class AuthService {
    * Step 1: user name + password. Returns { user } when no second factor is
    * set, or { ticket, methods } when one is awaited.
    */
+  /** Past the global limit of failures: waits its turn (one login a second), never refused. */
+  async slowDownIfBusy() {
+    if (!this.limiter.overGlobal()) return;
+    const turn = this.busyQueue.then(() => new Promise((r) => setTimeout(r, BUSY_DELAY_MS)));
+    this.busyQueue = turn;
+    await turn;
+  }
+
+  /** Second factor: refused while the account (or the address) is blocked. */
+  checkNotBlocked(user, client) {
+    const ipKey = `ip:${client.ip}`;
+    if (this.limiter.blocked(ipKey)) throw new ApiError(429, this.blockedMessage(ipKey));
+    if (this.limiter.blocked(`user:${user.id}`, { perKey: USER_MAX_FAILURES })) {
+      throw new ApiError(429, 'Compte bloqué temporairement après trop d’échecs : réessayez plus tard.');
+    }
+  }
+
   async passwordLogin({ username, password }, client) {
+    await this.slowDownIfBusy();
+    // From here to the failure counted in advance: no await (requests sent at once see each other).
     const ipKey = `ip:${client.ip}`;
     if (this.limiter.blocked(ipKey)) throw new ApiError(429, this.blockedMessage(ipKey));
     const user = this.findByName(username);
     const userKey = user ? `user:${user.id}` : null;
-    if (userKey && this.limiter.blocked(userKey, { perKey: 20, useGlobal: false })) {
+    if (userKey && this.limiter.blocked(userKey, { perKey: USER_MAX_FAILURES })) {
       throw new ApiError(429, 'Compte bloqué temporairement après trop d’échecs : réessayez plus tard.');
     }
+    // Counted before the password is checked (taken back when right): 40 requests sent at
+    // once are not all checked, only as many as the limit allows.
+    this.limiter.fail(ipKey);
+    if (userKey) this.limiter.fail(userKey, { useGlobal: false });
     const ok = await verifyPassword(password, user?.passwordHash);
     if (!ok || !user || user.disabled) {
-      this.limiter.fail(ipKey);
-      if (userKey) this.limiter.fail(userKey, { useGlobal: false });
       this.audit('Échec de connexion', {
         actor: String(username ?? '').slice(0, 40) || null,
         ip: client.ip,
@@ -420,9 +448,14 @@ export class AuthService {
       // Same message whatever went wrong: no hint about which accounts exist.
       throw new ApiError(401, 'Nom d’utilisateur ou mot de passe incorrect.');
     }
+    this.limiter.undo(ipKey);
     this.limiter.success(ipKey);
+    this.limiter.undo(userKey, { useGlobal: false });
     if (!hasMfa(user)) return { user, method: 'mot de passe' };
     const ticket = randomToken();
+    // One ticket at a time per account: a known password cannot mint many tickets
+    // (5 second-factor guesses each) to get around the limit of the account.
+    this.tickets.deleteWhere((t) => t.userId === user.id);
     this.tickets.set(sha256hex(ticket), { userId: user.id, attempts: 0 }, TICKET_MS);
     const methods = [];
     if (user.totp?.enabledAt) methods.push('totp');
@@ -452,21 +485,28 @@ export class AuthService {
 
   async totpLogin({ ticket, code }, client) {
     const { item, user } = this.ticketUser(ticket);
+    this.checkNotBlocked(user, client);
     if (!user.totp?.enabledAt) throw new ApiError(400, 'Pas d’application d’authentification sur ce compte.');
     const counter = verifyTotp(user.totp.secret, code, { lastCounter: user.totp.lastCounter ?? -1 });
     if (counter === null) {
       this.ticketFailed(ticket, item, user, client, 'code TOTP');
       throw new ApiError(401, 'Code incorrect ou déjà utilisé.');
     }
+    // Used up before the write: the same ticket sent twice at once is refused the second time.
+    this.tickets.delete(sha256hex(ticket));
     await this.updateUser(user.id, (u) => {
+      // Checked again in the write: the same code is never accepted twice.
+      if (!u.totp?.enabledAt || (u.totp.lastCounter ?? -1) >= counter) {
+        throw new ApiError(401, 'Code incorrect ou déjà utilisé.');
+      }
       u.totp.lastCounter = counter;
     });
-    this.tickets.delete(sha256hex(ticket));
     return { user, method: 'mot de passe + application' };
   }
 
   async recoveryLogin({ ticket, code }, client) {
     const { item, user } = this.ticketUser(ticket);
+    this.checkNotBlocked(user, client);
     const clean = normalizeRecoveryCode(code);
     const hash = clean ? sha256hex(clean) : null;
     const found = hash && (user.recovery ?? []).find((h) => safeEqual(h, hash));
@@ -474,12 +514,15 @@ export class AuthService {
       this.ticketFailed(ticket, item, user, client, 'code de secours');
       throw new ApiError(401, 'Code de secours incorrect ou déjà utilisé.');
     }
+    // Used up before the write: the same ticket sent twice at once is refused the second time.
+    this.tickets.delete(sha256hex(ticket));
     let left = 0;
     await this.updateUser(user.id, (u) => {
+      // Checked again in the write: a recovery code is never accepted twice.
+      if (!(u.recovery ?? []).includes(found)) throw new ApiError(401, 'Code de secours incorrect ou déjà utilisé.');
       u.recovery = u.recovery.filter((h) => h !== found);
       left = u.recovery.length;
     });
-    this.tickets.delete(sha256hex(ticket));
     this.audit(`Code de secours utilisé (${left} restants)`, { actor: user.username, ip: client.ip });
     return { user, method: 'mot de passe + code de secours', recoveryLeft: left };
   }

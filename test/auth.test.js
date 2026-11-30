@@ -503,3 +503,65 @@ test('first setup: two requests at once create one administrator only', async ()
     await app.close();
   }
 });
+
+test('wrong passwords sent at once are counted before the check: the limit holds', async () => {
+  const app = await startApp({ ...ACCOUNTS, APP_PASSWORD: 'a-long-enough-pass' });
+  try {
+    const c = client(app);
+    const all = await Promise.all(
+      Array.from({ length: 30 }, (_, i) => c.call('POST', 'auth/login', { username: 'admin', password: `bad-password-${i}` })),
+    );
+    const checked = all.filter((r) => r.status === 401).length;
+    assert.ok(checked <= 10, `${checked} passwords checked, 10 at most`);
+    assert.equal(all.filter((r) => r.status === 429).length, 30 - checked);
+  } finally {
+    await app.close();
+  }
+});
+
+test('second factor: one ticket at a time, blocked account refused, codes used once even at once', async () => {
+  const app = await startApp(ACCOUNTS);
+  try {
+    const admin = await setupAdmin(app);
+    const { recoveryCodes } = await enableTotp(admin);
+    const c = client(app);
+    const login = async () => (await c.call('POST', 'auth/login', { username: 'alice', password: 'correct horse battery' })).body.mfa.ticket;
+
+    // A new ticket ends the previous one: no stock of tickets to guess with.
+    const old = await login();
+    await login();
+    assert.match((await c.call('POST', 'auth/login/totp', { ticket: old, code: '000000' })).body.error, /expirée/);
+
+    // The same recovery code twice at once: accepted once.
+    const ticket = await login();
+    const both = await Promise.all([0, 1].map(() => c.call('POST', 'auth/login/recovery', { ticket, code: recoveryCodes[0] })));
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 401]);
+    assert.equal(app.db.read().users[0].recovery.length, 9);
+
+    // 20 wrong codes over several tickets: the account waits, even with a live ticket.
+    let last;
+    for (let round = 0; round < 5; round += 1) {
+      last = await login();
+      for (let i = 0; i < 4; i += 1) await c.call('POST', 'auth/login/totp', { ticket: last, code: '000000' });
+    }
+    const blocked = await c.call('POST', 'auth/login/totp', { ticket: last, code: '000000' });
+    assert.equal(blocked.status, 429);
+    assert.equal((await c.call('POST', 'auth/login/recovery', { ticket: last, code: recoveryCodes[1] })).status, 429);
+  } finally {
+    await app.close();
+  }
+});
+
+test('past the global limit, logins are slowed down, never refused', async () => {
+  const { createLimiter } = await import('../src/auth/limiter.js');
+  const limiter = createLimiter({ limits: { window: 60_000, perKey: 3, global: 5, maxTracked: 100 } });
+  for (let i = 0; i < 5; i += 1) limiter.fail(`ip:10.0.0.${i}`);
+  assert.equal(limiter.overGlobal(), true);
+  assert.equal(limiter.blocked('ip:10.0.0.99'), false, 'a new address is not locked out');
+  limiter.fail('ip:x');
+  limiter.fail('ip:x');
+  limiter.fail('ip:x');
+  assert.equal(limiter.blocked('ip:x'), true);
+  limiter.undo('ip:x');
+  assert.equal(limiter.blocked('ip:x'), false, 'a failure counted in advance is taken back');
+});
