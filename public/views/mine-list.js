@@ -217,7 +217,7 @@ function mineRow(integ) {
             if (await askFeatures(integ, button)) renderMineList();
           },
         },
-        mine.features[integ.id].request ? 'Redemander' : 'Demander à Claude',
+        mine.features[integ.id].request ? 'Relancer Claude' : 'Demander à Claude',
       )
     : null;
   const finish = finishable
@@ -397,8 +397,9 @@ export function renderMineList() {
   const scopeSelect = document.getElementById('mine-scope');
   if (scopeSelect) {
     const own = list.filter(isOwnRepo).length;
-    scopeSelect.options[1].textContent = `Les miens (${own})`;
-    scopeSelect.options[2].textContent = `En collaboration (${list.length - own})`;
+    scopeSelect.options[0].textContent = `Dépôts : tous (${list.length})`;
+    scopeSelect.options[1].textContent = `Dépôts : les miens (${own})`;
+    scopeSelect.options[2].textContent = `Dépôts : en collaboration (${list.length - own})`;
   }
   const meta = document.getElementById('mine-meta');
   if (meta) {

@@ -3329,7 +3329,11 @@ fieldset > p {
 
 .todo-why {
   margin: 0;
-  padding: 0 1.1rem 0.85rem;
+  padding: 0 1.1rem 0.85rem 2.3rem;
+}
+
+.todo-why li + li {
+  margin-top: 0.3rem;
 }
 
 .todo-row {
@@ -3385,16 +3389,17 @@ fieldset > p {
 
 .mine-filters-right {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.5rem;
-  flex: 1 1 420px;
+  flex: 0 1 auto;
   justify-content: flex-end;
+  margin-left: auto;
 }
 
 .mine-filters-right input[type='search'] {
-  flex: 1 1 160px;
-  min-width: 140px;
-  max-width: 300px;
+  flex: 1 1 280px;
+  min-width: 220px;
+  max-width: 320px;
 }
 
 .mine-filters-right select {
@@ -3698,13 +3703,34 @@ fieldset > p {
     justify-content: center;
   }
 
-  .mine-filters-right input[type='search'] {
-    max-width: none;
+  .mine-filters-right {
+    flex-wrap: wrap;
     flex-basis: 100%;
   }
 
-  .mine-filters-right select {
+  /* Search and type on one line, the repositories (longer label) on the next one. */
+  .mine-filters-right input[type='search'] {
     flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .mine-filters-right select {
+    flex: 0 0 auto;
+  }
+
+  .mine-filters-right #mine-scope {
+    flex: 1 1 100%;
+  }
+
+  /* « À faire »: the dot stays next to its text, the buttons go below. */
+  .todo-row p {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .todo-row > .row {
+    flex-basis: 100%;
   }
 
   .mine-table-box {

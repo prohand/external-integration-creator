@@ -114,11 +114,14 @@ export async function showMine() {
   );
   mine.todo = {};
   const why = h(
-    'p',
+    'ul',
     { class: 'todo-why muted small', hidden: true },
-    'Sans déclencheurs ni widgets, une intégration d’appareil ne sert ni dans les scènes ni sur les tableaux de bord (les calendriers et l’IA n’en ont pas). Les textes du manifeste doivent aussi exister en allemand et en espagnol. ',
-    '« Demander à Claude » met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi ; en lot, les demandes partent une à la fois par abonnement Claude. ',
-    'Quand Claude a fini, « Terminer » ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version : l’appli suit ensuite toute seule.',
+    h('li', {}, h('strong', {}, 'Ce qui manque : '),
+      'sans déclencheurs ni widgets, une intégration d’appareil ne sert ni dans les scènes ni sur les tableaux de bord (les calendriers et l’IA n’en ont pas). Les textes doivent aussi exister en allemand et en espagnol.'),
+    h('li', {}, h('strong', {}, 'Demander à Claude : '),
+      'met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Une demande à la fois par abonnement Claude, les autres attendent leur tour. « Relancer » sert si Claude n’a rien fait ou s’est arrêté.'),
+    h('li', {}, h('strong', {}, 'Terminer : '),
+      'quand Claude a fini, ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version. L’appli suit ensuite toute seule ; en lot, un seul message sur le forum.'),
   );
   const todo = h(
     'section',
@@ -359,9 +362,9 @@ export function updateTodo() {
     const b = e.currentTarget;
     const n = items.length;
     const question = again
-      ? `Redemander à Claude de compléter ${plural(n, 'intégration')} ? (seulement si Claude n’a rien fait ou s’est arrêté ; une à la fois par abonnement)`
-      : `Demander à Claude de compléter ${plural(n, 'intégration')} ? (un message par dépôt, sur l’abonnement Claude de la personne qui l’a lancée ; une à la fois par abonnement)`;
-    if (!(await ask(question))) return;
+      ? `Relancer Claude sur ${plural(n, 'intégration')} déjà demandée${n > 1 ? 's' : ''} ?`
+      : `Demander à Claude de compléter ${plural(n, 'intégration')} ?`;
+    if (!(await ask(question, { ok: again ? 'Relancer' : 'Demander' }))) return;
     b.disabled = true;
     try {
       const done = await api('features/queue', { method: 'POST', body: { ids: items.map((i) => i.id) } });
@@ -379,7 +382,7 @@ export function updateTodo() {
   const finishAll = async (e) => {
     const b = e.currentTarget;
     const n = finishable.length;
-    if (!(await ask(`Pour ${plural(n, 'intégration')} : ouvrir la pull request de Claude, la fusionner quand la CI est verte, publier la nouvelle version ?${n > 1 ? ' (un seul message sur le forum pour tout le lot)' : ''}`))) return;
+    if (!(await ask(`Publier ${plural(n, 'mise à jour', 'mises à jour')} faite${n > 1 ? 's' : ''} par Claude ?`, { ok: 'Terminer' }))) return;
     await runBatch(b, n > 1 ? [{ id: '', displayName: 'Lot', batch: finishable }] : finishable, finishMany);
   };
   const detailButton = (key, label) => {
@@ -403,7 +406,7 @@ export function updateTodo() {
     missing.length
       ? line('warn', `${plural(missing.length, 'intégration')} à compléter`,
           `il manque des déclencheurs, actions, widgets ou textes en allemand/espagnol. ${missingParts.join(' · ')}`,
-          button('Voir la liste', showPhase('missing')),
+          mine.phase === 'missing' ? null : button('Voir la liste', showPhase('missing')),
           reaskable.length
             ? titled(button(`Relancer Claude (${reaskable.length})`, queue(reaskable, true)), 'Déjà demandées : à relancer seulement si Claude n’a rien fait ou s’est arrêté')
             : null,
@@ -413,7 +416,7 @@ export function updateTodo() {
       : null,
     finishable.length
       ? line('info', `${plural(finishable.length, 'mise à jour', 'mises à jour')} à publier`, 'Claude a fini : pull request, CI, fusion et publication',
-          button('Voir la liste', showPhase('pending')), button(`Terminer (${finishable.length})`, finishAll, true))
+          mine.phase === 'pending' ? null : button('Voir la liste', showPhase('pending')), button(`Terminer (${finishable.length})`, finishAll, true))
       : null,
     invites
       ? line('info', `${plural(invites, 'invitation')} GitHub`, 'en attente : à accepter pour importer ces dépôts', button('Voir', () => showImport('invites'), true))
