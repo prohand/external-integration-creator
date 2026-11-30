@@ -8,14 +8,15 @@ import { Cache } from '../cache.js';
 import { withSource } from '../github.js';
 import { STEPS } from '../launch/steps.js';
 import { MANIFEST as FEATURES_MANIFEST } from '../live/features.js';
-import { openThreads } from '../live/inbox.js';
+import { openThreads, threadAskText } from '../live/inbox.js';
+import { claudeRunsOf } from '../live/dev.js';
 import { CLAUDE_WORKFLOW, MAX_PAGES, acceptInvitation, findCandidates, findShared, importFields, listInvitations } from '../live/import.js';
 import { sealSecret } from '../crypto.js';
 import { ApiError } from '../web.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installImport(app) {
-  const { claudeSource, claudeTokenFor, config, db, ghFor, githubSource, githubTokenFor, patchInteg, resolveOwner, router, runner } = app;
+  const { claudeSource, claudeTokenFor, config, db, ghFor, githubSource, githubTokenFor, patchInteg, postClaudeMessage, realInteg, resolveOwner, router, runner } = app;
 
   // --- « Importer des dépôts existants »: Gladys integrations not launched from this app ---
   const IMPORT_BATCH = 50;
@@ -75,6 +76,34 @@ export function installImport(app) {
       fetchedAt: new Date(fetchedAt).toISOString(),
       warning: stale ? `Liste de ${new Date(fetchedAt).toLocaleTimeString('fr-FR')} : ${error.message}` : null,
     };
+  });
+
+  // « Demander à Claude » on an issue or a pull request of « Issues et PR »: an « @claude … »
+  // comment on it (Claude answers there, and opens a pull request for a bug it can fix).
+  const THREAD_ASKS_KEPT = 50;
+  router.post('/api/threads/ask', async ({ body }) => {
+    const number = Number(body?.number);
+    if (!Number.isInteger(number) || number < 1) throw new ApiError(400, 'Numéro d’issue ou de pull request manquant.');
+    const integ = realInteg(String(body?.integrationId ?? ''), { needIssue: false });
+    if (!integ.claude) throw new ApiError(409, 'Claude n’est pas activé sur ce dépôt (pas de claude.yml) : « Brancher Claude » dans Mes intégrations.');
+    if (number === integ.issueNumber) throw new ApiError(409, 'C’est l’issue de suivi de l’appli : écrivez à Claude depuis la page de suivi.');
+    if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
+    const gh = ghFor(integ.launchedBy?.id);
+    const { status, data } = await gh.request('GET', `/repos/${integ.owner}/${integ.repoName}/issues/${number}`, { allow: [404] });
+    if (status === 404) throw new ApiError(404, `#${number} introuvable dans ${integ.owner}/${integ.repoName}.`);
+    if (data.state !== 'open') throw new ApiError(409, `#${number} est déjà fermée.`);
+    // A second message while Claude works would start a second run on the same subscription.
+    const [lastRun] = await claudeRunsOf(gh, integ).catch(() => []);
+    if (lastRun && lastRun.status !== 'completed') throw new ApiError(409, 'Claude travaille déjà sur ce dépôt : attendez la fin.');
+    const posted = await postClaudeMessage(integ, threadAskText(data.pull_request ? 'pr' : 'issue'), { on: number });
+    if (posted.simulated) return { simulated: true };
+    const at = new Date().toISOString();
+    await patchInteg(integ.id, (target) => {
+      const asks = Object.entries({ ...target.threadAsks, [number]: at }).sort((a, b) => String(b[1]).localeCompare(String(a[1])));
+      target.threadAsks = Object.fromEntries(asks.slice(0, THREAD_ASKS_KEPT));
+    });
+    threadsCache.clear();
+    return { url: posted.url ?? null, at };
   });
 
   // Invitations to collaborate waiting for the token's user (« Invitations » tab).

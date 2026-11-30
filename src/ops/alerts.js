@@ -7,6 +7,8 @@
 //   - json: any webhook taking a JSON POST. The fields `text` and `content`
 //     carry the whole message, so Slack, Mattermost and Discord webhooks work.
 // The same alert (same key) is sent once a day at most.
+// The alert also goes to the phones and browsers subscribed to the notifications
+// (see push.js): those of the people it is for (`to`), the administrators by default.
 // -----------------------------------------------------------------------------
 
 import { USER_AGENT } from '../http.js';
@@ -35,9 +37,11 @@ export class Alerts {
    * @param {import('../db.js').Db} o.db
    * @param {() => { url: string, format: string, token: string }} o.target - '' url = alerts off
    */
-  constructor({ db, target, timeoutMs = 10_000 }) {
+  constructor({ db, target, timeoutMs = 10_000, push = null }) {
     this.db = db;
     this.target = target;
+    // { has(to) -> boolean, send(alert, to, key) -> devices reached }: notifications of the app (PWA).
+    this.push = push;
     this.timeoutMs = timeoutMs;
     this.sent = 0;
     this.failed = 0;
@@ -68,22 +72,30 @@ export class Alerts {
   }
 
   /**
-   * Sends the alert `key` unless it was sent in the last 24 hours. Never throws:
+   * Sends the alert `key` unless it was sent in the last 24 hours, to the alert address
+   * (when set) and to the devices of `to` (user ids; the administrators by default). Never throws:
    * a failed alert is logged (and counted), the work around it goes on.
    * Returns true when sent.
    */
-  async notify(key, alert) {
-    if (!this.enabled) return false;
+  async notify(key, alert, { to } = {}) {
+    const hook = this.enabled;
+    const devices = Boolean(this.push?.has(to));
+    if (!hook && !devices) return false;
     const last = this.db.state.alertsSent?.[key];
     if (last && Date.now() - new Date(last).getTime() < AGAIN_AFTER_MS) return false;
-    try {
-      await this.send(alert);
-    } catch (err) {
-      this.failed += 1;
-      log.warn(`Alerte non envoyée (${alert.title}) : ${err.message}`);
-      return false;
+    let delivered = false;
+    if (hook) {
+      try {
+        await this.send(alert);
+        delivered = true;
+        this.sent += 1;
+      } catch (err) {
+        this.failed += 1;
+        log.warn(`Alerte non envoyée (${alert.title}) : ${err.message}`);
+      }
     }
-    this.sent += 1;
+    if (devices && (await this.push.send(alert, to, key).catch(() => 0)) > 0) delivered = true;
+    if (!delivered) return false;
     await this.db
       .update((state) => {
         const kept = Object.entries(state.alertsSent ?? {}).filter(([, at]) => Date.now() - new Date(at).getTime() < KEPT_MS);

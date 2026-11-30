@@ -155,7 +155,12 @@ export function installAnnounce(app) {
   }
 
   const publishThenAnnounce = (promise, id) =>
-    promise.then(() => announceReleases(id)).catch((err) => log.warn(`Annonce « sorties » : ${err.message}`));
+    promise
+      .then(() => {
+        app.notifyPublished(id).catch(() => {}); // « publiée », on the devices subscribed
+        return announceReleases(id);
+      })
+      .catch((err) => log.warn(`Annonce « sorties » : ${err.message}`));
 
   /** Every check of a launch, without writing anything: the fields of the new launch. */
 

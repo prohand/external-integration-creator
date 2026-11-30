@@ -6,14 +6,36 @@
 // -----------------------------------------------------------------------------
 
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { createGzip } from 'node:zlib';
+import { promisify } from 'node:util';
+import { createGzip, gunzip } from 'node:zlib';
+
+const gunzipAsync = promisify(gunzip);
 
 export const BACKUP_DIR = 'backups';
 export const BACKUP_CHECK_MS = 3600_000;
 const NAME = /^state-(\d{4}-\d{2}-\d{2})\.json\.gz$/;
+// Copy of the state made just before a restoration (« Restaurer »): the way back.
+const SAFETY = /^avant-restauration-(\d{4}-\d{2}-\d{2})-(\d{6})\.json\.gz$/;
+const SAFETY_KEEP = 3;
+// A state.json of hundreds of integrations weighs a few MB: far below this.
+const MAX_STATE_BYTES = 200 * 1024 * 1024;
+
+/** True when `state` looks like a state.json of the app (never a random JSON file). */
+export function isState(state) {
+  return Boolean(
+    state &&
+      typeof state === 'object' &&
+      !Array.isArray(state) &&
+      Array.isArray(state.integrations) &&
+      state.settings &&
+      typeof state.settings === 'object' &&
+      state.secrets &&
+      typeof state.secrets === 'object',
+  );
+}
 
 /** "2026-11-30" in the time zone of the server (TZ). */
 export function localDay(date = new Date()) {
@@ -35,6 +57,54 @@ export class Backups {
   async list() {
     const names = await readdir(this.dir).catch((err) => (err.code === 'ENOENT' ? [] : Promise.reject(err)));
     return names.filter((n) => NAME.test(n)).sort();
+  }
+
+  /** The backups and the copies made before a restoration, newest first: [{ name, kind, day, size, at }]. */
+  async details() {
+    const names = await readdir(this.dir).catch((err) => (err.code === 'ENOENT' ? [] : Promise.reject(err)));
+    const out = [];
+    for (const name of names) {
+      const kind = NAME.test(name) ? 'daily' : SAFETY.test(name) ? 'safety' : null;
+      if (!kind) continue;
+      const info = await stat(join(this.dir, name)).catch(() => null);
+      if (!info?.isFile()) continue;
+      out.push({ name, kind, day: (NAME.exec(name) ?? SAFETY.exec(name))[1], size: info.size, at: new Date(info.mtimeMs).toISOString() });
+    }
+    return out.sort((a, b) => b.at.localeCompare(a.at) || b.name.localeCompare(a.name));
+  }
+
+  /** The state kept in the backup `name`. Throws (in French) when it is not a backup of the app. */
+  async read(name) {
+    if (!NAME.test(String(name)) && !SAFETY.test(String(name))) throw new Error('Nom de sauvegarde inconnu.');
+    let text;
+    try {
+      text = (await gunzipAsync(await readFile(join(this.dir, name)), { maxOutputLength: MAX_STATE_BYTES })).toString('utf8');
+    } catch (err) {
+      throw new Error(err.code === 'ENOENT' ? `Sauvegarde ${name} introuvable.` : `Sauvegarde ${name} illisible (${err.message}).`);
+    }
+    let state;
+    try {
+      state = JSON.parse(text);
+    } catch {
+      throw new Error(`Sauvegarde ${name} illisible : ce n’est pas du JSON.`);
+    }
+    if (!isState(state)) throw new Error(`Sauvegarde ${name} refusée : ce n’est pas un état de l’appli.`);
+    return state;
+  }
+
+  /** Copy of the current state.json, made just before a restoration; the last 3 are kept. Returns its name. */
+  async safetyCopy() {
+    if (!(await stat(this.source).catch(() => null))) return null;
+    const now = this.now();
+    const p = (n) => String(n).padStart(2, '0');
+    const name = `avant-restauration-${localDay(now)}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}.json.gz`;
+    await mkdir(this.dir, { recursive: true, mode: 0o700 });
+    const tmp = join(this.dir, `${name}.tmp`);
+    await pipeline(createReadStream(this.source), createGzip(), createWriteStream(tmp, { mode: 0o600 }));
+    await rename(tmp, join(this.dir, name));
+    const copies = (await readdir(this.dir)).filter((n) => SAFETY.test(n)).sort();
+    for (const old of copies.slice(0, Math.max(0, copies.length - SAFETY_KEEP))) await rm(join(this.dir, old), { force: true });
+    return name;
   }
 
   /**

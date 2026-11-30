@@ -22,10 +22,12 @@ export function installClaudeTokens(app) {
       if (job.target === 'shared') {
         await db.update((s) => {
           s.secrets.claudeToken = token;
+          s.settings.claudeTokenAt = new Date().toISOString();
         });
       } else {
         await auth.updateUser(job.ownerId, (u) => {
           u.claudeToken = token;
+          u.claudeTokenAt = new Date().toISOString();
         });
       }
       // Awaited: the generation is « done » only once the journal says so.

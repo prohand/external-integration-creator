@@ -77,6 +77,8 @@ export function installSettings(app) {
       // Same for the two other quotas the app uses: GraphQL (files read together) and search.
       githubQuotas: { graphql: ghFor(who.user.id).quota('graphql'), search: ghFor(who.user.id).quota('search') },
       alertsSet: alerts.enabled,
+      // End of this person's tokens, when known: { github, claude }, each { expiresAt, days, soon } or null.
+      tokens: app.tokenExpiry(who.user.id),
       backup: { keep: config.backupKeep, lastAt: backups.lastAt ? new Date(backups.lastAt).toISOString() : null, error: backups.lastError },
       // Who spent it: calls of the last hour by source (« Fin automatique », « Mes intégrations »…).
       githubCalls: callsLastHour(githubTokenFor(who.user.id)),

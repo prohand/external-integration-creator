@@ -19,7 +19,7 @@ import { ApiError } from '../web.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installFeatures(app) {
-  const { alertOutcome, alertQuotas, announceUpdateBatches, config, db, ghFor, groupUpdates, openClaudePr, postClaudeMessage, publisher, realInteg, resolveOwner, router, runner, startPublication } = app;
+  const { alertOutcome, alertQuotas, alertTokens, announceUpdateBatches, config, db, ghFor, groupUpdates, openClaudePr, postClaudeMessage, publisher, realInteg, resolveOwner, router, runner, startPublication } = app;
 
   // --- scene triggers, scene actions and widgets (« Mes intégrations ») ---
   // Read from each repository's manifest (Claude's open pull request first).
@@ -468,6 +468,7 @@ export function installFeatures(app) {
       if (config.dryRun) return Promise.resolve();
       this.running ??= Promise.all([
         alertQuotas().catch(() => {}),
+        alertTokens().catch(() => {}),
         this.queue(),
         withSource('suivi « Terminer »', () => this.follow().then(() => announceUpdateBatches()))
           .catch((err) => log.warn(`Suivi « Terminer » : ${err.message}`)),

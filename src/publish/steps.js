@@ -271,6 +271,8 @@ async function stepRelease(ctx) {
   const manifest = JSON.parse((await gh.readFile(integ.owner, integ.repoName, 'gladys-assistant-integration.json', branch)) ?? '{}');
   const [head] = await gh.get(`${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=1`).catch(() => []);
   const changelog = await gh.readFile(integ.owner, integ.repoName, 'CHANGELOG.md', branch).catch(() => null);
+  // The first publication, kept across the later versions (« Statistiques »).
+  integ.publishedAt ??= integ.release?.at ?? new Date().toISOString();
   integ.release = {
     version: manifest.version,
     // Head after the release commit: a later « nouvelle version » without new commit is refused.

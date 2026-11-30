@@ -449,8 +449,13 @@ export function registerAuthRoutes(
         if (problem) throw new ApiError(400, problem);
       }
       await auth.updateUser(a.user.id, (u) => {
-        if (token) u.claudeToken = token;
-        else delete u.claudeToken;
+        if (token) {
+          u.claudeToken = token;
+          u.claudeTokenAt = new Date().toISOString(); // a « claude setup-token » lasts one year
+        } else {
+          delete u.claudeToken;
+          delete u.claudeTokenAt;
+        }
       });
       if (token) registerSecret(token);
       auth.audit(token ? 'Jeton Claude personnel enregistré' : 'Jeton Claude personnel effacé', {

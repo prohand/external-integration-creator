@@ -21,6 +21,7 @@ import { installFeatures } from './app/features.js';
 import { installForum } from './app/forum.js';
 import { installHttp } from './app/http.js';
 import { installImport } from './app/import.js';
+import { installInsights } from './app/insights.js';
 import { installLaunches } from './app/launches.js';
 import { installOps } from './app/ops.js';
 import { installPublish } from './app/publish.js';
@@ -41,6 +42,7 @@ const PARTS = [
   installBranches, // « Mes intégrations »: branches left open on the repositories
   installClaudeRepos, // « Mes intégrations »: « Jeton Claude », « Brancher Claude »
   installImport, // import, invitations, « Issues et PR »
+  installInsights, // « Statistiques », actions behind the reference
   installAutopilot, // automatic end of development
   installClaudeTokens, // Claude token generated and tested on the server
   installHttp, // the HTTP server
@@ -55,6 +57,6 @@ export function createApp({ config, db, hub = new Hub(), claudeSteps }) {
   app.health.wrap('suivi des issues et PR', app.threads, 'checkAll');
   app.health.wrap('file et suivi « Terminer »', app.featuresLoop, 'tick');
 
-  const { server, router, cache, sources, dashboard, runner, publisher, github, githubCache, monitor, auth, claudeSetup, claudeCheck, dropSharedClaudeToken, resumeBatches, threads, autopilot, featuresLoop, health, alerts, backups, runBackup } = app;
-  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, githubCache, monitor, auth, claudeSetup, claudeCheck, dropSharedClaudeToken, resumeBatches, threads, autopilot, featuresLoop, health, alerts, backups, runBackup };
+  const { server, router, cache, sources, dashboard, runner, publisher, github, githubCache, monitor, auth, claudeSetup, claudeCheck, dropSharedClaudeToken, resumeBatches, threads, autopilot, featuresLoop, health, alerts, backups, runBackup, push, startDueBatches, alertTokens } = app;
+  return { server, router, cache, sources, dashboard, runner, publisher, hub, github, githubCache, monitor, auth, claudeSetup, claudeCheck, dropSharedClaudeToken, resumeBatches, threads, autopilot, featuresLoop, health, alerts, backups, runBackup, push, startDueBatches, alertTokens };
 }

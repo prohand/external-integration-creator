@@ -7,7 +7,7 @@
 // GitHub checks the permission before validating the payload.
 // -----------------------------------------------------------------------------
 
-import { PERMISSIONS, isGladysRepoName } from './github.js';
+import { PERMISSIONS, isGladysRepoName, parseTokenExpiration } from './github.js';
 
 const STATUS = { ok: 'ok', missing: 'missing', unknown: 'unknown' };
 
@@ -58,12 +58,12 @@ export async function checkToken(gh, { owner: wantedOwner } = {}) {
   }
 
   const tokenType = gh.token.startsWith('github_pat_') ? 'fine-grained' : gh.token.startsWith('ghp_') ? 'classic' : 'autre';
-  const expiration = headers.get('github-authentication-token-expiration');
+  const expiration = parseTokenExpiration(headers.get('github-authentication-token-expiration'));
   const report = {
     login: me.login,
     owner: wantedOwner || me.login,
     tokenType,
-    expiresAt: expiration ? new Date(expiration.replace(' UTC', 'Z').replace(' ', 'T')).toISOString() : null,
+    expiresAt: expiration ? new Date(expiration).toISOString() : null,
     permissions: [],
   };
 
