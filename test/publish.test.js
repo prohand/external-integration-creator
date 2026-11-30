@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FORM, startWorld } from './world.js';
 import { releaseBatchMessage } from '../src/launch/texts.js';
+import { callsLastHour } from '../src/github.js';
+import { pollDelay } from '../src/publish/steps.js';
 
 const REPO = 'alice/gladys-oral-b';
 const stepsOf = (body) => Object.fromEntries(body.publish.stepList.map((s) => [s.id, s]));
@@ -350,4 +352,26 @@ test('« tout automatique »: Publier merges Claude’s pull request when its ch
   } finally {
     await world.close();
   }
+});
+
+test('GitHub calls of launches and publications are counted apart (Réglages)', async () => {
+  const world = await startWorld();
+  world.ghcr.public.add(REPO);
+  try {
+    const count = (source) => callsLastHour().find((c) => c.source === source)?.count ?? 0;
+    const before = { launches: count('lancements'), publications: count('publications') };
+    const id = await launchedAndDeveloped(world);
+    assert.ok(count('lancements') > before.launches, 'launch steps counted under « lancements »');
+    await world.call('POST', `launches/${id}/publish`);
+    await world.settlePublish(id);
+    assert.ok(count('publications') > before.publications, 'publish steps counted under « publications »');
+  } finally {
+    await world.close();
+  }
+});
+
+test('waiting for a workflow run: often at first, then less and less', () => {
+  assert.equal(pollDelay(10_000, 30_000), 10_000);
+  assert.equal(pollDelay(10_000, 2 * 60_000), 30_000);
+  assert.equal(pollDelay(10_000, 10 * 60_000), 60_000);
 });

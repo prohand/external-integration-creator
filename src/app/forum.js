@@ -136,11 +136,16 @@ export function installForum(app) {
       forumUsername: forumOf(who)?.username ?? '',
       dryRun: config.dryRun,
     };
+    // Automatic mode: the releases of a batch are posted by the app once the whole batch is out.
+    out.auto = app.forumAuto();
     for (const [kind, batch] of Object.entries(BATCHES)) {
-      const pending = batch.pending(state);
+      const pending = batch.pending(state).map((i) => ({ integ: i, waiting: kind === 'release' ? app.waitingBatch(state, i) : null }));
+      const ready = pending.filter((p) => !p.waiting).map((p) => p.integ);
+      const all = pending.map((p) => p.integ);
       out[kind] = {
-        pending: pending.map((i) => ({ id: i.id, displayName: i.displayName, repo: `${i.owner}/${i.repoName}` })),
-        message: pending.length ? batch.message(pending) : '',
+        pending: pending.map(({ integ: i, waiting }) => ({ id: i.id, displayName: i.displayName, repo: `${i.owner}/${i.repoName}`, waiting })),
+        // The message of what can be announced now; of everything when all of it waits (« Poster quand même »).
+        message: ready.length ? batch.message(ready) : all.length ? batch.message(all) : '',
       };
     }
     return out;

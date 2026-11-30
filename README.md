@@ -267,9 +267,11 @@ Chaque jeton GitHub a droit à 5 000 appels par heure. Pour la ménager :
 - les étapes d'une exécution terminée (jobs) et le journal d'une exécution de Claude arrêtée sont lus une seule fois ;
 - le compte GitHub du jeton est lu une seule fois (relu quand le jeton change) ;
 - la fin automatique ne relit une intégration publiée avec une demande à Claude en cours que toutes les 10 minutes, comme le suivi après « Terminer » ;
+- les étapes de **lancement** et de **publication** utilisent le client GitHub de la personne : leurs lectures profitent des réponses gardées (304 gratuits) par les boucles et les pages, et gardées sur disque ;
+- pendant une **publication**, l'attente des workflows (contrôle du store, release) relit GitHub toutes les 10 secondes la première minute, puis toutes les 30 secondes, puis toutes les minutes après 5 minutes (`PUBLISH_POLL_SECONDS` règle la base) : un build Docker de 15 minutes coûte environ 25 appels au lieu de 90 ;
 - sous 500 appels restants, les boucles automatiques attendent la remise à zéro : les clics passent d'abord.
 
-**Qui consomme ?** **Réglages** affiche **Appels GitHub (dernière heure)**, par origine (fin automatique, Mes intégrations, import, clics et lancements…), pour votre jeton, avec entre parenthèses les réponses 304 gratuites. Les journaux donnent le même total une fois par heure, tous jetons confondus (« Appels GitHub de la dernière heure : … »).
+**Qui consomme ?** **Réglages** affiche **Appels GitHub (dernière heure)**, dans un tableau par origine (lancements, publications, fin automatique, Mes intégrations, import, clics et divers…), pour votre jeton : les appels comptés et, à côté, les réponses 304 gratuites. Les journaux donnent le même total une fois par heure, tous jetons confondus (« Appels GitHub de la dernière heure : … »).
 
 ---
 

@@ -177,15 +177,18 @@ export function installCore(app) {
       return {
         integ,
         dryRun: Boolean(integ.simulate),
-        gh: new GitHub({
-          apiUrl: config.githubApiUrl,
-          token: () => githubTokenFor(integ.launchedBy?.id),
-          timeoutMs: config.httpTimeoutMs,
-          dryRun: Boolean(integ.simulate),
-          onSimulated: ({ method, path }) => addLine(`Simulation : ${method} ${path}`),
-          source: 'lancements et publications',
-          ...gladysOnly,
-        }),
+        // A real one: the client of the person, whose remembered answers (304, free)
+        // are shared with every loop and page and kept on disk. A simulation: its own client.
+        gh: integ.simulate
+          ? new GitHub({
+              apiUrl: config.githubApiUrl,
+              token: () => githubTokenFor(integ.launchedBy?.id),
+              timeoutMs: config.httpTimeoutMs,
+              dryRun: true,
+              onSimulated: ({ method, path }) => addLine(`Simulation : ${method} ${path}`),
+              ...gladysOnly,
+            })
+          : ghFor(integ.launchedBy?.id),
         config,
         settings: { ...state.settings },
         // The Claude token of whoever launched it (older launches: the shared one).
@@ -209,6 +212,7 @@ export function installCore(app) {
     steps: PUBLISH_STEPS,
     field: 'publishSteps',
     label: 'Cette publication',
+    source: 'publications',
   });
   // One view and one SSE stream for both: launch + publication.
   runner.decorate = (view, integ) => ({ ...view, publish: publisher.summary(integ) });

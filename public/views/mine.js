@@ -7,7 +7,7 @@ import { api, ask, errorBox, extLink, formatDate, h, icon, loading, notify, noti
 import { authDisabled } from '../auth.js';
 import { OVERALL_LABELS, state, statusBadge } from './shared.js';
 import { closeStream } from './dev.js';
-import { canAskFeatures, canFinish, finishMany, mine, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
+import { canAskFeatures, canFinish, finishMany, mine, mineMatches, renderMineList, runBatch, TYPE_LABELS } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
 
 export async function loadMineFeatures({ force = false } = {}) {
@@ -91,9 +91,9 @@ export async function showMine() {
   };
   const search = h('input', {
     type: 'search',
-    placeholder: 'Rechercher (nom, dépôt, personne…)',
+    placeholder: 'Nom, dépôt, personne…',
     value: mine.search,
-    'aria-label': 'Rechercher',
+    'aria-label': 'Rechercher par nom, dépôt ou personne',
     oninput: (e) => {
       mine.search = e.target.value;
       refilter();
@@ -114,18 +114,21 @@ export async function showMine() {
   );
   mine.todo = {};
   const why = h(
-    'p',
+    'ul',
     { class: 'todo-why muted small', hidden: true },
-    'Sans déclencheurs ni widgets, une intégration d’appareil ne sert ni dans les scènes ni sur les tableaux de bord (les calendriers et l’IA n’en ont pas). Les textes du manifeste doivent aussi exister en allemand et en espagnol. ',
-    '« Demander à Claude » met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi ; en lot, les demandes partent une à la fois par abonnement Claude. ',
-    'Quand Claude a fini, « Terminer » ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version : l’appli suit ensuite toute seule.',
+    h('li', {}, h('strong', {}, 'Ce qui manque : '),
+      'sans déclencheurs ni widgets, une intégration d’appareil ne sert ni dans les scènes ni sur les tableaux de bord (les calendriers et l’IA n’en ont pas). Les textes doivent aussi exister en allemand et en espagnol.'),
+    h('li', {}, h('strong', {}, 'Demander à Claude : '),
+      'met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Une demande à la fois par abonnement Claude, les autres attendent leur tour. « Relancer » sert si Claude n’a rien fait ou s’est arrêté.'),
+    h('li', {}, h('strong', {}, 'Terminer : '),
+      'quand Claude a fini, ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version. L’appli suit ensuite toute seule ; en lot, un seul message sur le forum.'),
   );
   const todo = h(
     'section',
     { id: 'mine-todo', class: 'todo-box', hidden: true, 'aria-labelledby': 'todo-title' },
     h('div', { class: 'todo-head' },
-      h('h2', { id: 'todo-title' }, 'À faire ', h('span', { class: 'muted', id: 'todo-count' })),
-      h('button', { class: 'link-button small', type: 'button', onclick: () => { why.hidden = !why.hidden; } }, 'Pourquoi ces actions ?')),
+      h('h2', { id: 'todo-title' }, 'À faire'),
+      h('button', { class: 'link-button small', type: 'button', onclick: () => { why.hidden = !why.hidden; } }, 'Comment ça marche ?')),
     why,
     h('div', { id: 'todo-rows' }),
     h('div', { id: 'watch-reminders', class: 'todo-detail', hidden: mine.todoOpen !== 'watch' }),
@@ -232,7 +235,10 @@ const BATCH_TEXTS = {
 
 /** One batch message ("Je prends :" or "sorties") for the community topic. */
 function batchSection(kind, batch, info) {
-  const chosen = new Set(batch.pending.map((p) => p.id));
+  // Releases waiting for the rest of their batch: unchecked, unless nothing else is there.
+  const someReady = batch.pending.some((p) => !p.waiting);
+  const checkedFirst = (p) => !p.waiting || !someReady;
+  const chosen = new Set(batch.pending.filter(checkedFirst).map((p) => p.id));
   const text = h('textarea', { rows: Math.min(14, 4 + batch.pending.length), spellcheck: 'true' });
   text.value = batch.message;
   const result = h('div');
@@ -261,13 +267,20 @@ function batchSection(kind, batch, info) {
         }
       },
     },
-    'Poster sur le forum',
+    someReady || !batch.pending.length ? 'Poster sur le forum' : 'Poster quand même',
   );
   const texts = BATCH_TEXTS[kind];
+  const early = !someReady && batch.pending.length
+    ? h('p', { class: 'alert alert-warn' },
+        info.auto
+          ? 'Rien à faire : l’appli poste un seul message quand tout le lot sera sorti. En postant maintenant, le reste du lot aura un message à part.'
+          : 'Le lot n’est pas fini : attendez qu’il soit sorti pour un seul message. En postant maintenant, le reste du lot aura un message à part.')
+    : null;
   return h(
     'section',
     { class: 'batch' },
-    h('h2', {}, texts.title(batch.pending.length)),
+    h('h2', {}, texts.title(chosen.size)),
+    early,
     h(
       'p',
       { class: 'muted small' },
@@ -284,7 +297,7 @@ function batchSection(kind, batch, info) {
           { class: 'check-line' },
           h('input', {
             type: 'checkbox',
-            checked: true,
+            checked: checkedFirst(p),
             onchange: (e) => {
               if (e.target.checked) chosen.add(p.id);
               else chosen.delete(p.id);
@@ -292,6 +305,7 @@ function batchSection(kind, batch, info) {
           }),
           ` ${p.displayName} `,
           h('span', { class: 'muted small' }, p.repo),
+          p.waiting ? h('span', { class: 'muted small' }, ` · attend le reste de son lot (${p.waiting.done} sur ${p.waiting.total} sorties)`) : null,
         ),
       ),
     ),
@@ -324,8 +338,18 @@ async function renderForumBatch() {
     ...['reserve', 'release'].filter((kind) => info[kind].pending.length).map((kind) => batchSection(kind, info[kind], info)),
   );
   mine.todo.reserve = info.reserve.pending.length;
-  mine.todo.release = info.release.pending.length;
+  mine.todo.release = info.release.pending.filter((p) => !p.waiting).length;
+  mine.todo.waiting = info.release.pending.filter((p) => p.waiting);
+  mine.todo.auto = info.auto;
   updateTodo();
+}
+
+/** « leur lot (2 sur 5 sorties) », or « leurs lots » when they belong to several. */
+function waitingBatchText(waiting) {
+  const totals = new Set(waiting.map((p) => `${p.waiting.done}/${p.waiting.total}`));
+  if (totals.size > 1) return 'leurs lots';
+  const [{ waiting: w }] = waiting;
+  return `${waiting.length > 1 ? 'leur' : 'son'} lot (${w.done} sur ${w.total} sortie${w.total > 1 ? 's' : ''})`;
 }
 
 /** « À faire » of « Mes intégrations »: one short line per thing to do, with its button. */
@@ -333,11 +357,13 @@ export function updateTodo() {
   const box = document.getElementById('mine-todo');
   const rows = document.getElementById('todo-rows');
   if (!box || !rows) return;
-  const { watch = 0, reserve = 0, release = 0, invites = 0 } = mine.todo;
-  const list = mine.list;
+  const { watch = 0, reserve = 0, release = 0, invites = 0, waiting = [], auto = false } = mine.todo;
+  // Same filters as the list (« Les miens », type, search): the numbers match the tabs below.
+  const list = mine.list.filter((i) => mineMatches(i, { ignorePhase: true }));
   const missing = list.filter((i) => mine.features[i.id]?.missing?.length);
   const askable = missing.filter((i) => canAskFeatures(i) && !mine.features[i.id].request);
   const reaskable = missing.filter((i) => canAskFeatures(i) && mine.features[i.id].request);
+  const notAskable = missing.length - askable.length - reaskable.length;
   const finishable = list.filter(canFinish);
   const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
   const button = (label, onclick, primary = false) => h('button', { class: `button small${primary ? ' button-primary' : ''}`, type: 'button', onclick }, label);
@@ -357,9 +383,9 @@ export function updateTodo() {
     const b = e.currentTarget;
     const n = items.length;
     const question = again
-      ? `Redemander à Claude de compléter ${plural(n, 'intégration')} ? (seulement si Claude n’a rien fait ou s’est arrêté ; une à la fois par abonnement)`
-      : `Demander à Claude de compléter ${plural(n, 'intégration')} ? (un message par dépôt, sur l’abonnement Claude de la personne qui l’a lancée ; une à la fois par abonnement)`;
-    if (!(await ask(question))) return;
+      ? `Relancer Claude sur ${plural(n, 'intégration')} déjà demandée${n > 1 ? 's' : ''} ?`
+      : `Demander à Claude de compléter ${plural(n, 'intégration')} ?`;
+    if (!(await ask(question, { ok: again ? 'Relancer' : 'Demander' }))) return;
     b.disabled = true;
     try {
       const done = await api('features/queue', { method: 'POST', body: { ids: items.map((i) => i.id) } });
@@ -377,7 +403,7 @@ export function updateTodo() {
   const finishAll = async (e) => {
     const b = e.currentTarget;
     const n = finishable.length;
-    if (!(await ask(`Pour ${plural(n, 'intégration')} : ouvrir la pull request de Claude, la fusionner quand la CI est verte, publier la nouvelle version ?${n > 1 ? ' (un seul message sur le forum pour tout le lot)' : ''}`))) return;
+    if (!(await ask(`Publier ${plural(n, 'mise à jour', 'mises à jour')} faite${n > 1 ? 's' : ''} par Claude ?`, { ok: 'Terminer' }))) return;
     await runBatch(b, n > 1 ? [{ id: '', displayName: 'Lot', batch: finishable }] : finishable, finishMany);
   };
   const detailButton = (key, label) => {
@@ -390,16 +416,28 @@ export function updateTodo() {
       h('span', { class: `todo-dot dot-${tone}`, 'aria-hidden': 'true' }),
       h('p', {}, h('strong', {}, strong), h('span', { class: 'muted' }, ` — ${text}`)),
       h('div', { class: 'row' }, buttons));
+  // Where each « à compléter » stands, so each button says what it acts on.
+  const missingParts = [
+    askable.length ? `${askable.length} jamais demandée${askable.length > 1 ? 's' : ''} à Claude` : null,
+    reaskable.length ? `${reaskable.length} déjà demandée${reaskable.length > 1 ? 's' : ''}` : null,
+    notAskable > 0 ? `${notAskable} à faire à la main (Claude non branché)` : null,
+  ].filter(Boolean);
+  const titled = (b, title) => { b.title = title; return b; };
   const lines = [
     missing.length
-      ? line('warn', `${plural(missing.length, 'intégration')} à compléter`, 'déclencheurs, actions, widgets ou langues DE/ES manquants',
-          button('Voir la liste', showPhase('missing')),
-          reaskable.length ? button(`Redemander (${reaskable.length})`, queue(reaskable, true)) : null,
-          askable.length ? button(`Demander à Claude (${askable.length})`, queue(askable, false), true) : null)
+      ? line('warn', `${plural(missing.length, 'intégration')} à compléter`,
+          `il manque des déclencheurs, actions, widgets ou textes en allemand/espagnol. ${missingParts.join(' · ')}`,
+          mine.phase === 'missing' ? null : button('Voir la liste', showPhase('missing')),
+          reaskable.length
+            ? titled(button(`Relancer Claude (${reaskable.length})`, queue(reaskable, true)), 'Déjà demandées : à relancer seulement si Claude n’a rien fait ou s’est arrêté')
+            : null,
+          askable.length
+            ? titled(button(`Demander à Claude (${askable.length})`, queue(askable, false), true), 'Jamais demandées : Claude ajoute ce qui manque dans chaque dépôt')
+            : null)
       : null,
     finishable.length
       ? line('info', `${plural(finishable.length, 'mise à jour', 'mises à jour')} à publier`, 'Claude a fini : pull request, CI, fusion et publication',
-          button('Voir la liste', showPhase('pending')), button(`Terminer (${finishable.length})`, finishAll, true))
+          mine.phase === 'pending' ? null : button('Voir la liste', showPhase('pending')), button(`Terminer (${finishable.length})`, finishAll, true))
       : null,
     invites
       ? line('info', `${plural(invites, 'invitation')} GitHub`, 'en attente : à accepter pour importer ces dépôts', button('Voir', () => showImport('invites'), true))
@@ -408,9 +446,13 @@ export function updateTodo() {
     reserve || release
       ? line('info', [reserve ? `${reserve} « Je prends »` : null, release ? plural(release, 'sortie') : null].filter(Boolean).join(' et '), 'à annoncer sur le forum', detailButton('forum', 'Relire et poster'))
       : null,
+    // Releases of a batch not fully out: nothing to do yet, one message for the whole batch later.
+    waiting.length && !reserve && !release
+      ? line('wait', `${plural(waiting.length, 'sortie')} en attente de ${waitingBatchText(waiting)}`,
+          auto ? 'un seul message sera posté sur le forum, tout seul, quand le lot sera sorti' : 'un seul message à poster sur le forum quand le lot sera sorti',
+          detailButton('forum', 'Voir'))
+      : null,
   ].filter(Boolean);
   rows.replaceChildren(...lines);
   box.hidden = !lines.length;
-  const countEl = document.getElementById('todo-count');
-  if (countEl) countEl.textContent = lines.length ? `· ${lines.length}` : '';
 }

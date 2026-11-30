@@ -101,7 +101,7 @@ function typeOf(integ) {
   return t && TYPE_LABELS[t] ? t : 'device';
 }
 
-function mineMatches(integ, { ignorePhase = false } = {}) {
+export function mineMatches(integ, { ignorePhase = false } = {}) {
   if (!ignorePhase) {
     if (mine.phase === 'missing') {
       if (!mine.features[integ.id]?.missing?.length) return false;
@@ -217,7 +217,7 @@ function mineRow(integ) {
             if (await askFeatures(integ, button)) renderMineList();
           },
         },
-        mine.features[integ.id].request ? 'Redemander' : 'Demander à Claude',
+        mine.features[integ.id].request ? 'Relancer Claude' : 'Demander à Claude',
       )
     : null;
   const finish = finishable
@@ -321,9 +321,11 @@ function mineRow(integ) {
         { class: 'mine-actions' },
         finish,
         askButton,
-        h('a', { href: `#/suivi/${integ.id}` }, 'Suivi'),
-        repoUrl && !integ.simulate ? h('a', { href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
-        forget,
+        // Links kept together: below the button when the column is narrow.
+        h('span', { class: 'mine-links' },
+          h('a', { href: `#/suivi/${integ.id}` }, 'Suivi'),
+          repoUrl && !integ.simulate ? h('a', { href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
+          forget),
       ),
     ),
   );
@@ -397,8 +399,9 @@ export function renderMineList() {
   const scopeSelect = document.getElementById('mine-scope');
   if (scopeSelect) {
     const own = list.filter(isOwnRepo).length;
-    scopeSelect.options[1].textContent = `Les miens (${own})`;
-    scopeSelect.options[2].textContent = `En collaboration (${list.length - own})`;
+    scopeSelect.options[0].textContent = `Dépôts : tous (${list.length})`;
+    scopeSelect.options[1].textContent = `Dépôts : les miens (${own})`;
+    scopeSelect.options[2].textContent = `Dépôts : en collaboration (${list.length - own})`;
   }
   const meta = document.getElementById('mine-meta');
   if (meta) {

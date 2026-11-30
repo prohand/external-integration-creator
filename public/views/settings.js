@@ -115,6 +115,30 @@ function tokenCheckBox() {
   );
 }
 
+
+const num = (n) => n.toLocaleString('fr-FR');
+
+/**
+ * GitHub calls of the last hour, one line per source (« fin automatique », « Mes intégrations »…).
+ * count: taken from the 5 000 per hour; free: « nothing changed » answers (304), not counted.
+ */
+function githubCallsTable(calls, total) {
+  if (!calls?.length) return null;
+  return h(
+    'details',
+    { class: 'panel calls-panel' },
+    h('summary', {}, h('strong', {}, 'Qui utilise les appels GitHub ?'), h('span', { class: 'muted small' }, ` dernière heure, votre jeton`)),
+    h('p', { class: 'muted small' },
+      h('strong', {}, 'Comptés'), ' : pris sur les 5 000 appels par heure permis par GitHub. ',
+      h('strong', {}, 'Gratuits'), ' : GitHub a répondu « rien n’a changé » (code 304), ce n’est pas compté.'),
+    h('div', { class: 'table-wrap' },
+      h('table', { class: 'table table-compact calls-table' },
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Origine'), h('th', { scope: 'col' }, 'Comptés'), h('th', { scope: 'col' }, 'Gratuits'))),
+        h('tbody', {}, calls.map((c) => h('tr', {}, h('td', {}, c.source.charAt(0).toUpperCase() + c.source.slice(1)), h('td', {}, num(c.count)), h('td', { class: 'muted' }, c.free ? num(c.free) : '—')))),
+        h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Total'), h('th', {}, num(total.count)), h('th', {}, num(total.free)))))),
+  );
+}
+
 export async function showSettings() {
   closeStream();
   setView(pageHead({ title: 'Réglages communs' }), loading());
@@ -208,6 +232,7 @@ export async function showSettings() {
       h('a', { href: `#/reglages`, onclick: (e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, label)),
   );
 
+  const callsTotal = (s.githubCalls ?? []).reduce((t, c) => ({ count: t.count + c.count, free: t.free + c.free }), { count: 0, free: 0 });
   setView(
     pageHead({
       title: 'Réglages communs',
@@ -236,8 +261,7 @@ export async function showSettings() {
       s.githubCalls?.length
         ? {
             label: 'Appels GitHub (dernière heure)',
-            // count: counted in the 5 000; free: unchanged answers (304), not counted.
-            value: s.githubCalls.map((c) => `${c.source} : ${c.count}${c.free ? ` (+${c.free} gratuits)` : ''}`).join(' · '),
+            value: `${num(callsTotal.count)} comptés · ${num(callsTotal.free)} gratuits`,
           }
         : null,
       otherQuota('Quota GraphQL restant (lectures groupées)', s.githubQuotas?.graphql),
@@ -256,6 +280,7 @@ export async function showSettings() {
       { label: 'Cache des sources', value: `${s.cacheMinutes} min` },
       { label: 'Version', value: s.version },
     ]),
+    githubCallsTable(s.githubCalls, callsTotal),
     summary,
     tokenCheckBox(),
     admin ? null : h('div', { class: 'alert alert-info' }, 'Lecture seule : seuls les administrateurs modifient les réglages et les jetons.'),

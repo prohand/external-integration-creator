@@ -29,7 +29,8 @@ const RUN_STATUS = {
  */
 async function waitForRun(ctx, { workflow, since, runId, label, timeoutMs, onRun }) {
   const repo = repoPath(ctx.integ);
-  const deadline = Date.now() + timeoutMs;
+  const started = Date.now();
+  const deadline = started + timeoutMs;
   let run = runId ? await ctx.gh.get(`${repo}/actions/runs/${runId}`) : null;
   let lastStatus = null;
   for (;;) {
@@ -54,8 +55,19 @@ async function waitForRun(ctx, { workflow, since, runId, label, timeoutMs, onRun
         `${label} : pas terminé après ${minutes(timeoutMs)} min. Relancez cette étape pour continuer à attendre.`,
       );
     }
-    await sleep(ctx.config.publishPollMs);
+    await sleep(pollDelay(ctx.config.publishPollMs, Date.now() - started));
   }
+}
+
+/**
+ * Wait between two reads of a workflow run: the base delay the first minute (short
+ * runs end fast), 3 times it up to 5 minutes, then 6 times it (a Docker build takes
+ * 10 to 20 minutes: about 25 calls instead of 90 with 10 s).
+ */
+export function pollDelay(baseMs, elapsedMs) {
+  if (elapsedMs < 60_000) return baseMs;
+  if (elapsedMs < 300_000) return baseMs * 3;
+  return baseMs * 6;
 }
 
 /** Lines "[error] …" / "[warning] …" of the failed (or every) job logs of a run. */
