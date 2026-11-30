@@ -47,3 +47,22 @@ test('features: the page gets { features, progress }, and the values are kept on
     await world.close();
   }
 });
+
+test('features: read by packs of 20 repositories (one GraphQL call each), the page filled as it goes', async () => {
+  const world = await startWorld();
+  const gh = world.github;
+  try {
+    const manifest = readFileSync(new URL('./fixtures/template/gladys-assistant-integration.json', import.meta.url), 'utf8');
+    const names = Array.from({ length: 22 }, (_, i) => `gladys-pack-${String(i).padStart(2, '0')}`);
+    for (const name of names) gh.addRepo(`alice/${name}`, { 'gladys-assistant-integration.json': manifest });
+    const imported = await world.call('POST', 'import', { repos: names.map((n) => `alice/${n}`) });
+    assert.equal(imported.status, 200, JSON.stringify(imported.body));
+
+    const before = gh.fileQueries?.length ?? 0;
+    const all = (await world.call('GET', 'features?force=1')).body;
+    assert.equal(Object.keys(all).length, 22);
+    assert.equal((gh.fileQueries?.length ?? 0) - before, 2, 'two packs: 20 + 2 repositories');
+  } finally {
+    await world.close();
+  }
+});

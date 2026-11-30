@@ -104,6 +104,7 @@ export function installFeatures(app) {
   // once, then asks again while a read runs. Kept on disk: after a restart (update), the
   // list shows the last values at once while they are read again.
   const featuresFile = join(config.dataDir, 'features-cache.json');
+  const READ_PACK = 20; // repositories per pack: their manifests in one GraphQL call
   const readErrors = new Map(); // id -> { error, gone } (nothing read)
   const readWarnings = new Map(); // id -> message (an older value is shown)
   let readJob = null; // { promise, done, total }
@@ -131,8 +132,25 @@ export function installFeatures(app) {
 
   /** Reads the integrations of `stale` (own repositories first), 4 at a time. */
   async function readAll(stale, force) {
-    const manifests = await withSource('Mes intégrations', () => baseManifests(stale));
-    const queue = stale.map((i) => i.id);
+    // By packs of READ_PACK repositories (one GraphQL call for their manifests, then the
+    // rest): the page fills as it goes, and what is read is saved now and then.
+    const started = Date.now();
+    let saved = Date.now();
+    for (let at = 0; at < stale.length; at += READ_PACK) {
+      await readPack(stale.slice(at, at + READ_PACK), force);
+      if (Date.now() - saved > 30_000) {
+        await saveFeatures();
+        saved = Date.now();
+        log.info(`Mes intégrations : ${Math.min(at + READ_PACK, stale.length)} / ${stale.length} dépôts lus`);
+      }
+    }
+    await saveFeatures();
+    if (stale.length > READ_PACK) log.info(`Mes intégrations : ${stale.length} dépôts lus en ${Math.round((Date.now() - started) / 1000)} s`);
+  }
+
+  async function readPack(pack, force) {
+    const manifests = await withSource('Mes intégrations', () => baseManifests(pack));
+    const queue = pack.map((i) => i.id);
     const worker = async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
         // Read again: « Claude sur le dépôt » may have changed just above.
@@ -154,7 +172,6 @@ export function installFeatures(app) {
       }
     };
     await withSource('Mes intégrations', () => Promise.all(Array.from({ length: 4 }, worker)));
-    await saveFeatures();
   }
 
   /** Starts a read of what is not fresh (everything with `force`), unless one runs. */
