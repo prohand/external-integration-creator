@@ -41,6 +41,16 @@ function setupNavFold() {
 }
 setupNavFold();
 
+/** Height of the top bar (it grows on phones: simulation strip, wrapped items), for what sticks under it. */
+function trackTopbarHeight() {
+  const bar = document.querySelector('.topbar');
+  if (!bar || typeof ResizeObserver !== 'function') return;
+  const set = () => document.documentElement.style.setProperty('--topbar-h', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+  new ResizeObserver(set).observe(bar);
+  set();
+}
+trackTopbarHeight();
+
 // --- router --------------------------------------------------------------------
 
 function route() {
