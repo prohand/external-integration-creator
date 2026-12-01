@@ -5,6 +5,7 @@
 import { api, ask, errorBox, field, h, loading, navId, pageHead, setView } from '../ui.js';
 import { authDisabled } from '../auth.js';
 import { debounce, defaultRepoName, renderChecks, state } from './shared.js';
+import { SPEC_TEMPLATES } from './spec-templates.js';
 import { closeStream } from './dev.js';
 
 // --- launch form ---------------------------------------------------------------------
@@ -332,6 +333,12 @@ export async function showLaunch(key) {
 
   // An idea of your own: nothing filled, the descriptions and the specification are to write.
   const ownIdea = !prefill.idea;
+  const specArea = h('textarea', {
+    rows: 8,
+    oninput: (e) => {
+      form.spec = e.target.value;
+    },
+  }, form.spec);
   const advanced = h(
     'details',
     { class: 'advanced', open: ownIdea },
@@ -368,14 +375,26 @@ export async function showLaunch(key) {
           error: errorEl('keywords'),
         },
       ),
+      // A model to start from: a frame by kind of integration, to fill in.
+      field(
+        'Modèle de cahier des charges',
+        h('select', {
+          onchange: async (e) => {
+            const select = e.currentTarget;
+            const model = SPEC_TEMPLATES.find((t) => t.key === select.value);
+            select.value = '';
+            if (!model) return;
+            if (form.spec.trim() && !(await ask('Remplacer le cahier des charges déjà écrit par ce modèle ?', { ok: 'Remplacer' }))) return;
+            form.spec = model.text;
+            specArea.value = model.text;
+            specArea.focus();
+          },
+        }, h('option', { value: '' }, 'Choisir un modèle…'), SPEC_TEMPLATES.map((t) => h('option', { value: t.key }, t.label))),
+        { hint: 'Facultatif : remplit le cahier des charges avec un plan à compléter (les « … » sont à remplacer).' },
+      ),
       field(
         'Cahier des charges',
-        h('textarea', {
-          rows: 8,
-          oninput: (e) => {
-            form.spec = e.target.value;
-          },
-        }, form.spec),
+        specArea,
         {
           hint: ownIdea
             ? 'Ce que l’intégration doit faire (appareils, service, API, lien vers sa documentation) : c’est ce que Claude suit. Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.'

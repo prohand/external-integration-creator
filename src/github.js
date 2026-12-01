@@ -100,6 +100,24 @@ const QUOTA_RESET_SLACK_MS = 2000;
 export const SECONDARY_WAIT_MS = 15_000;
 const SECONDARY_TRIES = 2;
 
+// End date of each token, read from the header GitHub adds to every answer of a token
+// that expires (« github-authentication-token-expiration: 2026-12-31 23:59:59 UTC »).
+const expirations = new Map(); // token -> ms
+
+/** "2026-12-31 23:59:59 UTC" (or "… +0100") -> ms, or null. */
+export function parseTokenExpiration(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  const iso = text.replace(/^(\d{4}-\d{2}-\d{2}) /, '$1T').replace(/ UTC$/, 'Z').replace(/ ([+-]\d{2}):?(\d{2})$/, '$1:$2');
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** End date (ms) of a GitHub token, when an answer of GitHub said it; else null. */
+export function tokenExpiresAt(token) {
+  return expirations.get(token) ?? null;
+}
+
 // Who spends the quota: each call counted in the quota (a 304 is not) is noted
 // with its source, the label given by withSource() to the work around it
 // (« Fin automatique », « Mes intégrations »…). Kept one hour.
@@ -295,6 +313,8 @@ export class GitHub {
   }
 
   noteQuota(headers) {
+    const expiration = this.token ? parseTokenExpiration(headers.get('github-authentication-token-expiration')) : null;
+    if (expiration) expirations.set(this.token, expiration);
     const resource = headers.get('x-ratelimit-resource') ?? 'core';
     if (!this.token || !QUOTA_RESOURCES.includes(resource)) return;
     const remaining = Number(headers.get('x-ratelimit-remaining'));

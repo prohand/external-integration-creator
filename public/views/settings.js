@@ -5,6 +5,7 @@
 import { api, ask, errorBox, field, formatDate, h, loading, navId, notify, pageHead, setView, statTiles } from '../ui.js';
 import { authDisabled, claudeGenerator, claudeTester, isAdmin } from '../auth.js';
 import { forumAccount } from '../forum-account.js';
+import { pushSection } from '../push.js';
 import { renderChecks, state } from './shared.js';
 import { hm, num, quotaRow, takeQuotaScroll } from './quota.js';
 import { closeStream } from './dev.js';
@@ -155,6 +156,66 @@ function githubPanel(s) {
       table));
 }
 
+/** « expire dans 3 jours », for a tile. */
+export function expiryLabel(view) {
+  if (!view) return null;
+  if (new Date(view.expiresAt).getTime() <= Date.now()) return 'expiré';
+  return view.days < 1 ? 'expire aujourd’hui' : `expire dans ${view.days} jour${view.days > 1 ? 's' : ''}`;
+}
+
+/** « Sauvegardes »: the copies of state.json kept on the server, each with « Restaurer ». */
+function backupsPanel() {
+  const host = h('div', {}, loading());
+  const size = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} Mo` : `${Math.max(1, Math.round(bytes / 1024))} Ko`);
+  const draw = async () => {
+    let data;
+    try {
+      data = await api('backups');
+    } catch (err) {
+      host.replaceChildren(errorBox(err.message));
+      return;
+    }
+    const restore = (item) => async (e) => {
+      const button = e.currentTarget;
+      const sure = await ask(
+        `Remplacer tout l’état de l’appli par la sauvegarde du ${formatDate(item.at)} ?\n` +
+          'Intégrations, réglages, jetons et comptes reviennent à cette date : ce qui a été fait depuis dans l’appli est oublié (rien n’est changé sur GitHub).\n' +
+          'L’état actuel est copié d’abord : il restera dans cette liste (« avant restauration »).',
+        { ok: 'Restaurer', danger: true, title: 'Restaurer une sauvegarde' },
+      );
+      if (!sure) return;
+      button.disabled = true;
+      try {
+        const done = await api('backups/restore', { method: 'POST', body: { name: item.name } });
+        notify(`Sauvegarde restaurée : ${done.integrations} intégration${done.integrations > 1 ? 's' : ''}. L’état d’avant est gardé (${done.safety ?? 'aucune copie'}).`, { tone: 'ok', sticky: true });
+        state.status = await api('status').catch(() => state.status);
+        state.dashboard = null;
+        showSettings();
+      } catch (err) {
+        notify(err.message, { tone: 'error' });
+        button.disabled = false;
+      }
+    };
+    host.replaceChildren(
+      data.items.length
+        ? h('ul', { class: 'list' }, data.items.map((item) =>
+            h('li', {},
+              h('span', { class: 'list-main' },
+                h('strong', {}, formatDate(item.at)),
+                h('span', { class: 'muted small' }, ` ${size(item.size)} · ${item.kind === 'safety' ? 'état d’avant une restauration' : 'sauvegarde quotidienne'}`)),
+              h('button', { class: 'button small', type: 'button', onclick: restore(item) }, 'Restaurer'))))
+        : h('p', { class: 'muted small' }, data.keep ? 'Aucune sauvegarde pour l’instant : la première est écrite au démarrage.' : 'Sauvegardes désactivées (BACKUP_KEEP=0).'),
+    );
+  };
+  draw();
+  return h('section', { class: 'panel panel-wide', id: 'reglages-sauvegardes' },
+    h('h2', {}, 'Sauvegardes'),
+    h('p', { class: 'muted small' },
+      'Une copie de tout l’état de l’appli (state.json) par jour, sur le même disque. « Restaurer » remet l’appli à cette date. ',
+      'Refusé pendant un lancement, une publication ou un lot. Appli qui ne démarre plus : « node src/cli.js restore <fichier> » (voir le README).'),
+    host);
+}
+
 export async function showSettings() {
   const nav = navId();
   closeStream();
@@ -221,6 +282,7 @@ export async function showSettings() {
     ['reglages-auto', 'Automatisation'],
     ['reglages-forum', 'Forum'],
     ['reglages-alertes', 'Alertes'],
+    ...(admin ? [['reglages-sauvegardes', 'Sauvegardes']] : []),
   ];
   const alertResult = h('div');
   const testAlert = async (e) => {
@@ -257,8 +319,12 @@ export async function showSettings() {
       ],
     }),
     statTiles([
-      { label: 'Jeton GitHub commun', value: settings.githubTokenSet ? 'Réglé' : 'Non réglé', tone: settings.githubTokenSet ? 'ok' : undefined },
-      authDisabled() ? { label: 'Jeton Claude', value: settings.claudeTokenSet ? 'Réglé' : 'Non réglé', tone: settings.claudeTokenSet ? 'ok' : undefined } : null,
+      // The end of the token this person uses (theirs, else the common one), when GitHub said it.
+      { label: 'Jeton GitHub commun', value: settings.githubTokenSet ? 'Réglé' : 'Non réglé', tone: s.tokens?.github?.soon ? 'warn' : settings.githubTokenSet ? 'ok' : undefined,
+        hint: s.githubTokenSource === 'shared' ? expiryLabel(s.tokens?.github) : null },
+      authDisabled()
+        ? { label: 'Jeton Claude', value: settings.claudeTokenSet ? 'Réglé' : 'Non réglé', tone: s.tokens?.claude?.soon ? 'warn' : settings.claudeTokenSet ? 'ok' : undefined, hint: expiryLabel(s.tokens?.claude) }
+        : null,
       { label: 'Mode simulation', value: s.dryRun ? 'Oui' : 'Non', tone: s.dryRun ? 'warn' : undefined, hint: s.dryRun ? 'DRY_RUN : rien n’est créé' : null },
       s.backup
         ? {
@@ -418,7 +484,7 @@ export async function showSettings() {
       ),
       h('fieldset', { id: 'reglages-alertes' }, h('legend', {}, 'Alertes'),
         h('p', { class: 'muted small' },
-          'Un message est envoyé hors de l’appli quand quelque chose demande votre attention : Claude arrêté sur une erreur ou sur la limite de l’abonnement, CI encore en échec après 3 demandes de correction, publication en échec, quota GitHub presque épuisé, sauvegarde en échec. La même alerte part une fois par jour au plus.'),
+          'Un message est envoyé hors de l’appli quand quelque chose demande votre attention : Claude arrêté sur une erreur ou sur la limite de l’abonnement, CI encore en échec après 3 demandes de correction, publication en échec, quota GitHub presque épuisé, sauvegarde en échec, jeton GitHub ou Claude qui expire dans moins de 7 jours. La même alerte part une fois par jour au plus. Les mêmes alertes arrivent aussi en notification sur les appareils où elles sont activées (Mon compte → Notifications).'),
         secretField(
           'Adresse des alertes',
           'alertUrl',
@@ -445,10 +511,13 @@ export async function showSettings() {
               settings.alertUrlSet ? null : h('span', { class: 'muted small' }, ' Enregistrez d’abord l’adresse.'),
               alertResult)
           : null,
+        // Accounts turned off (NO_PASSWORD): no « Mon compte », the notifications of this device are here.
+        authDisabled() ? [h('h3', { class: 'settings-sub' }, 'Notifications sur cet appareil'), pushSection()] : null,
       ),
       message,
       saveBar,
     ),
+    admin ? backupsPanel() : null,
   );
   // Opened from the panel of the menu (« Tout voir »): straight to the quotas.
   if (takeQuotaScroll()) document.getElementById('reglages-quotas')?.scrollIntoView({ block: 'start' });

@@ -2,7 +2,7 @@
 // Page of a batch (#/lot/…).
 // -----------------------------------------------------------------------------
 
-import { api, errorBox, extLink, formatDate, h, icon, loading, navId, pageHead, setView } from '../ui.js';
+import { api, ask, errorBox, extLink, formatDate, h, icon, loading, navId, notifyError, pageHead, setView } from '../ui.js';
 import { OVERALL_LABELS, phaseBadge, statusBadge } from './shared.js';
 import { claudeStopped } from './mine-list.js';
 import { closeStream } from './dev.js';
@@ -11,6 +11,8 @@ import { closeStream } from './dev.js';
 
 /** Where the batch stands after its launches: development, publications, release message. */
 function stageAlert(batch, progress) {
+  if (batch.status === 'cancelled') return h('div', { class: 'alert alert-warn' }, 'Lot annulé avant son démarrage : rien n’a été créé sur GitHub.');
+  if (batch.status === 'scheduled') return null; // said above the list, with its buttons
   if (batch.status !== 'done') return h('div', { class: 'alert alert-info' }, 'Lancements en cours…');
   if (batch.simulate) return h('div', { class: 'alert alert-ok' }, 'Simulation terminée : rien n’a été créé ni posté.');
   if (!progress?.total) return h('div', { class: 'alert alert-warn' }, 'Aucun lancement réussi dans ce lot.');
@@ -56,6 +58,28 @@ export async function showBatch(id) {
   const notice = h('p', { class: 'alert alert-warn small', role: 'status', hidden: true });
   setView(head, notice, loading());
   const labels = { waiting: 'En attente', gone: 'Oubliée', ...OVERALL_LABELS };
+  const settled = (batch) => ['done', 'cancelled'].includes(batch.status);
+  // A planned batch: « Lancer maintenant » or « Annuler » while it waits for its time.
+  const act = (path, question, options) => async (e) => {
+    const button = e.currentTarget;
+    if (!(await ask(question, options))) return;
+    button.disabled = true;
+    try {
+      await api(`batches/${encodeURIComponent(id)}/${path}`, { method: 'POST' });
+    } catch (err) {
+      notifyError(err.message);
+    }
+    clearTimeout(batchTimer);
+    tick();
+  };
+  const plannedBox = (batch) =>
+    h('div', { class: 'alert alert-info batch-planned' },
+      h('p', {}, h('strong', {}, `Programmé pour le ${formatDate(batch.startAt)}. `),
+        'Tout est vérifié, rien n’est encore créé sur GitHub. Les lancements démarreront tout seuls à cette heure, même si cette page est fermée.',
+        batch.forum?.status === 'posted' ? ' Le message « Je prends : » est déjà sur le forum : en cas d’annulation, modifiez-le à la main.' : ''),
+      h('div', { class: 'row' },
+        h('button', { class: 'button button-primary small', type: 'button', onclick: act('start', 'Lancer ce lot tout de suite, sans attendre son heure ?', { ok: 'Lancer maintenant' }) }, 'Lancer maintenant'),
+        h('button', { class: 'button small', type: 'button', onclick: act('cancel', 'Annuler ce lot ? Ses lancements sont oubliés : rien n’a été créé sur GitHub.', { ok: 'Annuler le lot', cancel: 'Garder', danger: true }) }, 'Annuler le lot')));
   const render = (batch) => {
     const finished = batch.launches.filter((l) => !['waiting', 'running'].includes(l.status)).length;
     const forum = batch.forum;
@@ -65,9 +89,10 @@ export async function showBatch(id) {
       pageHead({
         back: { href: '#/mes-integrations', label: 'Mes intégrations' },
         title: `Lot de ${batch.launches.length} lancements${batch.simulate ? ' (simulation)' : ''}`,
-        intro: `Lancé le ${formatDate(batch.createdAt)}${batch.launchedBy && !batch.launchedBy.virtual ? ` par ${batch.launchedBy.username}` : ''}. Les lancements se font l’un après l’autre.`,
+        intro: `Créé le ${formatDate(batch.createdAt)}${batch.launchedBy && !batch.launchedBy.virtual ? ` par ${batch.launchedBy.username}` : ''}. Les lancements se font l’un après l’autre.`,
         actions: [refresh],
       }),
+      batch.status === 'scheduled' ? plannedBox(batch) : null,
       h('div', { class: 'step-progress' },
         h('progress', { max: batch.launches.length, value: finished, 'aria-label': 'Lancements du lot' }),
         h('span', { class: 'muted small' }, `${finished} / ${batch.launches.length} lancements terminés`)),
@@ -98,7 +123,7 @@ export async function showBatch(id) {
         : null,
       notice,
     );
-    return batch.status === 'done';
+    return settled(batch) ? true : batch.status === 'scheduled' ? 'scheduled' : false;
   };
   tick = async () => {
     batchTimer = null;
@@ -123,7 +148,9 @@ export async function showBatch(id) {
     refresh.disabled = false;
     if (nav !== navId()) return;
     notice.hidden = true;
-    if (!render(batch)) batchTimer = setTimeout(tick, 2000);
+    // Planned: read again every 30 seconds (it starts by itself); running: every 2 seconds.
+    const state = render(batch);
+    if (state !== true) batchTimer = setTimeout(tick, state === 'scheduled' ? 30_000 : 2000);
   };
   tick();
 }

@@ -219,6 +219,11 @@ export async function saveSettings(db, body) {
         state.secrets[name] = value;
         registerSecret(value);
       }
+      // A « claude setup-token » lasts one year: its date says when to make a new one.
+      if (name === 'claudeToken') {
+        if (value === null) delete state.settings.claudeTokenAt;
+        else state.settings.claudeTokenAt = new Date().toISOString();
+      }
     }
   });
   return publicSettings(db.read());

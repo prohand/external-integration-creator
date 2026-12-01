@@ -236,11 +236,46 @@ export function installLaunches(app) {
     log.info(`Lot ${id} terminé`);
   }
 
+  // --- batches planned for later (« Démarrer à ») -----------------------------------------
+  // Everything is checked and announced when the batch is made; only the launches wait
+  // (the night, the reset of the Claude subscription…). Checked every 20 seconds.
+  const SCHEDULE_MAX_MS = 7 * 24 * 3600_000;
+  const SCHEDULE_CHECK_MS = 20_000;
+  let scheduleTimer = null;
+
+  /** « startAt » of a new batch: an ISO date within 7 days, or null (now). */
+  function parseStartAt(value) {
+    if (value === undefined || value === null || value === '') return null;
+    const at = Date.parse(String(value));
+    if (!Number.isFinite(at)) throw new ApiError(400, 'Heure de démarrage du lot invalide.');
+    if (at > Date.now() + SCHEDULE_MAX_MS) throw new ApiError(400, 'Un lot se programme 7 jours à l’avance au plus.');
+    return at > Date.now() + 30_000 ? new Date(at).toISOString() : null; // already there: now
+  }
+
+  /** Starts the planned batches whose time has come. Returns their ids. */
+  async function startDueBatches(now = Date.now()) {
+    const due = (db.read().batches ?? []).filter((b) => b.status === 'scheduled' && Date.parse(b.startAt) <= now);
+    for (const batch of due) {
+      await patchBatch(batch.id, { status: 'running', startedAt: new Date().toISOString() });
+      log.info(`Lot ${batch.id} : heure de démarrage atteinte, lancements`);
+      runBatch(batch.id).catch((err) => log.error(`Lot ${batch.id} interrompu`, { error: err.message }));
+    }
+    return due.map((b) => b.id);
+  }
+
+  function watchSchedule() {
+    if (scheduleTimer) return;
+    scheduleTimer = setInterval(() => startDueBatches().catch((err) => log.warn(`Lots programmés : ${err.message}`)), SCHEDULE_CHECK_MS);
+    scheduleTimer.unref?.();
+  }
+
   /** After a restart: the batches still running go on with the launches never started. */
   async function resumeBatches() {
     for (const batch of db.read().batches ?? []) {
       if (batch.status === 'running') runBatch(batch.id).catch((err) => log.error(`Lot ${batch.id} interrompu`, { error: err.message }));
     }
+    await startDueBatches(); // planned while the app was stopped: started now
+    watchSchedule();
   }
 
   /**
@@ -279,6 +314,7 @@ export function installLaunches(app) {
     const keys = [...new Set((Array.isArray(body?.ideaKeys) ? body.ideaKeys : []).map(String))];
     if (keys.length < 2 || keys.length > BATCH_MAX) throw new ApiError(400, `Choisissez de 2 à ${BATCH_MAX} idées.`);
     const simulate = config.dryRun || body?.simulate === true;
+    const startAt = parseStartAt(body?.startAt);
     // The batch checkbox (default: the Réglages mode) decides the « Je prends » before the launches.
     const announceWanted = body?.announce === undefined ? forumAuto() : body.announce !== false;
     const actions = { claude: body?.claude !== false, forum: true };
@@ -293,7 +329,9 @@ export function installLaunches(app) {
       virtual: Boolean(who.virtual),
       simulate,
       announce: false,
-      status: 'running',
+      // scheduled: the launches wait for `startAt`; running; done; cancelled (before its time).
+      status: startAt ? 'scheduled' : 'running',
+      ...(startAt ? { startAt } : {}),
       ids: [],
       forum: null,
     };
@@ -320,7 +358,35 @@ export function installLaunches(app) {
     await db.update((s) => {
       s.batches = [...(s.batches ?? []), batch].slice(-50);
     });
-    runBatch(batch.id).catch((err) => log.error(`Lot ${batch.id} interrompu`, { error: err.message }));
+    if (startAt) watchSchedule();
+    else runBatch(batch.id).catch((err) => log.error(`Lot ${batch.id} interrompu`, { error: err.message }));
+    return batchView(findBatch(batch.id));
+  });
+
+  const scheduledBatch = (id) => {
+    const batch = findBatch(id);
+    if (batch.status !== 'scheduled') throw new ApiError(409, 'Ce lot n’est pas (ou plus) programmé.');
+    return batch;
+  };
+  // « Lancer maintenant »: a planned batch starts without waiting for its time.
+  router.post('/api/batches/:id/start', async ({ params }) => {
+    const batch = scheduledBatch(params.id);
+    await patchBatch(batch.id, { startAt: new Date().toISOString() });
+    await startDueBatches();
+    return batchView(findBatch(batch.id));
+  });
+  // « Annuler »: nothing was created on GitHub yet; its launches are forgotten. A « Je prends »
+  // already posted on the forum stays there (to edit by hand).
+  router.post('/api/batches/:id/cancel', async ({ params }) => {
+    const batch = scheduledBatch(params.id);
+    await db.update((s) => {
+      const target = (s.batches ?? []).find((b) => b.id === batch.id);
+      if (!target || target.status !== 'scheduled') throw new ApiError(409, 'Ce lot n’est plus programmé.');
+      const mine = new Set(target.ids);
+      s.integrations = s.integrations.filter((i) => !(mine.has(i.id) && neverStarted(i)));
+      s.reservations = s.reservations.filter((r) => !mine.has(r.integrationId));
+      Object.assign(target, { status: 'cancelled', finishedAt: new Date().toISOString() });
+    });
     return batchView(findBatch(batch.id));
   });
 
@@ -364,5 +430,5 @@ export function installLaunches(app) {
     return runner.view(runner.find(params.id));
   });
 
-  Object.assign(app, { postAnnouncement, resumeBatches });
+  Object.assign(app, { postAnnouncement, resumeBatches, startDueBatches });
 }

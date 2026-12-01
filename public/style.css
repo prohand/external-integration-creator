@@ -5067,3 +5067,207 @@ body.nav-folded .nav-badge {
   color: var(--warn-text);
   font-weight: 700;
 }
+
+/* --- Statistiques: bars of the last 12 months ---------------------------------------- */
+/* Two series, colors checked for color-blind readers on both themes; a legend and
+   the table (« Voir les chiffres ») carry the same information without color. */
+:root {
+  --series-1: #257de0;
+  --series-2: #f47230;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --series-1: #338ced;
+    --series-2: #e76624;
+  }
+}
+
+.chart {
+  position: relative;
+  margin: 0;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.1rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.chart-legend-item,
+.chart-tip-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.chart-key {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+  flex: none;
+}
+
+.series-1 {
+  background: var(--series-1);
+}
+
+.series-2 {
+  background: var(--series-2);
+}
+
+.chart-plot {
+  display: flex;
+  gap: 0.6rem;
+  height: 14rem;
+}
+
+.chart-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-bottom: 1.5rem;
+  min-width: 1.5rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-columns {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+}
+
+.chart-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
+.chart-column:hover,
+.chart-column:focus-visible {
+  background: var(--surface-2);
+}
+
+.chart-column:focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 1px;
+}
+
+.chart-bars {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.chart-bar {
+  width: min(38%, 1.1rem);
+  height: calc(var(--v, 0) * 1%);
+  min-height: 3px;
+  border-radius: 4px 4px 0 0;
+}
+
+.chart-bar.is-zero {
+  min-height: 0;
+}
+
+.chart-label {
+  flex: none;
+  height: 1.5rem;
+  line-height: 1.5rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.chart-tip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-top: 0.5rem;
+  min-height: 1.4rem;
+  font-size: 0.85rem;
+}
+
+.chart-tip[hidden] {
+  display: flex;
+  visibility: hidden;
+}
+
+.chart-table {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.chart-table summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .chart-plot {
+    height: 11rem;
+  }
+
+  .chart-label-long {
+    display: none;
+  }
+}
+
+@media (min-width: 641px) {
+  .chart-label-short {
+    display: none;
+  }
+}
+
+/* --- Planned batches, notifications, « Demander à Claude » on an issue ------------------ */
+.batch-start input {
+  max-width: 13.5rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.batch-planned p {
+  margin: 0 0 0.6rem;
+}
+
+.push-box .row {
+  margin: 0.5rem 0;
+}
+
+.thread-ask,
+.thread-asked {
+  flex: none;
+  margin-top: 0.05rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .thread {
+    flex-wrap: wrap;
+  }
+
+  .thread-ask,
+  .thread-asked {
+    order: 5;
+    margin-left: 3rem;
+  }
+}

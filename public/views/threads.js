@@ -2,7 +2,8 @@
 // « Issues et PR » page, and its counter in the menu.
 // -----------------------------------------------------------------------------
 
-import { api, emptyState, errorBox, extLink, h, icon, loading, navId, notifyError, pageHead, setView, statTiles } from '../ui.js';
+import { api, ask, emptyState, errorBox, extLink, h, icon, loading, navId, notify, notifyError, pageHead, setView, statTiles } from '../ui.js';
+import { currentUser } from '../auth.js';
 import { fmtTime, normalize } from './shared.js';
 
 // « Issues et PR »: open issues and pull requests of the integrations (GitHub search, kept 5 minutes on the server).
@@ -64,6 +65,38 @@ function threadMatches(t, { ignoreKind = false } = {}) {
   return !q || [t.title, t.repo, t.displayName, t.author, ...t.labels.map((l) => l.name)].some((v) => normalize(v).includes(q));
 }
 
+/** « Demander à Claude »: an @claude comment on the issue or pull request (repositories with claude.yml). */
+function askCell(t) {
+  if (t.bot || !t.claude) return null;
+  if (t.asked) return h('span', { class: 'badge thread-asked', title: `Demandé à Claude le ${new Date(t.asked).toLocaleString('fr-FR')}` }, 'Demandé à Claude');
+  if (currentUser()?.role === 'viewer') return null;
+  return h('button', {
+    class: 'button small thread-ask',
+    type: 'button',
+    title: t.kind === 'pr'
+      ? 'Claude relit cette pull request et dit ce qui va et ce qui ne va pas (il ne la fusionne pas)'
+      : 'Claude répond à l’auteur ; pour un bug qu’il retrouve, il ouvre une pull request',
+    onclick: async (e) => {
+      const button = e.currentTarget;
+      const what = t.kind === 'pr' ? 'relire cette pull request' : 'répondre à cette issue (et corriger si c’est un bug)';
+      if (!(await ask(`Demander à Claude de ${what} ?\n${t.repo}#${t.number} : ${t.title}\nUn commentaire « @claude … » y est posté avec votre jeton GitHub ; Claude travaille sur l’abonnement du dépôt.`, { ok: 'Demander à Claude' }))) return;
+      button.disabled = true;
+      try {
+        const done = await api('threads/ask', { method: 'POST', body: { integrationId: t.integrationId, number: t.number } });
+        if (done.simulated) notify('Mode simulation : rien n’a été posté.', { tone: 'warn' });
+        else {
+          t.asked = done.at;
+          notify('Demande envoyée à Claude : sa réponse arrivera sur GitHub.', { tone: 'ok' });
+        }
+        renderThreadsList();
+      } catch (err) {
+        notifyError(err.message);
+        button.disabled = false;
+      }
+    },
+  }, 'Demander à Claude');
+}
+
 function threadRow(t) {
   const kindLabel = t.kind === 'pr' ? (t.draft ? 'PR brouillon' : 'Pull request') : 'Issue';
   return h(
@@ -84,6 +117,7 @@ function threadRow(t) {
         h('a', { href: `#/suivi/${t.integrationId}` }, t.displayName),
         ` · ${t.repo}#${t.number} · ${t.author}${t.bot ? ' (robot)' : ''} · ${timeAgo(t.updatedAt)}`),
     ),
+    askCell(t),
     h('span', { class: `thread-comments${t.comments ? '' : ' is-zero'}`, title: `${t.comments} commentaire${t.comments > 1 ? 's' : ''}` },
       icon('message', 14), String(t.comments)),
   );
