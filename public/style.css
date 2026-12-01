@@ -307,6 +307,8 @@ body.dry-run .topbar {
   padding: 1.75rem 1.25rem 3rem;
   max-width: 1500px;
   margin: 0 auto;
+  /* A long word or address (URL in a help text…) goes to the next line instead of out of the screen. */
+  overflow-wrap: break-word;
   animation: fade-in 0.25s ease-out;
 }
 
@@ -742,6 +744,16 @@ select {
   justify-content: space-between;
   align-items: flex-start;
   gap: 0.5rem;
+}
+
+.card-head {
+  flex-wrap: wrap;
+}
+
+/* The title keeps room to read; « Ajouter au lot » goes under it in a narrow column. */
+.card-head h3 {
+  flex: 1 1 7rem;
+  min-width: 0;
 }
 
 .card-head .badge {
@@ -2763,7 +2775,9 @@ fieldset > p {
 
 /* Batches: ideas picked on the dashboard, launched together. */
 .card-pick {
+  flex: none;
   margin-left: auto;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -3249,6 +3263,7 @@ fieldset > p {
 }
 
 .column-exists .column-head {
+  flex-wrap: wrap;
   justify-content: flex-start;
 }
 
@@ -3541,8 +3556,9 @@ fieldset > p {
     grid-column: 1 / -1;
   }
 
+  /* Just under the top bar, whatever its height (simulation strip…). */
   .section-nav {
-    top: 3rem;
+    top: var(--topbar-h, 3rem);
   }
 }
 
@@ -4854,9 +4870,10 @@ input[type='checkbox']:disabled {
   }
 
   .nav {
-    left: 12px;
-    right: 12px;
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
     bottom: calc(10px + env(safe-area-inset-bottom));
+    gap: 2px;
     padding: 6px;
     border-radius: 999px;
     justify-content: space-between;
@@ -4867,12 +4884,16 @@ input[type='checkbox']:disabled {
     backdrop-filter: blur(26px) saturate(1.5);
   }
 
+  /* The icons share the room left by the current tab: nothing goes out of the bar
+     (5 or 6 tabs, even on a 320 px screen). */
   .nav a,
   .nav a:hover {
-    flex: 0 0 auto;
+    flex: 1 0 40px;
+    min-width: 40px;
     flex-direction: row;
+    justify-content: center;
     gap: 0.45rem;
-    padding: 0.65rem 1rem;
+    padding: 0.65rem 0;
     border-radius: 999px;
     font-size: 0.9rem;
     color: var(--muted);
@@ -4883,10 +4904,38 @@ input[type='checkbox']:disabled {
     display: none;
   }
 
+  /* Current tab: icon and name, the name cut with « … » when the room is short. */
   .nav a[aria-current] {
+    flex: 0 1 auto;
+    min-width: 48px;
+    padding: 0.65rem 0.9rem;
     background: var(--ink);
     color: var(--ink-text);
   }
+
+  .nav a[aria-current] .nav-label {
+    min-width: 0;
+  }
+
+  /* Batch bar: just under the top bar (sticky too on phones). */
+  .batch-bar {
+    top: var(--topbar-h, 4rem);
+  }
+}
+
+/* Very narrow phones: the current tab shows its icon only (its name is in the top bar). */
+@media (max-width: 359px) {
+  .nav a[aria-current] {
+    flex: 1 0 48px;
+    padding: 0.65rem 0;
+  }
+
+  .nav a[aria-current] .nav-label {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
 
   body {
     padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
@@ -4898,11 +4947,6 @@ input[type='checkbox']:disabled {
 
   .user-name {
     display: none;
-  }
-
-  /* Batch bar: just under the top bar (sticky too on phones). */
-  .batch-bar {
-    top: 4rem;
   }
 }
 
