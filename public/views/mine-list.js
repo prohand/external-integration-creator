@@ -310,7 +310,7 @@ function transportCell(integ) {
   if (!f || f.error) return h('span', { class: 'muted small' }, '—');
   const transports = f.transports?.length ? f.transports.join(' + ') : '—';
   const countries = f.countries?.length ? f.countries.join(', ') : 'Tous pays';
-  return h('span', { class: 'small', title: f.countries?.length ? 'countries du manifeste' : 'Pas de countries : visible dans tous les pays' }, `${transports} · ${countries}`);
+  return h('span', { class: 'small mine-transport', title: f.countries?.length ? 'countries du manifeste' : 'Pas de countries : visible dans tous les pays' }, `${transports} · ${countries}`);
 }
 
 /** Claude's work on the integration: pull request, request, queue, « Terminer » state. */
