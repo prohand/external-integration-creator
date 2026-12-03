@@ -45,13 +45,20 @@ export async function checkName(target, deps) {
   const checks = await Promise.all([
     safely('tracker', async () => {
       const board = await deps.board();
-      const taken = [...board.columns.exists, ...board.columns.progress].filter(
+      // « Annoncée sur le forum » by the person who launches: their own « Je prends » (posted
+      // when the batch was planned, the tracker saw it before the launch). Not taken.
+      const me = String(target.forumUser ?? '').toLowerCase();
+      const ownClaim = (item) => Boolean(me && !item.repo && item.claim?.username.toLowerCase() === me);
+      const matching = [...board.columns.exists, ...board.columns.progress].filter(
         (item) => !isOurs(item.repo) && (item.key === ideaKey || sameName(item.name) || (item.repo && sameName(repoPart(item.repo)))),
       );
+      const taken = matching.filter((item) => !ownClaim(item));
       if (taken.length) {
         const t = taken[0];
         return result('tracker', false, `« ${t.name} » : ${t.status}`, t.repo ? `https://github.com/${t.repo}` : t.docUrl);
       }
+      const mine = matching.find(ownClaim);
+      if (mine) return result('tracker', true, `Annoncée par vous sur le forum (n° ${mine.claim.postNumber})`);
       return result('tracker', true, 'Libre dans le tracker');
     }),
 

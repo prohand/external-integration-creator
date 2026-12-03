@@ -5,6 +5,7 @@ import {
   TrackerFormatError,
   bucketOfStatus,
   buildBoard,
+  claimOf,
   fetchTracker,
   parseIdeas,
   parseIntegrations,
@@ -124,4 +125,11 @@ test('a free idea with the brand of an integration already made is a possible du
   assert.match(dsmr.notes.at(-1), /^Doublon possible : même marque que « DSMR Smart Meter »/);
   assert.equal(board.columns.free.find((i) => i.name === 'Oral-B').similar, undefined);
   assert.equal(board.columns.free.find((i) => i.name === 'Vieille Marque').similar, undefined, 'an archived integration does not count');
+});
+
+test('claimOf reads who announced an idea from the tracker note', () => {
+  assert.deepEqual(claimOf('Annoncée sur le forum', 'GBoulvin, forum #618 (2026-12-03)'), { username: 'GBoulvin', postNumber: 618 });
+  assert.equal(claimOf('Libre', 'GBoulvin, forum #618 (2026-12-03)'), null, 'only for an announced idea');
+  assert.equal(claimOf('Annoncée sur le forum', ''), null);
+  assert.equal(claimOf('Annoncée sur le forum', 'gboulvin/Gladys-Plex'), null, 'another repository, not a claim');
 });
