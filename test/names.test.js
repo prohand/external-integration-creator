@@ -68,3 +68,35 @@ test('name check: « Intégrations proches » warns without taking the name', as
   const again = await checkName({ displayName: 'Nouveau Truc', repoName: 'gladys-nouveau-truc', owner: 'alice', ideaKey: 'k:Nouveau Truc' }, deps);
   assert.equal(again.similar, 0);
 });
+
+test('checkName: an idea « Annoncée sur le forum » by the person who launches is not taken', async () => {
+  const { checkName } = await import('../src/launch/checks.js');
+  const announced = (name, username) => ({
+    key: `k:${name}`,
+    name,
+    bucket: 'progress',
+    status: 'Annoncée sur le forum',
+    claim: { username, postNumber: 618 },
+  });
+  const board = { columns: { exists: [], progress: [announced('Indra', 'GBoulvin'), announced('Lucid', 'someone')], free: [] } };
+  const deps = {
+    board: async () => board,
+    storeIndex: async () => [],
+    forumSearch: async () => [],
+    forumMentions: async () => [],
+    forumClaims: async () => [],
+    github: { exists: async () => false },
+  };
+  const target = (name) => ({ displayName: name, repoName: `gladys-${name.toLowerCase()}`, owner: 'gboulvin', ideaKey: `k:${name}` });
+
+  // A planned batch: the tracker saw the « Je prends » before the launch.
+  const own = await checkName({ ...target('Indra'), forumUser: 'gboulvin' }, deps);
+  const tracker = own.checks.find((c) => c.source === 'tracker');
+  assert.equal(tracker.ok, true);
+  assert.match(tracker.message, /Annoncée par vous sur le forum \(n° 618\)/);
+  assert.equal(own.conflicts, 0);
+
+  // Someone else's announcement, or no forum account: still taken.
+  assert.equal((await checkName({ ...target('Lucid'), forumUser: 'gboulvin' }, deps)).conflicts, 1);
+  assert.equal((await checkName(target('Indra'), deps)).conflicts, 1);
+});

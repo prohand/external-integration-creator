@@ -40,6 +40,7 @@ const IDEA_COLUMNS = {
   gladysName: { names: ['Intégration Gladys'] },
   author: { names: ['Auteur'] },
   repoUrl: { names: ['Dépôt GitHub', 'Dépôt'] },
+  note: { names: ['Autres dépôts / note', 'Note'] },
   description: { names: ['Description HA', 'Description'] },
   installs: { names: ['Installations HA'] },
   seenAt: { names: ['Vu chez'] },
@@ -117,6 +118,16 @@ export function bucketOfStatus(status) {
   return { bucket: 'exists', known: false };
 }
 
+/**
+ * Who announced an idea on the forum, from the note of an « Annoncée sur le forum » row
+ * (« GBoulvin, forum #618 (2026-12-03) »). null for any other status or note.
+ */
+export function claimOf(status, note) {
+  if (!/annonc/i.test(String(status ?? ''))) return null;
+  const match = /^\s*([^,\s][^,]*?)\s*,\s*forum\s*#\s*(\d+)/i.exec(String(note ?? ''));
+  return match ? { username: match[1], postNumber: Number(match[2]) } : null;
+}
+
 export function parseIdeas(text) {
   return readRows(IDEAS_FILE, text, IDEA_COLUMNS)
     .filter((r) => r.id && r.name)
@@ -139,6 +150,7 @@ export function parseIdeas(text) {
         gladysName: r.gladysName || '',
         author: r.author || '',
         repo: repoFullName(r.repoUrl),
+        claim: claimOf(r.status, r.note),
         description: r.description || '',
         installs: Number.parseInt(r.installs, 10) || 0,
         seenAt: r.seenAt || '',
