@@ -4,6 +4,7 @@
 // -----------------------------------------------------------------------------
 
 import { createHmac, randomBytes } from 'node:crypto';
+import { msg } from '../i18n.js';
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 export const TOTP = { digits: 6, period: 30, window: 1 };
@@ -31,7 +32,7 @@ export function base32Decode(text) {
   const out = [];
   for (const char of clean) {
     const index = BASE32.indexOf(char);
-    if (index < 0) throw new Error('Clé TOTP invalide.');
+    if (index < 0) throw new Error(msg('Clé TOTP invalide.'));
     value = (value << 5) | index;
     bits += 5;
     if (bits >= 8) {

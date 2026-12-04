@@ -3,6 +3,8 @@
 // readable errors. No personal data is ever sent in headers.
 // -----------------------------------------------------------------------------
 
+import { msg } from './i18n.js';
+
 export const USER_AGENT = 'gladys-external-integration-studio';
 
 export class HttpError extends Error {
@@ -24,8 +26,8 @@ export async function httpRequest(url, { timeoutMs = 20_000, headers = {}, ...op
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
-    const reason = err.name === 'TimeoutError' ? 'délai dépassé' : err.cause?.code || err.message;
-    throw new HttpError(`Impossible de joindre ${new URL(url).host} (${reason})`, { url });
+    const reason = err.name === 'TimeoutError' ? msg('délai dépassé') : err.cause?.code || err.message;
+    throw new HttpError(msg('Impossible de joindre {host} ({reason})', { host: new URL(url).host, reason }), { url });
   }
   return response;
 }
@@ -34,7 +36,7 @@ export async function fetchText(url, options) {
   const response = await httpRequest(url, options);
   const body = await response.text();
   if (!response.ok) {
-    throw new HttpError(`${new URL(url).host} a répondu ${response.status}`, {
+    throw new HttpError(msg('{host} a répondu {status}', { host: new URL(url).host, status: response.status }), {
       status: response.status,
       url,
       body: body.slice(0, 500),
@@ -48,6 +50,6 @@ export async function fetchJson(url, options) {
   try {
     return JSON.parse(text);
   } catch {
-    throw new HttpError(`Réponse JSON invalide de ${new URL(url).host}`, { url });
+    throw new HttpError(msg('Réponse JSON invalide de {host}', { host: new URL(url).host }), { url });
   }
 }
