@@ -717,7 +717,8 @@ L'interface existe en **français** et en **anglais**.
 
 - Par défaut : la langue du navigateur (français si le navigateur est en français, sinon anglais).
 - Le bouton **EN** / **FR** (en bas du menu sur ordinateur, en haut à droite sur téléphone et sur la page de connexion) change de langue. Le choix est gardé dans ce navigateur.
-- Pas encore traduits : les messages envoyés par le serveur (erreurs, étapes du lancement, journaux) et les textes publiés sur GitHub et sur le forum.
+- Les messages du serveur (erreurs, étapes du lancement, journaux, notes, résultats) sont traduits à l'affichage, y compris ceux déjà enregistrés. Les notifications push arrivent dans la langue de la page au moment où elles ont été activées sur l'appareil.
+- Restent en français : les textes publiés sur GitHub et sur le forum (issues, annonces « Je prends »…), les journaux du serveur (`docker compose logs`) et les alertes envoyées à l'extérieur.
 
 ## Mode simulation
 
@@ -753,7 +754,7 @@ GITHUB_TOKEN=github_pat_… npm run real-check -- mon-compte/gladys-mon-integrat
 
 Il vérifie ce que les tests ne voient que sur un faux GitHub : lecture inchangée en 304 non comptée, lecture groupée GraphQL identique à la lecture simple, quotas GraphQL et recherche lus, recherches. Il compare aussi, pour les pull requests Dependabot ouvertes, le filtre `status:success` de la recherche avec les contrôles lus un par un : s'ils disent la même chose, la fusion automatique pourra s'en servir.
 
-**Traductions** : dans `public/`, chaque texte affiché passe par `t('Texte en français')` (voir `public/i18n.js`). Le texte anglais est dans `public/locales/en/…`. `npm run i18n` liste les textes sans anglais (le test le vérifie aussi) ; `npm run i18n -- --loose` montre en plus les textes qui semblent oubliés.
+**Traductions** : dans `public/`, chaque texte affiché passe par `t('Texte en français')` (voir `public/i18n.js`). Côté serveur, les textes montrés dans l'appli passent par `msg('Dépôt {repo} créé', { repo })` (voir `src/i18n.js`) : ils restent en français, le navigateur les traduit à l'affichage avec `ts()`. Le texte anglais est dans `public/locales/en/…` (`server-*.js` pour le serveur). `npm run i18n` liste les textes sans anglais (le test le vérifie aussi) ; `npm run i18n -- --loose` montre en plus les textes qui semblent oubliés.
 
 Node.js 22 ou plus. Pas de framework, pas d'étape de build : `src/` (serveur `node:http`) et `public/` (HTML, CSS et JavaScript natifs).
 
