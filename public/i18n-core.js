@@ -31,7 +31,10 @@ export function makeTranslator(dict) {
     const re = new RegExp(`^${parts.map((p) => (/^\{\w+\}$/.test(p) ? '([\\s\\S]*?)' : escapeRe(p))).join('')}$`);
     const prefix = /^\{\w+\}$/.test(parts[0]) ? '' : parts[0];
     const weight = literal.replace(/\s/g, '').length;
-    if (weight) patterns.push({ re, names, en, prefix, weight }); // never « {x} » alone
+    // « {a} : {b} »: no word of its own (generic): only for a whole message, not for
+    // the parts of another one (they may be content from GitHub: « Réponse : x : y »).
+    const generic = !/\p{L}/u.test(literal);
+    if (weight) patterns.push({ re, names, en, prefix, weight, generic }); // never « {x} » alone
   }
   // The most precise first: « Dépôt {repo} créé » before « {a} : {b} ».
   patterns.sort((a, b) => b.weight - a.weight);
@@ -56,6 +59,7 @@ export function makeTranslator(dict) {
       if (rest !== s.slice(mark.length)) return mark + rest;
     }
     for (const p of patterns) {
+      if (p.generic && depth > 0) continue;
       if (p.prefix && !s.startsWith(p.prefix)) continue;
       const m = p.re.exec(s);
       if (!m) continue;

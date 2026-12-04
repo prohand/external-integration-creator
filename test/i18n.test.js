@@ -69,6 +69,8 @@ test('server texts: filled French texts are matched back to their English versio
   assert.equal(filled('Le tracker indique « Libre »'), 'The tracker says “Available”');
   assert.equal(filled('✓ Dépôt gladys-a créé\n✗ Nom déjà pris'), '✓ Repository gladys-a created\n✗ Name already taken'); // line by line, marks kept
   assert.equal(filled('Texte inconnu'), 'Texte inconnu');
+  // a part of a message is not cut again on « : » (content from GitHub)
+  assert.equal(filled('Le tracker indique « a : b »'), 'The tracker says “a : b”');
   assert.equal(filled('  Libre '), '  Available ');
   assert.equal(filled(42), 42);
 });

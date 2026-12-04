@@ -8,6 +8,7 @@
 
 import { MANIFEST } from './features.js';
 import { isGladysRepoName } from '../github.js';
+import { msg } from '../i18n.js';
 
 // Security rule: only repositories named gladys-… are looked at. GitHub lists
 // return every repository: the others are dropped at once, never shown nor read.
@@ -113,11 +114,11 @@ export async function findShared(gh, owner, known) {
   const canPush = (r) => r.permissions?.push || r.permissions?.admin || r.permissions?.maintain;
   // Every gladys-… repository seen is either offered or listed with the reason: never dropped silently.
   const why = (r) => {
-    if (String(r.owner?.login ?? '').toLowerCase() === target) return 'du compte cible : voir l’onglet « Mon compte »';
-    if (known.has(String(r.full_name).toLowerCase())) return 'déjà dans Mes intégrations';
-    if (r.archived) return 'archivé';
-    if (r.fork) return 'fork';
-    if (!canPush(r)) return 'lecture seule : il faut le droit d’écriture (demandez-le au propriétaire)';
+    if (String(r.owner?.login ?? '').toLowerCase() === target) return msg('du compte cible : voir l’onglet « Mon compte »');
+    if (known.has(String(r.full_name).toLowerCase())) return msg('déjà dans Mes intégrations');
+    if (r.archived) return msg('archivé');
+    if (r.fork) return msg('fork');
+    if (!canPush(r)) return msg('lecture seule : il faut le droit d’écriture (demandez-le au propriétaire)');
     return null;
   };
   const notOffered = [];
@@ -136,7 +137,7 @@ export async function findShared(gh, owner, known) {
 async function gladysOf(gh, list, known) {
   // Not offered, with the reason (the counts shown add up: seen = offered + not offered).
   const why = (r) =>
-    known.has(String(r.full_name).toLowerCase()) ? 'déjà dans Mes intégrations' : r.archived ? 'archivé' : r.fork ? 'fork' : null;
+    known.has(String(r.full_name).toLowerCase()) ? msg('déjà dans Mes intégrations') : r.archived ? msg('archivé') : r.fork ? msg('fork') : null;
   const gladys = list.filter((r) => isGladysRepoName(r.name));
   const early = gladys.filter(why).map((r) => ({ repo: `${r.owner.login}/${r.name}`, reason: why(r) }));
   const repos = gladys.filter((r) => !why(r));
@@ -166,12 +167,12 @@ async function gladysOf(gh, list, known) {
     const { text, error } = read[i];
     const full = `${repo.owner.login}/${repo.name}`;
     if (error) {
-      skipped.push({ repo: full, reason: `lecture du manifeste impossible : ${error}` });
+      skipped.push({ repo: full, reason: msg('lecture du manifeste impossible : {error}', { error }) });
       continue;
     }
     const manifest = parseManifest(text);
     if (!manifest) {
-      skipped.push({ repo: full, reason: text === null ? `pas de ${MANIFEST}` : `${MANIFEST} illisible` });
+      skipped.push({ repo: full, reason: text === null ? msg('pas de {file}', { file: MANIFEST }) : msg('{file} illisible', { file: MANIFEST }) });
       continue;
     }
     out.push({
@@ -268,7 +269,12 @@ export async function trackingIssue(gh, owner, repoName, { createIssue = true } 
     }
   } catch (err) {
     if (!createIssue) return null;
-    throw new Error(`Issues de ${owner}/${repoName} illisibles (${err.message}) : issue de suivi pas créée, pour ne pas la créer deux fois.`);
+    throw new Error(
+      msg('Issues de {repo} illisibles ({error}) : issue de suivi pas créée, pour ne pas la créer deux fois.', {
+        repo: `${owner}/${repoName}`,
+        error: err.message,
+      }),
+    );
   }
   if (found) return { number: found.number, url: found.html_url };
   if (!createIssue) return null;
@@ -295,7 +301,7 @@ export async function importFields(gh, owner, repoName, { createIssue = true, kn
   const repo = await gh.get(repoPath);
   const branch = repo.default_branch || 'main';
   const manifest = parseManifest(known.manifest !== undefined ? known.manifest : await gh.readFile(owner, repoName, MANIFEST, branch));
-  if (!manifest) throw new Error(`${MANIFEST} absent ou illisible sur ${branch}.`);
+  if (!manifest) throw new Error(msg('{file} absent ou illisible sur {branch}.', { file: MANIFEST, branch }));
   const { status: relStatus, data: rel } = await gh.request('GET', `${repoPath}/releases/latest`, { allow: [404] });
   const release =
     relStatus === 200 && rel?.tag_name

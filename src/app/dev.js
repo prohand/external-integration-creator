@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { devChannel } from '../live/monitor.js';
+import { msg } from '../i18n.js';
 import { ApiError } from '../web.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
@@ -40,7 +41,7 @@ export function installDev(app) {
         const target = state.integrations.find((i) => i.id === integ.id);
         if (target?.autopilot?.last?.outcome === 'claude-stopped') target.autopilot.last = { at, outcome: 'claude-resume-sent' };
         if (target?.featuresFinish?.last?.outcome === 'claude-stopped') {
-          target.featuresFinish.last = { at, outcome: 'claude-resumed', text: 'Claude relancé à la main : en attente de sa nouvelle exécution.' };
+          target.featuresFinish.last = { at, outcome: 'claude-resumed', text: msg('Claude relancé à la main : en attente de sa nouvelle exécution.') };
         }
       });
     }
@@ -51,7 +52,7 @@ export function installDev(app) {
   router.post('/api/launches/:id/dev/pr', async ({ params }) => {
     const integ = realInteg(params.id, { needIssue: false });
     const snap = await monitor.poll(integ.id);
-    if (!snap?.branch) throw new ApiError(409, 'Aucune branche de travail trouvée.');
+    if (!snap?.branch) throw new ApiError(409, msg('Aucune branche de travail trouvée.'));
     if (snap.pr && snap.pr.state === 'open') return { url: snap.pr.url, number: snap.pr.number, existing: true };
     if (config.dryRun) return { simulated: true };
     return openClaudePr(integ, snap);

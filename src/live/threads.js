@@ -12,6 +12,7 @@
 // -----------------------------------------------------------------------------
 
 import { withSource } from '../github.js';
+import { msg } from '../i18n.js';
 import { log } from '../log.js';
 import { createdSince } from './inbox.js';
 
@@ -67,7 +68,7 @@ export class ThreadWatcher {
   /** One pass over every repository (one pass at a time). */
   checkAll() {
     if (this.running) return this.running;
-    this.running = withSource('suivi des issues et PR', async () => {
+    this.running = withSource(msg('suivi des issues et PR'), async () => {
       const started = Date.now();
       // Few GitHub calls left: wait for the reset (what a person clicks goes first).
       const list = this.targets().filter((integ) => this.ghFor(integ).token && !this.ghFor(integ).lowQuota?.());
@@ -83,7 +84,7 @@ export class ThreadWatcher {
             await this.check(integ);
           } catch (err) {
             log.warn(`Suivi des issues et PR de ${integ.owner}/${integ.repoName} : ${err.message}`);
-            if (err.status === 404) await this.save(integ.id, { watchStopped: 'Dépôt introuvable' });
+            if (err.status === 404) await this.save(integ.id, { watchStopped: msg('Dépôt introuvable') });
             continue; // its date is not moved: looked at again from the same point
           }
         }

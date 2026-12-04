@@ -15,6 +15,7 @@
 // -----------------------------------------------------------------------------
 
 import { withSource } from '../github.js';
+import { msg } from '../i18n.js';
 import { log } from '../log.js';
 import { claudeRunsOf, devSnapshot, ensureBranchCi } from './dev.js';
 import { dependabotRepos } from './inbox.js';
@@ -70,7 +71,7 @@ export class AutoPilot {
 
   checkAll() {
     if (this.running) return this.running;
-    this.running = withSource('fin automatique', async () => {
+    this.running = withSource(msg('fin automatique'), async () => {
       if (this.mode() === 'off') return;
       // Few GitHub calls left: wait for the reset (what a person clicks goes first).
       const list = this.db
