@@ -1668,6 +1668,40 @@ progress::-moz-progress-bar {
   display: none;
 }
 
+/* Language of the interface (FR / EN), and the menu fold button on computers. */
+.topbar-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.user-box:not(:empty) + .topbar-foot {
+  margin-left: 0;
+}
+
+.lang-switch {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  height: 28px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.lang-switch:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
 .user-link {
   display: inline-flex;
   align-items: center;
@@ -4826,8 +4860,19 @@ input[type='checkbox']:disabled {
   }
 
   /* Without an account box (accounts off), the fold button goes to the bottom itself. */
-  body:not(.logged-out) .user-box:empty + .nav-fold {
+  body:not(.logged-out) .user-box:empty + .topbar-foot {
     margin-top: auto;
+  }
+
+  body:not(.logged-out) .topbar-foot {
+    justify-content: space-between;
+    margin-left: 0;
+    margin-top: -0.25rem;
+  }
+
+  body.nav-folded:not(.logged-out) .topbar-foot {
+    flex-direction: column-reverse;
+    gap: 0.5rem;
   }
 
   body:not(.logged-out) .nav-fold {
@@ -4836,7 +4881,6 @@ input[type='checkbox']:disabled {
     align-self: flex-end;
     width: 34px;
     height: 34px;
-    margin-top: -0.25rem;
     padding: 0;
     border: 0;
     border-radius: 50%;

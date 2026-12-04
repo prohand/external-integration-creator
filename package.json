@@ -13,7 +13,8 @@
     "start": "node src/index.js",
     "dev": "DRY_RUN=true DATA_DIR=./data node --watch src/index.js",
     "test": "node --test",
-    "real-check": "node scripts/real-check.js"
+    "real-check": "node scripts/real-check.js",
+    "i18n": "node scripts/i18n-check.js"
   },
   "dependencies": {
     "libsodium-wrappers": "^0.8.4"

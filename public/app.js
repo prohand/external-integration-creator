@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, errorBox, newNav, notify, setView } from './ui.js';
+import { locale, setupLangSwitch, t, tn, translatePage } from './i18n.js';
 import { authDisabled, authStart, currentUser, showAccount, showUsers } from './auth.js';
 import { readPref, state, writePref } from './views/shared.js';
 import { showDashboard } from './views/dashboard.js';
@@ -27,7 +28,7 @@ function setupNavFold() {
   if (!button) return;
   const apply = (folded) => {
     document.body.classList.toggle('nav-folded', folded);
-    const label = folded ? 'Déplier le menu' : 'Replier le menu';
+    const label = folded ? t('Déplier le menu') : t('Replier le menu');
     button.setAttribute('aria-expanded', String(!folded));
     button.setAttribute('aria-label', label);
     button.title = label;
@@ -39,6 +40,8 @@ function setupNavFold() {
     writePref('navFolded', folded ? '1' : '0');
   });
 }
+translatePage(); // the fixed texts of index.html
+setupLangSwitch();
 setupNavFold();
 
 /** Height of the top bar (it grows on phones: simulation strip, wrapped items), for what sticks under it. */
@@ -76,7 +79,7 @@ function route() {
   // Phones: the tabs are at the bottom, the top bar says which page this is.
   const pageName = document.getElementById('page-name');
   if (pageName) {
-    pageName.textContent = { account: 'Mon compte' }[nav]
+    pageName.textContent = { account: t('Mon compte') }[nav]
       ?? document.querySelector(`[data-nav="${nav}"] .nav-label`)?.textContent ?? '';
   }
   // Phones: the tabs scroll sideways; keep the current one in view.
@@ -129,10 +132,16 @@ function warnTokens() {
     if (!view?.soon || readPref(`tokenWarned${kind}`) === today) continue;
     writePref(`tokenWarned${kind}`, today);
     const over = new Date(view.expiresAt).getTime() <= Date.now();
-    const when = new Date(view.expiresAt).toLocaleDateString('fr-FR');
+    const when = new Date(view.expiresAt).toLocaleDateString(locale);
     notify(
-      over ? `Votre jeton ${kind} a expiré le ${when}.` : `Votre jeton ${kind} expire le ${when} (${view.days < 1 ? 'aujourd’hui' : `dans ${view.days} jour${view.days > 1 ? 's' : ''}`}).`,
-      { tone: over ? 'error' : 'warn', title: 'Jeton à refaire', sticky: true, action: { label: 'Ouvrir Mon compte', onclick: () => { location.hash = authDisabled() ? '#/reglages' : '#/compte'; } } },
+      over
+        ? t('Votre jeton {kind} a expiré le {when}.', { kind, when })
+        : t('Votre jeton {kind} expire le {when} ({left}).', {
+          kind,
+          when,
+          left: view.days < 1 ? t('aujourd’hui') : tn(view.days, 'dans {n} jour', 'dans {n} jours'),
+        }),
+      { tone: over ? 'error' : 'warn', title: t('Jeton à refaire'), sticky: true, action: { label: t('Ouvrir Mon compte'), onclick: () => { location.hash = authDisabled() ? '#/reglages' : '#/compte'; } } },
     );
   }
 }
