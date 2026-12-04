@@ -8,6 +8,7 @@ import { isGladysRepoName } from '../github.js';
 import { ApiError } from '../web.js';
 import { OPTIONS } from './steps.js';
 import { parseReferenceRepo } from './reference.js';
+import { msg } from '../i18n.js';
 
 export const LANGS = ['fr', 'en', 'de', 'es'];
 export const DESCRIPTION_MIN = 10;
@@ -23,14 +24,14 @@ export function validateLaunch(body) {
   const errors = {};
   const displayName = String(body.displayName ?? '').replace(/\s+/g, ' ').trim();
   // The store refuses more than 30 characters (manifest.name).
-  if (displayName.length < 2 || displayName.length > 30) errors.displayName = 'De 2 à 30 caractères (règle du store Gladys).';
+  if (displayName.length < 2 || displayName.length > 30) errors.displayName = msg('De 2 à 30 caractères (règle du store Gladys).');
 
   const repoName = String(body.repoName ?? '').trim();
   if (!isValidRepoName(repoName)) {
-    errors.repoName = 'Lettres, chiffres, points, tirets et soulignés seulement (100 caractères au plus).';
+    errors.repoName = msg('Lettres, chiffres, points, tirets et soulignés seulement (100 caractères au plus).');
   } else if (!isGladysRepoName(repoName)) {
     // Security rule of the app: it only works on gladys-… repositories.
-    errors.repoName = 'Le nom du dépôt doit commencer par gladys- (l’appli ne travaille que sur les dépôts gladys-…).';
+    errors.repoName = msg('Le nom du dépôt doit commencer par gladys- (l’appli ne travaille que sur les dépôts gladys-…).');
   }
 
   const description = {};
@@ -38,22 +39,22 @@ export function validateLaunch(body) {
     const text = String(body.description?.[lang] ?? '').replace(/\s+/g, ' ').trim();
     description[lang] = text;
     if (text.length < DESCRIPTION_MIN || text.length > DESCRIPTION_MAX) {
-      errors[`description.${lang}`] = `De ${DESCRIPTION_MIN} à ${DESCRIPTION_MAX} caractères (actuellement ${text.length}).`;
+      errors[`description.${lang}`] = msg('De {min} à {max} caractères (actuellement {length}).', { min: DESCRIPTION_MIN, max: DESCRIPTION_MAX, length: text.length });
     }
   }
 
   const categories = [...new Set(Array.isArray(body.categories) ? body.categories : [])];
   if (categories.length < 1 || categories.length > 3 || categories.some((c) => !STORE_CATEGORY_KEYS.includes(c))) {
-    errors.categories = 'Choisissez de 1 à 3 catégories.';
+    errors.categories = msg('Choisissez de 1 à 3 catégories.');
   }
 
   const keywords = parseKeywords(body.keywords);
   if (keywords.length > 10 || keywords.some((k) => k.length < 2 || k.length > 40)) {
-    errors.keywords = '10 mots-clés au plus, de 2 à 40 caractères chacun.';
+    errors.keywords = msg('10 mots-clés au plus, de 2 à 40 caractères chacun.');
   }
 
   const spec = String(body.spec ?? '').replace(/\r\n?/g, '\n');
-  if (spec.length > 20_000) errors.spec = '20 000 caractères au plus.';
+  if (spec.length > 20_000) errors.spec = msg('20 000 caractères au plus.');
 
   const actions = {};
   // Not given: the option's default (on, unless the option says default: false).
@@ -68,11 +69,11 @@ export function validateLaunch(body) {
   let referenceRepo;
   if (body.referenceRepo !== undefined && body.referenceRepo !== null) {
     referenceRepo = parseReferenceRepo(body.referenceRepo);
-    if (referenceRepo === null) errors.referenceRepo = 'Écrivez propriétaire/dépôt d’un dépôt gladys-… (ex. mon-compte/gladys-mon-integration).';
+    if (referenceRepo === null) errors.referenceRepo = msg('Écrivez propriétaire/dépôt d’un dépôt gladys-… (ex. mon-compte/gladys-mon-integration).');
   }
 
   if (Object.keys(errors).length) {
-    throw new ApiError(400, 'Le formulaire contient des erreurs.', errors);
+    throw new ApiError(400, msg('Le formulaire contient des erreurs.'), errors);
   }
   return {
     ideaKey,

@@ -7,13 +7,14 @@
 
 import { namesMatch, similarTo, wordCounts } from '../names.js';
 import { claimsFor } from '../sources/forum-topic.js';
+import { msg } from '../i18n.js';
 
 const LABELS = {
-  tracker: 'Tracker communautaire',
-  store: 'Store Gladys',
-  forum: 'Forum',
-  github: 'GitHub',
-  similar: 'Intégrations proches',
+  tracker: msg('Tracker communautaire'),
+  store: msg('Store Gladys'),
+  forum: msg('Forum'),
+  github: msg('GitHub'),
+  similar: msg('Intégrations proches'),
 };
 
 function result(source, ok, message, link) {
@@ -26,7 +27,7 @@ async function safely(source, fn) {
   try {
     return await fn();
   } catch (err) {
-    return result(source, null, `Vérification impossible : ${err.message}`);
+    return result(source, null, msg('Vérification impossible : {error}', { error: err.message }));
   }
 }
 
@@ -55,11 +56,11 @@ export async function checkName(target, deps) {
       const taken = matching.filter((item) => !ownClaim(item));
       if (taken.length) {
         const t = taken[0];
-        return result('tracker', false, `« ${t.name} » : ${t.status}`, t.repo ? `https://github.com/${t.repo}` : t.docUrl);
+        return result('tracker', false, msg('« {name} » : {status}', { name: t.name, status: t.status }), t.repo ? `https://github.com/${t.repo}` : t.docUrl);
       }
       const mine = matching.find(ownClaim);
-      if (mine) return result('tracker', true, `Annoncée par vous sur le forum (n° ${mine.claim.postNumber})`);
-      return result('tracker', true, 'Libre dans le tracker');
+      if (mine) return result('tracker', true, msg('Annoncée par vous sur le forum (n° {post})', { post: mine.claim.postNumber }));
+      return result('tracker', true, msg('Libre dans le tracker'));
     }),
 
     safely('store', async () => {
@@ -70,8 +71,8 @@ export async function checkName(target, deps) {
           (sameName(e.name) || sameName(repoPart(e.slug)) || e.keywords.some((k) => namesMatch(k, displayName))),
       );
       return hit
-        ? result('store', false, `Déjà dans le store : « ${hit.name} » (${hit.slug})`, hit.repoUrl)
-        : result('store', true, 'Absente du store');
+        ? result('store', false, msg('Déjà dans le store : « {name} » ({slug})', { name: hit.name, slug: hit.slug }), hit.repoUrl)
+        : result('store', true, msg('Absente du store'));
     }),
 
     safely('forum', async () => {
@@ -81,31 +82,36 @@ export async function checkName(target, deps) {
         deps.forumClaims ? deps.forumClaims() : [],
       ]);
       const hit = topics.find((t) => sameName(t.name));
-      if (hit) return result('forum', false, `Sujet existant : « ${hit.title} »`, hit.url);
+      if (hit) return result('forum', false, msg('Sujet existant : « {title} »', { title: hit.title }), hit.url);
 
       // "Je prends X" in the community topic: taken, unless by the person who launches.
       const me = String(target.forumUser ?? '').toLowerCase();
       const taken = claimsFor(claims, [displayName, repoName]);
       const others = taken.filter((c) => !me || c.username.toLowerCase() !== me);
-      const describe = (c) =>
-        `« ${c.text} » par ${c.username} au n° ${c.postNumber}${c.createdAt ? ` (${String(c.createdAt).slice(0, 10)})` : ''}`;
+      const describe = (c) => {
+        const vars = { text: c.text, user: c.username, post: c.postNumber, date: String(c.createdAt ?? '').slice(0, 10) };
+        return c.createdAt ? msg('« {text} » par {user} au n° {post} ({date})', vars) : msg('« {text} » par {user} au n° {post}', vars);
+      };
       if (others.length) {
-        const check = result('forum', false, `Réservée dans le sujet du forum : ${describe(others[0])}`, others[0].url);
-        if (others.length > 1) check.notes = others.slice(1, 4).map((c) => ({ text: `Aussi : ${describe(c)}`, link: c.url }));
+        const check = result('forum', false, msg('Réservée dans le sujet du forum : {claim}', { claim: describe(others[0]) }), others[0].url);
+        if (others.length > 1) check.notes = others.slice(1, 4).map((c) => ({ text: msg('Aussi : {other}', { other: describe(c) }), link: c.url }));
         return check;
       }
       const check = taken.length
-        ? result('forum', true, `Réservée par vous dans le sujet du forum (n° ${taken[0].postNumber})`, taken[0].url)
-        : result('forum', true, 'Aucun sujet « Intégration externe » ni « Je prends » à ce nom');
+        ? result('forum', true, msg('Réservée par vous dans le sujet du forum (n° {post})', { post: taken[0].postNumber }), taken[0].url)
+        : result('forum', true, msg('Aucun sujet « Intégration externe » ni « Je prends » à ce nom'));
       // Other mentions in the community topic: to read.
       const claimed = new Set(taken.map((c) => c.postNumber));
       const unread = mentions.filter((m) => !claimed.has(m.postNumber));
       if (unread.length && !taken.length) {
-        check.notes = unread.slice(0, 3).map((m) => ({
-          text: `Citée au n° ${m.postNumber} par ${m.username}${m.createdAt ? ` (${m.createdAt.slice(0, 10)})` : ''} : ${m.excerpt}`,
-          link: m.url,
-        }));
-        check.message = `Aucune réservation à ce nom, mais citée ${unread.length} fois dans le sujet des intégrations : à vérifier`;
+        check.notes = unread.slice(0, 3).map((m) => {
+          const vars = { post: m.postNumber, user: m.username, date: m.createdAt?.slice(0, 10), excerpt: m.excerpt };
+          return {
+            text: m.createdAt ? msg('Citée au n° {post} par {user} ({date}) : {excerpt}', vars) : msg('Citée au n° {post} par {user} : {excerpt}', vars),
+            link: m.url,
+          };
+        });
+        check.message = msg('Aucune réservation à ce nom, mais citée {count} fois dans le sujet des intégrations : à vérifier', { count: unread.length });
       }
       return check;
     }),
@@ -115,7 +121,7 @@ export async function checkName(target, deps) {
     safely('similar', async () => {
       // Only a warning: a source out of reach does not make the name « unknown » (the other checks say it).
       const sources = await Promise.all([deps.board(), deps.storeIndex()]).catch(() => null);
-      if (!sources) return result('similar', true, 'Non vérifié (tracker ou store injoignable)');
+      if (!sources) return result('similar', true, msg('Non vérifié (tracker ou store injoignable)'));
       const [board, index] = sources;
       const { exists, progress, free } = board.columns;
       const counts = wordCounts([...exists, ...progress, ...free].map((i) => i.name).concat(index.map((e) => e.name)));
@@ -124,7 +130,7 @@ export async function checkName(target, deps) {
         ...[...exists, ...progress]
           // An archived or deleted integration does not stop doing it again.
           .filter((i) => i.key !== ideaKey && !isOurs(i.repo) && !sameName(i.name) && !/archiv|d[ée]pr[ée]ci|supprim/i.test(String(i.status ?? '')))
-          .map((i) => ({ name: i.name, where: `tracker : ${i.status}`, link: i.repo ? `https://github.com/${i.repo}` : i.docUrl })),
+          .map((i) => ({ name: i.name, where: msg('tracker : {status}', { status: i.status }), link: i.repo ? `https://github.com/${i.repo}` : i.docUrl })),
         ...index.filter((e) => !isOurs(e.slug) && !sameName(e.name)).map((e) => ({ name: e.name, where: 'store', link: e.repoUrl })),
       ].filter((c) => {
         const key = c.name.toLowerCase();
@@ -133,19 +139,21 @@ export async function checkName(target, deps) {
         return true;
       });
       const close = similarTo(displayName, candidates, counts);
-      if (!close.length) return result('similar', true, 'Aucune intégration au même sigle ou à la même marque');
-      const check = result('similar', true, `Proche de « ${close[0].name} » (${close[0].where}) : vérifiez que ce n’est pas la même chose`, close[0].link);
+      if (!close.length) return result('similar', true, msg('Aucune intégration au même sigle ou à la même marque'));
+      const nearest = { name: close[0].name, where: close[0].where };
+      const check = result('similar', true, msg('Proche de « {name} » ({where}) : vérifiez que ce n’est pas la même chose', nearest), close[0].link);
       check.warn = true;
-      if (close.length > 1) check.notes = close.slice(1, 4).map((c) => ({ text: `Aussi : « ${c.name} » (${c.where})`, link: c.link }));
+      check.close = nearest; // for the launch step's message (« Nom libre, mais proche de … »)
+      if (close.length > 1) check.notes = close.slice(1, 4).map((c) => ({ text: msg('Aussi : « {name} » ({where})', c), link: c.link }));
       return check;
     }),
 
     safely('github', async () => {
-      if (!fullName) return result('github', null, 'Compte GitHub cible non réglé (page Réglages)');
+      if (!fullName) return result('github', null, msg('Compte GitHub cible non réglé (page Réglages)'));
       const exists = await deps.github.exists(`/repos/${fullName}`);
-      if (!exists) return result('github', true, `${fullName} est disponible`);
-      if (target.ownRepo) return result('github', true, `${fullName} a été créé par ce lancement`, `https://github.com/${fullName}`);
-      return result('github', false, `Le dépôt ${fullName} existe déjà`, `https://github.com/${fullName}`);
+      if (!exists) return result('github', true, msg('{repo} est disponible', { repo: fullName }));
+      if (target.ownRepo) return result('github', true, msg('{repo} a été créé par ce lancement', { repo: fullName }), `https://github.com/${fullName}`);
+      return result('github', false, msg('Le dépôt {repo} existe déjà', { repo: fullName }), `https://github.com/${fullName}`);
     }),
   ]);
 

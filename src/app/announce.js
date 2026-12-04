@@ -10,6 +10,7 @@ import { checkName } from '../launch/checks.js';
 import { releaseBatchMessage, reserveBatchMessage } from '../launch/texts.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
 import { ApiError } from '../web.js';
+import { msg } from '../i18n.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installAnnounce(app) {
@@ -37,23 +38,23 @@ export function installAnnounce(app) {
         depsFor(who.user.id),
       );
       const taken = report.checks.filter((c) => c.ok === false);
-      if (taken.length) problems.push(`${f.displayName} : ${taken.map((c) => `${c.label} (${c.message})`).join(' ; ')}`);
+      if (taken.length) problems.push(msg('{label} : {message}', { label: f.displayName, message: taken.map((c) => `${c.label} (${c.message})`).join(' ; ') }));
     }
-    if (problems.length) throw new ApiError(409, `Nom déjà pris, rien n’a été lancé ni annoncé. ${problems.join(' — ')}`);
+    if (problems.length) throw new ApiError(409, msg('Nom déjà pris, rien n’a été lancé ni annoncé. {problems}', { problems: problems.join(' — ') }));
   }
 
   /** Posts one « Je prends : » for these launches (before they run). */
   async function announceReserve(ids, who) {
     const chosen = db.read().integrations.filter((i) => ids.includes(i.id) && !i.simulate && i.actions?.forum !== false);
-    if (!chosen.length) return { status: 'nothing', message: 'Rien à annoncer.' };
+    if (!chosen.length) return { status: 'nothing', message: msg('Rien à annoncer.') };
     if (!forumOf(who)) {
-      return { status: 'pending', message: 'Compte du forum non connecté : le message « Je prends » est à poster depuis « Mes intégrations ».' };
+      return { status: 'pending', message: msg('Compte du forum non connecté : le message « Je prends » est à poster depuis « Mes intégrations ».') };
     }
     try {
       const post = await postAnnouncement(who, 'reserve', chosen, reserveBatchMessage(chosen));
       return { status: 'posted', count: chosen.length, ...post };
     } catch (err) {
-      return { status: 'error', message: `Message du forum non posté : ${err.message} (à poster depuis « Mes intégrations »).` };
+      return { status: 'error', message: msg('Message du forum non posté : {error} (à poster depuis « Mes intégrations »).', { error: err.message }) };
     }
   }
 

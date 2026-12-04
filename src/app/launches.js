@@ -13,6 +13,7 @@ import { validateLaunch } from '../launch/validate.js';
 import { autofillFromIdea } from '../launch/autofill.js';
 import { appendToLastPost, createPost, isConsecutiveLimit } from '../sources/forum.js';
 import { ApiError } from '../web.js';
+import { msg } from '../i18n.js';
 import { REAL_LAUNCH_READY, card } from './shared.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
@@ -40,7 +41,7 @@ export function installLaunches(app) {
   router.get('/api/check-name', async ({ query, auth: who }) => {
     const displayName = String(query.get('displayName') ?? '').trim();
     const repoName = String(query.get('repoName') ?? '').trim();
-    if (!displayName && !repoName) throw new ApiError(400, 'Nom manquant.');
+    if (!displayName && !repoName) throw new ApiError(400, msg('Nom manquant.'));
     const owner = await resolveOwner(who.user.id);
     const report = await checkName(
       { displayName, repoName, owner, ideaKey: query.get('ideaKey'), forumUser: forumOf(who)?.username ?? '' },
@@ -65,8 +66,8 @@ export function installLaunches(app) {
   // One click: everything filled from the tracker idea.
   router.post('/api/launches/quick', async ({ body, auth: who }) => {
     const idea = await findIdea(String(body?.ideaKey ?? ''));
-    if (!idea) throw new ApiError(404, 'Idée introuvable dans le tracker.');
-    if (idea.bucket !== 'free') throw new ApiError(409, `« ${idea.name} » n’est plus libre (${idea.status}).`);
+    if (!idea) throw new ApiError(404, msg('Idée introuvable dans le tracker.'));
+    if (idea.bucket !== 'free') throw new ApiError(409, msg('« {name} » n’est plus libre ({status}).', { name: idea.name, status: idea.status }));
     return startLaunch(validateLaunch({ ...autofillFromIdea(idea), simulate: body?.simulate === true }), who);
   });
 
@@ -101,23 +102,23 @@ export function installLaunches(app) {
   async function prepareLaunch(request, who) {
     const simulate = config.dryRun || request.simulate;
     if (!simulate && !REAL_LAUNCH_READY) {
-      throw new ApiError(501, 'Le lancement réel arrive à la phase 3 : cochez « Simulation » pour l’instant.');
+      throw new ApiError(501, msg('Le lancement réel arrive à la phase 3 : cochez « Simulation » pour l’instant.'));
     }
     if (!simulate && !githubTokenFor(who.user.id)) {
-      throw new ApiError(400, 'Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».');
+      throw new ApiError(400, msg('Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».'));
     }
     const owner = (await resolveOwner(who.user.id, { strict: !simulate })) ?? (simulate ? 'votre-compte' : null);
-    if (!owner) throw new ApiError(400, 'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).');
+    if (!owner) throw new ApiError(400, msg('Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).'));
 
     const state = db.read();
     const clash = state.integrations.find(
       (i) => !i.simulate && !simulate && i.owner.toLowerCase() === owner.toLowerCase() && i.repoName.toLowerCase() === request.repoName.toLowerCase(),
     );
-    if (clash) throw new ApiError(409, `Ce dépôt a déjà été lancé depuis cette appli (${clash.displayName}).`);
+    if (clash) throw new ApiError(409, msg('Ce dépôt a déjà été lancé depuis cette appli ({name}).', { name: clash.displayName }));
     // Taken now (no await since the check above), given back by the caller once created.
     const key = lockKey({ owner, repoName: request.repoName });
     if (!simulate) {
-      if (launching.has(key)) throw new ApiError(409, `Lancement de ${owner}/${request.repoName} déjà en cours.`);
+      if (launching.has(key)) throw new ApiError(409, msg('Lancement de {repo} déjà en cours.', { repo: `${owner}/${request.repoName}` }));
       launching.add(key);
     }
 
@@ -145,7 +146,7 @@ export function installLaunches(app) {
   const BATCH_MAX = 10;
   const findBatch = (id) => {
     const batch = (db.read().batches ?? []).find((b) => b.id === id);
-    if (!batch) throw new ApiError(404, 'Lot introuvable.');
+    if (!batch) throw new ApiError(404, msg('Lot introuvable.'));
     return batch;
   };
   const patchBatch = (id, changes) =>
@@ -161,7 +162,7 @@ export function installLaunches(app) {
       ...batch,
       launches: batch.ids.map((id) => {
         const integ = integrations.find((i) => i.id === id);
-        if (!integ) return { id, displayName: '(oubliée)', status: 'gone' };
+        if (!integ) return { id, displayName: msg('(oubliée)'), status: 'gone' };
         const { status, stepList } = runner.summary(integ);
         const failed = stepList.find((st) => st.status === 'error');
         return {
@@ -169,7 +170,7 @@ export function installLaunches(app) {
           displayName: integ.displayName,
           repo: `${integ.owner}/${integ.repoName}`,
           status: neverStarted(integ) && !runner.active.has(id) ? 'waiting' : status,
-          message: failed ? `${failed.title} : ${failed.message}` : null,
+          message: failed ? msg('{label} : {message}', { label: failed.title, message: failed.message }) : null,
           // What comes after the launch (development, publication), for the badge.
           publish: { status: publisher.summary(integ).status },
           release: integ.release ? { version: integ.release.version } : null,
@@ -201,7 +202,7 @@ export function installLaunches(app) {
   async function postAnnouncement(who, kind, chosen, raw) {
     const batch = BATCHES[kind];
     const forum = forumOf(who);
-    if (!forum) throw new ApiError(400, 'Connectez d’abord votre compte du forum (page Mon compte).');
+    if (!forum) throw new ApiError(400, msg('Connectez d’abord votre compte du forum (page Mon compte).'));
     if (config.dryRun) return { simulated: true, count: chosen.length };
     const auth = { key: forum.key, clientId: forum.clientId };
     const post = await createPost(config, auth, { topicId: forumTopicId(), raw }).catch((err) => {
@@ -247,8 +248,8 @@ export function installLaunches(app) {
   function parseStartAt(value) {
     if (value === undefined || value === null || value === '') return null;
     const at = Date.parse(String(value));
-    if (!Number.isFinite(at)) throw new ApiError(400, 'Heure de démarrage du lot invalide.');
-    if (at > Date.now() + SCHEDULE_MAX_MS) throw new ApiError(400, 'Un lot se programme 7 jours à l’avance au plus.');
+    if (!Number.isFinite(at)) throw new ApiError(400, msg('Heure de démarrage du lot invalide.'));
+    if (at > Date.now() + SCHEDULE_MAX_MS) throw new ApiError(400, msg('Un lot se programme 7 jours à l’avance au plus.'));
     return at > Date.now() + 30_000 ? new Date(at).toISOString() : null; // already there: now
   }
 
@@ -284,18 +285,18 @@ export function installLaunches(app) {
    */
   router.post('/api/batches/check', async ({ body, auth: who }) => {
     const keys = [...new Set((Array.isArray(body?.ideaKeys) ? body.ideaKeys : []).map(String))].slice(0, BATCH_MAX);
-    if (!keys.length) throw new ApiError(400, 'Aucune idée choisie.');
+    if (!keys.length) throw new ApiError(400, msg('Aucune idée choisie.'));
     const owner = await resolveOwner(who.user.id);
     const results = [];
     for (const key of keys) {
       const idea = await findIdea(key);
       if (!idea) {
-        results.push({ key, name: key, conflicts: [{ text: 'Idée introuvable dans le tracker' }], warnings: [] });
+        results.push({ key, name: key, conflicts: [{ text: msg('Idée introuvable dans le tracker') }], warnings: [] });
         continue;
       }
       const { displayName, repoName } = autofillFromIdea(idea);
       const report = await checkName({ displayName, repoName, owner, ideaKey: key, forumUser: forumOf(who)?.username ?? '' }, depsFor(who.user.id));
-      const line = (c) => ({ text: `${c.label} : ${c.message}`, link: c.link });
+      const line = (c) => ({ text: msg('{label} : {message}', c), link: c.link });
       results.push({
         key,
         name: displayName,
@@ -303,7 +304,7 @@ export function installLaunches(app) {
         warnings: [
           ...report.checks.filter((c) => c.warn).flatMap((c) => [line(c), ...(c.notes ?? [])]),
           // Cited in the community topic without being claimed: to read.
-          ...report.checks.filter((c) => !c.warn && c.ok === true && c.notes?.length).flatMap((c) => [{ text: `${c.label} : ${c.message}` }, ...c.notes]),
+          ...report.checks.filter((c) => !c.warn && c.ok === true && c.notes?.length).flatMap((c) => [{ text: msg('{label} : {message}', c) }, ...c.notes]),
         ],
       });
     }
@@ -312,7 +313,7 @@ export function installLaunches(app) {
 
   router.post('/api/batches', async ({ body, auth: who }) => {
     const keys = [...new Set((Array.isArray(body?.ideaKeys) ? body.ideaKeys : []).map(String))];
-    if (keys.length < 2 || keys.length > BATCH_MAX) throw new ApiError(400, `Choisissez de 2 à ${BATCH_MAX} idées.`);
+    if (keys.length < 2 || keys.length > BATCH_MAX) throw new ApiError(400, msg('Choisissez de 2 à {max} idées.', { max: BATCH_MAX }));
     const simulate = config.dryRun || body?.simulate === true;
     const startAt = parseStartAt(body?.startAt);
     // The batch checkbox (default: the Réglages mode) decides the « Je prends » before the launches.
@@ -339,11 +340,11 @@ export function installLaunches(app) {
       const repos = new Set();
       for (const key of keys) {
         const idea = await findIdea(key);
-        if (!idea) throw new ApiError(404, `Idée introuvable dans le tracker : ${key}.`);
-        if (idea.bucket !== 'free') throw new ApiError(409, `« ${idea.name} » n’est plus libre (${idea.status}).`);
+        if (!idea) throw new ApiError(404, msg('Idée introuvable dans le tracker : {key}.', { key }));
+        if (idea.bucket !== 'free') throw new ApiError(409, msg('« {name} » n’est plus libre ({status}).', { name: idea.name, status: idea.status }));
         const request = validateLaunch({ ...autofillFromIdea(idea), simulate, actions });
         const repo = request.repoName.toLowerCase();
-        if (repos.has(repo)) throw new ApiError(409, `Deux idées donnent le même dépôt (${repo}) : lancez-les séparément.`);
+        if (repos.has(repo)) throw new ApiError(409, msg('Deux idées donnent le même dépôt ({repo}) : lancez-les séparément.', { repo }));
         repos.add(repo);
         prepared.push(await prepareLaunch(request, who));
       }
@@ -365,7 +366,7 @@ export function installLaunches(app) {
 
   const scheduledBatch = (id) => {
     const batch = findBatch(id);
-    if (batch.status !== 'scheduled') throw new ApiError(409, 'Ce lot n’est pas (ou plus) programmé.');
+    if (batch.status !== 'scheduled') throw new ApiError(409, msg('Ce lot n’est pas (ou plus) programmé.'));
     return batch;
   };
   // « Lancer maintenant »: a planned batch starts without waiting for its time.
@@ -381,7 +382,7 @@ export function installLaunches(app) {
     const batch = scheduledBatch(params.id);
     await db.update((s) => {
       const target = (s.batches ?? []).find((b) => b.id === batch.id);
-      if (!target || target.status !== 'scheduled') throw new ApiError(409, 'Ce lot n’est plus programmé.');
+      if (!target || target.status !== 'scheduled') throw new ApiError(409, msg('Ce lot n’est plus programmé.'));
       const mine = new Set(target.ids);
       s.integrations = s.integrations.filter((i) => !(mine.has(i.id) && neverStarted(i)));
       s.reservations = s.reservations.filter((r) => !mine.has(r.integrationId));
@@ -405,7 +406,7 @@ export function installLaunches(app) {
   router.post('/api/watch-reminders/done', async ({ body }) => {
     const all = body?.all === true;
     const ids = Array.isArray(body?.ids) ? body.ids.map(String) : [];
-    if (!all && !ids.length) throw new ApiError(400, 'Aucun dépôt choisi.');
+    if (!all && !ids.length) throw new ApiError(400, msg('Aucun dépôt choisi.'));
     let count = 0;
     await db.update((s) => {
       for (const integ of s.integrations) {

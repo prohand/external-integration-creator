@@ -8,18 +8,19 @@
 import { fetchJson } from '../http.js';
 import { fetchRejected, fetchStoreIndex } from '../sources/store.js';
 import { changelogNotes } from '../launch/texts.js';
+import { msg, msgn } from '../i18n.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const repoPath = (integ) => `/repos/${integ.owner}/${integ.repoName}`;
 const minutes = (ms) => Math.round(ms / 60_000);
 
 const RUN_STATUS = {
-  queued: 'en file d’attente',
-  waiting: 'en attente',
-  requested: 'demandée',
-  pending: 'en attente',
-  in_progress: 'en cours',
-  completed: 'terminée',
+  queued: msg('en file d’attente'),
+  waiting: msg('en attente'),
+  requested: msg('demandée'),
+  pending: msg('en attente'),
+  in_progress: msg('en cours'),
+  completed: msg('terminée'),
 };
 
 /**
@@ -27,6 +28,13 @@ const RUN_STATUS = {
  * `workflow` started by a dispatch after `since`. `onRun(run)` is called once
  * the run is known, so a retry follows it instead of starting another one.
  */
+/**
+ * A line « Contrôle du store : en cours » of the log: one key per workflow (« {label} : {detail} »
+ * alone would be too vague to be translated back reliably).
+ */
+const runLine = (workflow, detail) =>
+  workflow === 'release.yml' ? msg('Release : {detail}', { detail }) : msg('Contrôle du store : {detail}', { detail });
+
 async function waitForRun(ctx, { workflow, since, runId, label, timeoutMs, onRun }) {
   const repo = repoPath(ctx.integ);
   const started = Date.now();
@@ -39,20 +47,20 @@ async function waitForRun(ctx, { workflow, since, runId, label, timeoutMs, onRun
         .workflow_runs ?? [];
       run = runs.find((r) => new Date(r.created_at) >= new Date(since) - 60_000) ?? null;
       if (run) {
-        ctx.log(`${label} : ${run.html_url}`);
+        ctx.log(runLine(workflow, run.html_url));
         await onRun?.(run);
       }
     } else if (run.status !== 'completed') {
       run = await ctx.gh.get(`${repo}/actions/runs/${run.id}`);
     }
     if (run && run.status !== lastStatus) {
-      ctx.log(`${label} : ${RUN_STATUS[run.status] ?? run.status}`);
+      ctx.log(runLine(workflow, RUN_STATUS[run.status] ?? run.status));
       lastStatus = run.status;
     }
     if (run?.status === 'completed') return run;
     if (Date.now() > deadline) {
       throw new Error(
-        `${label} : pas terminé après ${minutes(timeoutMs)} min. Relancez cette étape pour continuer à attendre.`,
+        msg('{label} : pas terminé après {minutes} min. Relancez cette étape pour continuer à attendre.', { label, minutes: minutes(timeoutMs) }),
       );
     }
     await sleep(pollDelay(ctx.config.publishPollMs, Date.now() - started));
@@ -113,34 +121,49 @@ async function stepReady(ctx) {
     const failed = runs.filter((r) => r.status === 'completed' && !['success', 'skipped', 'neutral'].includes(r.conclusion));
     if (!runs.length || pending.length || failed.length) {
       const why = !runs.length
-        ? 'aucune vérification (CI) n’a encore tourné'
+        ? msg('aucune vérification (CI) n’a encore tourné')
         : pending.length
-          ? `CI en cours (${pending.map((r) => r.name).join(', ')})`
-          : `CI en échec (${failed.map((r) => r.name).join(', ')})`;
-      throw new Error(`La pull request #${open.number} n’est pas encore fusionnable : ${why}. Elle sera fusionnée automatiquement quand la CI sera verte (${open.html_url}).`);
+          ? msg('CI en cours ({checks})', { checks: pending.map((r) => r.name).join(', ') })
+          : msg('CI en échec ({checks})', { checks: failed.map((r) => r.name).join(', ') });
+      throw new Error(
+        msg('La pull request #{number} n’est pas encore fusionnable : {reason}. Elle sera fusionnée automatiquement quand la CI sera verte ({url}).', {
+          number: open.number,
+          reason: why,
+          url: open.html_url,
+        }),
+      );
     }
     await gh.put(`${repo}/pulls/${open.number}/merge`, { merge_method: 'squash', commit_title: `${open.title} (#${open.number})` });
-    ctx.log(`Pull request #${open.number} fusionnée (CI verte)`);
+    ctx.log(msg('Pull request #{number} fusionnée (CI verte)', { number: open.number }));
     open = pulls.find((p) => p !== open && !p.head?.ref?.startsWith('claude/') && !/dependabot/i.test(p.user?.login ?? ''));
   }
   if (open) {
-    throw new Error(`La pull request #${open.number} n’est pas fusionnée : fusionnez-la d’abord (${open.html_url}).`);
+    throw new Error(msg('La pull request #{number} n’est pas fusionnée : fusionnez-la d’abord ({url}).', { number: open.number, url: open.html_url }));
   }
   const [head] = await gh.get(`${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=1`);
   const personalization = integ.steps?.customize?.data?.commit;
   if (head && personalization && head.sha === personalization) {
     throw new Error(
-      `Rien n’a encore été développé sur ${branch} : publier maintenant mettrait le code de démonstration du modèle dans le store.`,
+      msg('Rien n’a encore été développé sur {branch} : publier maintenant mettrait le code de démonstration du modèle dans le store.', { branch }),
     );
   }
   // « Publier une nouvelle version » with nothing new since the last one: an empty version.
   const previous = integ.publishAttempt?.previous;
   if (integ.release?.sha && head?.sha === integ.release.sha && ['done', 'warning'].includes(previous)) {
     throw new Error(
-      `Rien de nouveau sur ${branch} depuis la v${integ.release.version} : aucun commit depuis la dernière publication. Fusionnez d’abord le travail de Claude.`,
+      msg('Rien de nouveau sur {branch} depuis la v{version} : aucun commit depuis la dernière publication. Fusionnez d’abord le travail de Claude.', {
+        branch,
+        version: integ.release.version,
+      }),
     );
   }
-  return { message: `Branche ${branch} prête (${head?.sha?.slice(0, 7) ?? '?'} : ${String(head?.commit?.message ?? '').split('\n')[0]}).` };
+  return {
+    message: msg('Branche {branch} prête ({sha} : {commit}).', {
+      branch,
+      sha: head?.sha?.slice(0, 7) ?? '?',
+      commit: String(head?.commit?.message ?? '').split('\n')[0],
+    }),
+  };
 }
 
 // --- 2. store checks ------------------------------------------------------------------------
@@ -155,7 +178,7 @@ async function stepStoreCheck(ctx) {
     try {
       await gh.post(`${repoPath(integ)}/actions/workflows/store-check.yml/dispatches`, { ref: branch });
     } catch (err) {
-      if (err.status === 404) throw new Error('Le workflow store-check.yml est absent du dépôt.');
+      if (err.status === 404) throw new Error(msg('Le workflow store-check.yml est absent du dépôt.'));
       throw err;
     }
   }
@@ -163,7 +186,7 @@ async function stepStoreCheck(ctx) {
     workflow: 'store-check.yml',
     since,
     runId: attempt.storeCheckRunId,
-    label: 'Contrôle du store',
+    label: msg('Contrôle du store'),
     timeoutMs: ctx.config.storeCheckTimeoutMs,
     onRun: async (r) => {
       attempt.storeCheckRunId = r.id;
@@ -174,7 +197,11 @@ async function stepStoreCheck(ctx) {
     const { lines } = await reportLines(ctx, run, { onlyFailed: false });
     const warnings = lines.filter((l) => /^\[warning\]/i.test(l));
     for (const w of warnings) ctx.log(w, 'warn');
-    return { message: `Contrôle du store réussi${warnings.length ? ` (${warnings.length} avertissement${warnings.length > 1 ? 's' : ''}, voir le journal)` : ''}.` };
+    return {
+      message: warnings.length
+        ? msgn(warnings.length, 'Contrôle du store réussi ({n} avertissement, voir le journal).', 'Contrôle du store réussi ({n} avertissements, voir le journal).')
+        : msg('Contrôle du store réussi.'),
+    };
   }
   // Next try starts a new check (after a fix).
   delete attempt.storeCheckRunId;
@@ -183,8 +210,8 @@ async function stepStoreCheck(ctx) {
   const errors = lines.filter((l) => /^\[error\]/i.test(l));
   throw new Error(
     errors.length
-      ? `Le store refuserait l’intégration : ${errors.map((e) => e.replace(/^\[error\]\s*/i, '')).join(' ; ')}`
-      : `Le contrôle du store a échoué : ${run.html_url}`,
+      ? msg('Le store refuserait l’intégration : {errors}', { errors: errors.map((e) => e.replace(/^\[error\]\s*/i, '')).join(' ; ') })
+      : msg('Le contrôle du store a échoué : {url}', { url: run.html_url }),
   );
 }
 
@@ -214,7 +241,7 @@ async function stepRelease(ctx) {
     if (found) {
       attempt.releaseRunId = found.id;
       await ctx.saveInteg();
-      ctx.log(`Release déjà demandée à l’essai précédent : suivie (${found.html_url})`);
+      ctx.log(msg('Release déjà demandée à l’essai précédent : suivie ({url})', { url: found.html_url }));
     }
   }
   if (attempt.releaseRunId) {
@@ -226,7 +253,7 @@ async function stepRelease(ctx) {
       const pushed = !previous.head_sha || (await versionAt(previous.head_sha)) !== (await versionAt(branch));
       if (pushed) {
         await gh.post(`${repo}/actions/runs/${previous.id}/rerun-failed-jobs`, {});
-        ctx.log('Relance des jobs en échec de la release (même version)');
+        ctx.log(msg('Relance des jobs en échec de la release (même version)'));
         await sleep(ctx.config.publishPollMs);
       } else {
         attempt.releaseRunId = null;
@@ -246,17 +273,17 @@ async function stepRelease(ctx) {
         inputs: { 'release-type': releaseType },
       });
     } catch (err) {
-      if (err.status === 404) throw new Error('Le workflow release.yml est absent du dépôt.');
+      if (err.status === 404) throw new Error(msg('Le workflow release.yml est absent du dépôt.'));
       throw err;
     }
-    ctx.log(`Release « ${releaseType} » demandée`);
+    ctx.log(msg('Release « {type} » demandée', { type: releaseType }));
   }
 
   const run = await waitForRun(ctx, {
     workflow: 'release.yml',
     since,
     runId: attempt.releaseRunId,
-    label: 'Release',
+    label: msg('Release'),
     timeoutMs: ctx.config.releaseTimeoutMs,
     onRun: async (r) => {
       attempt.releaseRunId = r.id;
@@ -265,7 +292,12 @@ async function stepRelease(ctx) {
   });
   if (run.conclusion !== 'success') {
     const jobs = (await gh.get(`${repo}/actions/runs/${run.id}/jobs`)).jobs ?? [];
-    throw new Error(`La release a échoué (${failedSteps(jobs) || run.conclusion}) : ${run.html_url}. Corrigez sur la branche principale si besoin, puis « Relancer ».`);
+    throw new Error(
+      msg('La release a échoué ({failure}) : {url}. Corrigez sur la branche principale si besoin, puis « Relancer ».', {
+        failure: failedSteps(jobs) || run.conclusion,
+        url: run.html_url,
+      }),
+    );
   }
 
   const manifest = JSON.parse((await gh.readFile(integ.owner, integ.repoName, 'gladys-assistant-integration.json', branch)) ?? '{}');
@@ -287,7 +319,7 @@ async function stepRelease(ctx) {
     description: manifest.description && typeof manifest.description === 'object' ? manifest.description : null,
   };
   integ.links = { ...integ.links, release: `https://github.com/${integ.owner}/${integ.repoName}/releases/tag/v${manifest.version}` };
-  return { message: `Version ${manifest.version} publiée (image ${manifest.docker_image}).` };
+  return { message: msg('Version {version} publiée (image {image}).', { version: manifest.version, image: manifest.docker_image }) };
 }
 
 // --- 4. public image ---------------------------------------------------------------------------
@@ -295,7 +327,7 @@ async function stepRelease(ctx) {
 /** True when the image can be pulled without an account (anonymous token). */
 export async function isImagePublic(config, image) {
   const match = /^ghcr\.io\/([^:]+):(.+)$/.exec(String(image ?? ''));
-  if (!match) throw new Error(`Image inattendue : ${image}`);
+  if (!match) throw new Error(msg('Image inattendue : {image}', { image }));
   const [, path, tag] = match;
   const base = config.ghcrUrl;
   let token;
@@ -320,20 +352,23 @@ export async function isImagePublic(config, image) {
   });
   if (res.ok) return true;
   if ([401, 403, 404].includes(res.status)) return false;
-  throw new Error(`ghcr.io a répondu ${res.status}`);
+  throw new Error(msg('ghcr.io a répondu {status}', { status: res.status }));
 }
 
 async function stepImage(ctx) {
   const { integ } = ctx;
   const image = integ.release?.image;
-  if (!image) throw new Error('Pas de release : relancez d’abord l’étape Release.');
-  if (await isImagePublic(ctx.config, image)) return { message: `${image} se télécharge sans compte.` };
+  if (!image) throw new Error(msg('Pas de release : relancez d’abord l’étape Release.'));
+  if (await isImagePublic(ctx.config, image)) return { message: msg('{image} se télécharge sans compte.', { image }) };
   const owner = await ctx.gh.get(`/users/${integ.owner}`).catch(() => ({ type: 'User' }));
   const scope = owner.type === 'Organization' ? 'orgs' : 'users';
   const settings = `https://github.com/${scope}/${integ.owner}/packages/container/${integ.repoName.toLowerCase()}/settings`;
   integ.links = { ...integ.links, packageSettings: settings };
   throw new Error(
-    `L’image ${image} n’est pas téléchargeable sans compte. Rendez le paquet public (Danger Zone → Change visibility → Public) : ${settings} puis cliquez sur « Relancer ».`,
+    msg('L’image {image} n’est pas téléchargeable sans compte. Rendez le paquet public (Danger Zone → Change visibility → Public) : {url} puis cliquez sur « Relancer ».', {
+      image,
+      url: settings,
+    }),
   );
 }
 
@@ -346,11 +381,15 @@ async function stepTopic(ctx) {
   const official = cfg.official ?? 'gladys-assistant-integration';
   const current = (await gh.get(`${repoPath(integ)}/topics`)).names ?? [];
   if (current.includes(official) && !current.includes(wip)) {
-    return { message: `Topic ${official} déjà présent : l’indexeur du store peut la trouver.` };
+    return { message: msg('Topic {topic} déjà présent : l’indexeur du store peut la trouver.', { topic: official }) };
   }
   const names = [official, ...current.filter((t) => t !== wip && t !== official)].slice(0, 20);
   await gh.put(`${repoPath(integ)}/topics`, { names });
-  return { message: `Topic ${official} ajouté${current.includes(wip) ? `, ${wip} retiré` : ''} : l’indexeur du store peut la trouver.` };
+  return {
+    message: current.includes(wip)
+      ? msg('Topic {topic} ajouté, {wip} retiré : l’indexeur du store peut la trouver.', { topic: official, wip })
+      : msg('Topic {topic} ajouté : l’indexeur du store peut la trouver.', { topic: official }),
+  };
 }
 
 // --- 6. store indexer ----------------------------------------------------------------------------
@@ -364,17 +403,17 @@ async function stepIndexer(ctx) {
     (r) => String(r.store_slug).toLowerCase() === slug && new Date(r.checked_at) >= new Date(since),
   );
   if (refusal) {
-    return { status: 'warning', message: `L’indexeur du store refuse l’intégration : ${refusal.reason}` };
+    return { status: 'warning', message: msg('L’indexeur du store refuse l’intégration : {reason}', { reason: refusal.reason }) };
   }
   const index = await fetchStoreIndex(ctx.config);
   const entry = index.find((e) => e.slug.toLowerCase() === slug);
   if (entry) {
     integ.links = { ...integ.links, store: `${ctx.config.storeBaseUrl}/integrations/${slug.replace('/', '--')}.json` };
-    return { message: `Visible dans le store${entry.version ? ` en ${entry.version}` : ''}.` };
+    return { message: entry.version ? msg('Visible dans le store en {version}.', { version: entry.version }) : msg('Visible dans le store.') };
   }
   return {
     status: 'warning',
-    message: 'Pas encore dans le store : l’indexeur n’est pas encore passé. Cliquez sur « Relancer » plus tard pour vérifier.',
+    message: msg('Pas encore dans le store : l’indexeur n’est pas encore passé. Cliquez sur « Relancer » plus tard pour vérifier.'),
   };
 }
 
@@ -383,23 +422,34 @@ async function stepIndexer(ctx) {
 async function stepForumRelease(ctx) {
   const { integ } = ctx;
   if (integ.forum?.released?.version === integ.release?.version) {
-    return { message: `Sortie déjà annoncée (message n° ${integ.forum.released.postNumber}).` };
+    return { message: msg('Sortie déjà annoncée (message n° {post}).', { post: integ.forum.released.postNumber }) };
   }
   integ.forum = { ...integ.forum, releaseQueuedAt: new Date().toISOString() };
   const auto = (ctx.settings?.forumAnnounce ?? 'auto') === 'auto';
-  return {
-    message: auto
-      ? `Message « ${integ.forum?.released?.version ? 'mise à jour' : 'sorties'} » posté automatiquement à la fin${integ.batchId ? ', quand toutes les intégrations du lot seront publiées' : ''} (sinon : depuis « Mes intégrations »).`
-      : `Ajoutée au prochain message « sorties » du forum${integ.forum?.released?.version ? ' (comme mise à jour)' : ''} : à poster depuis « Mes intégrations ».`,
-  };
+  const update = Boolean(integ.forum?.released?.version);
+  let message;
+  if (!auto) {
+    message = update
+      ? msg('Ajoutée au prochain message « sorties » du forum (comme mise à jour) : à poster depuis « Mes intégrations ».')
+      : msg('Ajoutée au prochain message « sorties » du forum : à poster depuis « Mes intégrations ».');
+  } else if (update) {
+    message = integ.batchId
+      ? msg('Message « mise à jour » posté automatiquement à la fin, quand toutes les intégrations du lot seront publiées (sinon : depuis « Mes intégrations »).')
+      : msg('Message « mise à jour » posté automatiquement à la fin (sinon : depuis « Mes intégrations »).');
+  } else {
+    message = integ.batchId
+      ? msg('Message « sorties » posté automatiquement à la fin, quand toutes les intégrations du lot seront publiées (sinon : depuis « Mes intégrations »).')
+      : msg('Message « sorties » posté automatiquement à la fin (sinon : depuis « Mes intégrations »).');
+  }
+  return { message };
 }
 
 export const PUBLISH_STEPS = [
-  { id: 'pub-ready', title: 'Vérifier que tout est prêt', essential: true, run: stepReady },
-  { id: 'pub-store-check', title: 'Contrôle du store', essential: true, run: stepStoreCheck },
-  { id: 'pub-release', title: 'Release (nouvelle version)', essential: true, run: stepRelease },
-  { id: 'pub-image', title: 'Image téléchargeable sans compte', essential: true, run: stepImage },
-  { id: 'pub-topic', title: 'Topic officiel du store', essential: true, run: stepTopic },
-  { id: 'pub-indexer', title: 'Indexeur du store', run: stepIndexer },
-  { id: 'pub-forum', title: 'Annonce de la sortie (par lot)', run: stepForumRelease },
+  { id: 'pub-ready', title: msg('Vérifier que tout est prêt'), essential: true, run: stepReady },
+  { id: 'pub-store-check', title: msg('Contrôle du store'), essential: true, run: stepStoreCheck },
+  { id: 'pub-release', title: msg('Release (nouvelle version)'), essential: true, run: stepRelease },
+  { id: 'pub-image', title: msg('Image téléchargeable sans compte'), essential: true, run: stepImage },
+  { id: 'pub-topic', title: msg('Topic officiel du store'), essential: true, run: stepTopic },
+  { id: 'pub-indexer', title: msg('Indexeur du store'), run: stepIndexer },
+  { id: 'pub-forum', title: msg('Annonce de la sortie (par lot)'), run: stepForumRelease },
 ];

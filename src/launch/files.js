@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { editTopLevel } from './json-edit.js';
+import { msg } from '../i18n.js';
 import {
   DOC_LANGS,
   actionVersions,
@@ -75,7 +76,7 @@ export function buildFiles(integ, sources, branch) {
 
   // Manifest: name, descriptions, categories, keywords, image, cover.
   const manifestText = sources['gladys-assistant-integration.json'];
-  if (!manifestText) throw new Error('gladys-assistant-integration.json introuvable dans le modèle.');
+  if (!manifestText) throw new Error(msg('gladys-assistant-integration.json introuvable dans le modèle.'));
   const template = JSON.parse(manifestText);
   const image = dockerImage(owner, repoName, template.version);
   files['gladys-assistant-integration.json'] = editTopLevel(
