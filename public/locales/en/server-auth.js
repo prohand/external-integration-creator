@@ -172,4 +172,5 @@ export default {
   'Clé invalide.': 'Invalid key.',
   'Adresse des alertes invalide : une adresse https://… (ex. https://ntfy.sh/mon-sujet).':
     'Invalid alerts address: an https://… address (e.g. https://ntfy.sh/my-topic).',
+  'Langue inconnue : fr ou en.': 'Unknown language: fr or en.',
 };

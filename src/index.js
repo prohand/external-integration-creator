@@ -8,7 +8,7 @@ import { Db } from './db.js';
 import { GITHUB_CACHE_SAVE_MS } from './github-cache.js';
 import { BACKUP_CHECK_MS } from './ops/backup.js';
 import { callsLastHour } from './github.js';
-import { log, registerSecret, setLogLevel } from './log.js';
+import { log, registerSecret, setLogLang, setLogLevel } from './log.js';
 
 try {
   process.loadEnvFile();
@@ -31,6 +31,7 @@ if (process.env.GITHUB_TOKEN) {
 registerSecret(config.appPassword);
 
 const db = await new Db(config.dataDir).load();
+setLogLang(db.read().settings?.serverLang); // Réglages → Alertes
 for (const value of Object.values(db.read().secrets)) registerSecret(value);
 const app = createApp({ config, db });
 await app.auth.init();

@@ -341,4 +341,10 @@ export default {
   'Dans Gladys : les événements apparaissent dans le calendrier, avec titre, début, fin et lieu.':
     'In Gladys: the events appear in the calendar, with title, start, end and location.',
   'Déclencheurs de scène : « début d’un événement », « … minutes avant ».': 'Scene triggers: “start of an event”, “… minutes before”.',
+  'Langue des textes publiés sur GitHub': 'Language of the texts published on GitHub',
+  'README, CLAUDE.md, issues, pull requests, commits et messages à Claude des dépôts lancés à partir de maintenant. La documentation garde ses 4 langues (docs/fr.md, en.md, de.md, es.md). Les annonces du forum restent en français : le tracker de la communauté repère les réservations grâce à « Je prends ».':
+    'README, CLAUDE.md, issues, pull requests, commits and messages to Claude of the repositories launched from now on. The documentation keeps its 4 languages (docs/fr.md, en.md, de.md, es.md). Forum announcements stay in French: the community tracker spots reservations by the words “Je prends”.',
+  'Langue des journaux et des alertes': 'Language of the logs and alerts',
+  'Journaux du serveur (docker compose logs) et alertes envoyées hors de l’appli. Les notifications sur les appareils suivent la langue de chaque appareil.':
+    'Server logs (docker compose logs) and alerts sent outside the app. Notifications on devices follow the language of each device.',
 };

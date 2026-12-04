@@ -3,14 +3,22 @@
 // is masked, and fields whose name looks like a credential are dropped.
 // -----------------------------------------------------------------------------
 
+import { translate } from './i18n.js';
+
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
 const SECRET_KEY = /(token|password|secret|api[-_]?key|authorization|cookie)/i;
 
 const secretValues = new Set();
 let minLevel = LEVELS.info;
+let logLang = 'fr'; // Réglages → Alertes: the lines are written in French, translated when 'en'
 
 export function setLogLevel(level) {
   minLevel = LEVELS[level] ?? LEVELS.info;
+}
+
+/** Language of the log lines (msg() texts known in English are translated). */
+export function setLogLang(lang) {
+  logLang = lang === 'en' ? 'en' : 'fr';
 }
 
 /** Registers a value that must never appear in the logs. */
@@ -48,7 +56,8 @@ export function redact(value, depth = 0) {
 
 function write(level, message, data) {
   if (LEVELS[level] < minLevel) return;
-  const line = `${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} ${redact(message)}`;
+  const text = logLang === 'en' && typeof message === 'string' ? translate('en', message) : message;
+  const line = `${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} ${redact(text)}`;
   const extra = data === undefined ? '' : ` ${JSON.stringify(redact(data))}`;
   (level === 'error' || level === 'warn' ? process.stderr : process.stdout).write(
     `${line}${extra}\n`,

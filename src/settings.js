@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { ApiError } from './web.js';
 import { msg } from './i18n.js';
-import { registerSecret } from './log.js';
+import { registerSecret, setLogLang } from './log.js';
 import { parseReferenceRepo } from './launch/reference.js';
 import { parseTopicId } from './sources/forum-topic.js';
 import { claudeTokenHint, claudeTokenProblem } from './claude-setup.js';
@@ -25,6 +25,7 @@ export function loadRepoSettings(file = REPO_SETTINGS_FILE) {
 // alertUrl is kept as a secret: the address of a ntfy topic or of a webhook is enough to write to it.
 export const SECRET_NAMES = ['githubToken', 'claudeToken', 'alertUrl', 'alertToken'];
 export const ALERT_FORMATS = ['ntfy', 'json'];
+export const LANGS = ['fr', 'en'];
 
 // GitHub tokens: fine-grained (github_pat_…) or classic (ghp_…).
 export const GITHUB_TOKEN = /^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$/;
@@ -51,6 +52,8 @@ export const DEFAULT_SETTINGS = {
   collaborators: 'guim31, cicoub13, William-De71, LM1LC3N7', // invited on every new repository
   collaboratorPermission: 'push', // pull | triage | push | maintain | admin (organizations only)
   alertFormat: 'ntfy', // alerts sent outside the app: ntfy (address of a topic) | json (any webhook)
+  githubLang: 'fr', // language of the texts written on GitHub (README, CLAUDE.md, issues, PR, commits, messages to Claude); the forum stays in French
+  serverLang: 'fr', // language of the server logs and of the alerts sent outside the app
 };
 
 export const WATCH_MODES = ['custom', 'all', 'participating', 'ignore'];
@@ -172,6 +175,11 @@ export function validateSettingsUpdate(body) {
     if (!ALERT_FORMATS.includes(body.alertFormat)) throw new ApiError(400, msg('Format des alertes inconnu.'));
     settings.alertFormat = body.alertFormat;
   }
+  for (const name of ['githubLang', 'serverLang']) {
+    if (body[name] === undefined) continue;
+    if (!LANGS.includes(body[name])) throw new ApiError(400, msg('Langue inconnue : fr ou en.'));
+    settings[name] = body[name];
+  }
   if (body.forumTopic !== undefined) {
     const id = parseTopicId(body.forumTopic);
     if (id === null) throw new ApiError(400, msg('Sujet du forum invalide : collez le lien du sujet (…/t/nom-du-sujet/10385) ou son numéro.'));
@@ -227,5 +235,6 @@ export async function saveSettings(db, body) {
       }
     }
   });
+  setLogLang(db.read().settings?.serverLang);
   return publicSettings(db.read());
 }

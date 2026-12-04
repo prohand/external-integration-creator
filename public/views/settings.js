@@ -423,6 +423,12 @@ export async function showSettings() {
         ]), {
           hint: t('Ne compte que pour un dépôt d’organisation : sur un compte personnel, GitHub donne toujours le droit d’écriture.'),
         }),
+        field(t('Langue des textes publiés sur GitHub'), choice('githubLang', [
+          ['fr', t('Français')],
+          ['en', t('Anglais')],
+        ]), {
+          hint: t('README, CLAUDE.md, issues, pull requests, commits et messages à Claude des dépôts lancés à partir de maintenant. La documentation garde ses 4 langues (docs/fr.md, en.md, de.md, es.md). Les annonces du forum restent en français : le tracker de la communauté repère les réservations grâce à « Je prends ».'),
+        }),
         field(t('Suivi des nouveaux dépôts (Watch)'), choice('watch', [
           ['custom', t('Issues et pull requests (proche de « Personnalisé »)')],
           ['all', t('Toute l’activité')],
@@ -509,6 +515,12 @@ export async function showSettings() {
             : t('ntfy : l’adresse du sujet (ex. https://ntfy.sh/mon-sujet). Webhook : son adresse complète. Jamais réaffichée. Vide = pas d’alerte.'),
           values,
         ),
+        field(t('Langue des journaux et des alertes'), choice('serverLang', [
+          ['fr', t('Français')],
+          ['en', t('Anglais')],
+        ]), {
+          hint: t('Journaux du serveur (docker compose logs) et alertes envoyées hors de l’appli. Les notifications sur les appareils suivent la langue de chaque appareil.'),
+        }),
         field(t('Format'), choice('alertFormat', [
           ['ntfy', 'ntfy'],
           ['json', t('Webhook JSON (Slack, Mattermost, Discord, autre)')],

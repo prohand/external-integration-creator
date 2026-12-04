@@ -13,12 +13,28 @@
 // -----------------------------------------------------------------------------
 
 import EN, { SERVER } from '../public/locales/en.js';
-import { fill, makeTranslator } from '../public/i18n-core.js';
+import { fill, makeTranslator, norm } from '../public/i18n-core.js';
 
 export const msg = (text, vars) => fill(text, vars);
 
 /** French rule: 0 and 1 are singular. {n} is filled with n. */
 export const msgn = (n, one, many, vars) => fill(Math.abs(n) < 2 ? one : many, { n, ...vars });
+
+const englishText = new Map(Object.entries(EN).map(([fr, en]) => [norm(fr), en]));
+
+/**
+ * A text written OUTSIDE the app (GitHub: README, issues, PR, commits, messages to
+ * Claude…) in the language chosen in Réglages (`settings.githubLang`): the key is
+ * the French text, its English version comes from public/locales/en/github.js.
+ *   inLang(lang, 'Développement de {name}', { name })
+ */
+export const inLang = (lang, text, vars) => fill(lang === 'en' ? (englishText.get(norm(text)) ?? text) : text, vars);
+
+/** Same, singular or plural by the rule of the language ({n} is filled with n). */
+export function inLangN(lang, n, one, many, vars) {
+  const single = lang === 'en' ? n === 1 : Math.abs(n) < 2;
+  return inLang(lang, single ? one : many, { n, ...vars });
+}
 
 let english = null;
 

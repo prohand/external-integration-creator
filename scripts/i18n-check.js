@@ -20,8 +20,11 @@ const SKIP_DIRS = new Set(['fonts', 'locales']);
 // Files without interface text (or not translated: the service worker, the QR code builder).
 const SKIP_FILES = new Set(['sw.js', 'qr.js', 'i18n.js', 'i18n-core.js']);
 // Browser: t(), tn(), tParts(). Server (src/): msg(), msgn().
-const CALLS = { public: ['t', 'tn', 'tParts'], src: ['msg', 'msgn'] };
-const PLURAL = new Set(['tn', 'msgn']);
+// inLang() / inLangN(): texts written on GitHub in the language of the settings.
+const CALLS = { public: ['t', 'tn', 'tParts'], src: ['msg', 'msgn', 'inLang', 'inLangN'] };
+const PLURAL = new Set(['tn', 'msgn', 'inLangN']);
+// Arguments before the text(s): tn(n, …), inLang(lang, …), inLangN(lang, n, …).
+const SKIP = { tn: 1, msgn: 1, inLang: 1, inLangN: 2 };
 
 export function listFiles(dir) {
   if (!dir) return [...listFiles(PUBLIC), ...listFiles(SRC)];
@@ -180,8 +183,8 @@ export function extractCalls(tokens, names = CALLS.public) {
     if (before?.type === 'word' && before.value === 'function') continue;
     if (tokens[k + 1]?.value !== '(') continue;
     let p = k + 2;
-    if (PLURAL.has(tk.value)) {
-      // skip the number: up to the first comma at this depth
+    // skip the arguments before the text (number, language): each up to its comma at this depth
+    for (let skip = SKIP[tk.value] ?? 0; skip > 0; skip -= 1) {
       let depth = 0;
       while (p < tokens.length) {
         const v = tokens[p].type === 'punct' ? tokens[p].value : null;
@@ -191,6 +194,8 @@ export function extractCalls(tokens, names = CALLS.public) {
         p += 1;
       }
       p += 1;
+    }
+    if (PLURAL.has(tk.value)) {
       for (const at of [p, p + 2]) {
         if (!isText(tokens[at])) bad.push({ line: tk.line, why: `${tk.value}() attend deux textes fixes` });
         else {
