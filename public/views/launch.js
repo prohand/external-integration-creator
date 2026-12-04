@@ -7,7 +7,7 @@ import { authDisabled } from '../auth.js';
 import { categoryLabel, debounce, defaultRepoName, renderChecks, state } from './shared.js';
 import { SPEC_TEMPLATES } from './spec-templates.js';
 import { closeStream } from './dev.js';
-import { t, tParts } from '../i18n.js';
+import { t, tParts, ts } from '../i18n.js';
 
 // --- launch form ---------------------------------------------------------------------
 
@@ -51,7 +51,7 @@ export async function showLaunch(key) {
     return errors[name];
   };
   const showErrors = (details = {}) => {
-    for (const [name, el] of Object.entries(errors)) el.textContent = details[name] ?? '';
+    for (const [name, el] of Object.entries(errors)) el.textContent = ts(details[name]) ?? '';
     // An error in a folded field: unfold the "Avancé" block.
     if (Object.keys(details).some((k) => k !== 'displayName' && k !== 'repoName')) advanced.open = true;
   };
@@ -257,7 +257,7 @@ export async function showLaunch(key) {
             form.actions[o.key] = e.target.checked;
           },
         }),
-        ` ${o.label}`,
+        ` ${ts(o.label)}`,
         disabledReason ? h('span', { class: 'muted small' }, ` — ${disabledReason}`) : null,
       );
     }),

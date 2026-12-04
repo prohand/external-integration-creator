@@ -6,7 +6,7 @@ import { api, emptyState, errorBox, extLink, formatDate, h, icon, loading, navId
 import { fmtTime, normalize } from './shared.js';
 import { mine } from './mine-list.js';
 import { loadInvitations, showMine } from './mine.js';
-import { t, tn, tParts } from '../i18n.js';
+import { t, tn, tParts, ts } from '../i18n.js';
 
 const IMPORT_TABS = {
   owner: { label: t('Mon compte'), path: 'import/candidates' },
@@ -201,7 +201,7 @@ function importChooser(found, refresh) {
   const skipped = found.skipped?.length
     ? h('details', { class: 'small import-skipped' },
         h('summary', {}, tn(found.skipped.length, '{n} dépôt non proposé : voir pourquoi', '{n} dépôts non proposés : voir pourquoi')),
-        h('ul', {}, found.skipped.map((s) => h('li', {}, tParts('{repo} : {message}', { repo: h('strong', {}, s.repo), message: s.reason })))))
+        h('ul', {}, found.skipped.map((s) => h('li', {}, tParts('{repo} : {message}', { repo: h('strong', {}, s.repo), message: ts(s.reason) })))))
     : null;
   const shared = found.scope === 'shared';
   const seen = found.seen ?? 0;
@@ -292,7 +292,7 @@ function importChooser(found, refresh) {
         results.push(...done.results);
         // GitHub limit reached: the next batches are not sent (every call would fail).
         if (done.stopped) {
-          results.push(...repos.slice(i + 10).map((repo) => ({ repo, status: 'error', notTried: true, message: t('non tenté : {reason}', { reason: done.stopped }) })));
+          results.push(...repos.slice(i + 10).map((repo) => ({ repo, status: 'error', notTried: true, message: t('non tenté : {reason}', { reason: ts(done.stopped) }) })));
           break;
         }
       } catch (err) {
@@ -315,7 +315,7 @@ function importChooser(found, refresh) {
               '(dont {n} non tentés : relancez l’import après la remise à zéro, les dépôts déjà importés seront ignorés)')}`
             : '',
         }),
-        ...results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${t('{repo} : {message}', { repo: r.repo, message: r.message })}`),
+        ...results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${t('{repo} : {message}', { repo: r.repo, message: ts(r.message) })}`),
       ].join('\n'),
       { title: t('Import'), tone: errors ? 'warn' : 'ok' },
     );

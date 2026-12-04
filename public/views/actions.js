@@ -6,7 +6,7 @@
 import { api, ask, errorBox, extLink, h, isLoggedOut, notify, notifyError } from '../ui.js';
 import { mine } from './mine-list.js';
 import { updateTodo } from './mine.js';
-import { t, tn, tParts } from '../i18n.js';
+import { t, tn, tParts, ts } from '../i18n.js';
 
 const PACK = 5; // repositories per request: the page says how far it is
 
@@ -59,7 +59,7 @@ export async function updateActions(items, button) {
   if (results.length) {
     const opened = results.filter((r) => r.status === 'opened').length;
     notify(
-      results.map((r) => t('{mark} {name} : {message}', { mark: r.status === 'opened' ? '✓' : r.status === 'error' ? '✗' : '•', name: r.displayName, message: r.message })).join('\n'),
+      results.map((r) => t('{mark} {name} : {message}', { mark: r.status === 'opened' ? '✓' : r.status === 'error' ? '✗' : '•', name: r.displayName, message: ts(r.message) })).join('\n'),
       { tone: results.some((r) => r.status === 'error') ? 'warn' : 'ok', title: tn(opened, '{n} pull request ouverte', '{n} pull requests ouvertes') },
     );
   }
@@ -92,7 +92,7 @@ export function renderActions(list) {
         t('Intégrations publiées ou importées seulement.'),
         ' ',
         data.unread ? `${tn(data.unread, '{n} dépôt non lu (GitHub n’a pas répondu).', '{n} dépôts non lus (GitHub n’a pas répondu).')} ` : '',
-        data.warning ?? ''),
+        ts(data.warning) ?? ''),
       h('ul', { class: 'list' }, items.map((item) =>
         h('li', {},
           h('span', { class: 'list-main' },

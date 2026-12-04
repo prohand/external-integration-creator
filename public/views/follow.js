@@ -6,7 +6,7 @@
 import { api, ask, extLink, formatDate, h, icon, notifyError, pageHead, setView } from '../ui.js';
 import { OVERALL_LABELS, phaseBadge, renderChecks, statusBadge } from './shared.js';
 import { closeDevStream, openDevStream, refreshFollow, renderDev } from './dev.js';
-import { locale, t, tn } from '../i18n.js';
+import { locale, t, tn, ts } from '../i18n.js';
 
 // --- follow screen ---------------------------------------------------------------------
 
@@ -57,7 +57,7 @@ function renderStep(step, integ, { retryPath = `launches/${integ.id}/steps/${ste
     h(
       'pre',
       { class: 'log', dataset: { log: step.id } },
-      lines.map((l) => h('span', { class: `log-${l.level}` }, `${new Date(l.t).toLocaleTimeString(locale)}  ${l.message}\n`)),
+      lines.map((l) => h('span', { class: `log-${l.level}` }, `${new Date(l.t).toLocaleTimeString(locale)}  ${ts(l.message)}\n`)),
     ),
     preview
       ? h(
@@ -78,7 +78,7 @@ function renderStep(step, integ, { retryPath = `launches/${integ.id}/steps/${ste
       'div',
       { class: 'step-head' },
       statusBadge(step.status),
-      h('strong', {}, step.title),
+      h('strong', {}, ts(step.title)),
       step.essential ? h('span', { class: 'badge', title: t('Une erreur ici arrête le lancement') }, t('essentielle')) : null,
       h('span', { class: 'spacer' }),
       // « Relancer » only where something went wrong (an error, or a step to check again).
@@ -104,7 +104,7 @@ function renderStep(step, integ, { retryPath = `launches/${integ.id}/steps/${ste
           )
         : null,
     ),
-    step.message ? h('p', { class: 'step-msg' }, linkify(step.message)) : null,
+    step.message ? h('p', { class: 'step-msg' }, linkify(ts(step.message))) : null,
     step.status !== 'todo' && (lines.length || preview || checks) ? details : null,
   );
 }

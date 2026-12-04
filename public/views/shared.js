@@ -3,7 +3,7 @@
 // preferences, labels and badges used by several views.
 // -----------------------------------------------------------------------------
 
-import { locale, t } from '../i18n.js';
+import { locale, t, ts } from '../i18n.js';
 import { extLink, h } from '../ui.js';
 
 export const state = {
@@ -166,15 +166,15 @@ export function renderChecks(checks) {
         'li',
         { class: `check check-${c.warn ? 'warn' : c.ok === true ? 'ok' : c.ok === false ? 'ko' : 'unknown'}` },
         h('span', { class: 'check-icon', 'aria-hidden': 'true' }, c.warn ? '!' : CHECK_ICONS[String(c.ok)]),
-        h('strong', {}, c.label),
+        h('strong', {}, ts(c.label)),
         ' ',
-        h('span', {}, c.message),
+        h('span', {}, ts(c.message)),
         c.link ? [' ', extLink(c.link, t('voir'))] : null,
         c.notes?.length
           ? h(
               'ul',
               { class: 'check-notes' },
-              c.notes.map((n) => h('li', { class: 'small' }, n.text, ' ', n.link ? extLink(n.link, t('lire')) : null)),
+              c.notes.map((n) => h('li', { class: 'small' }, ts(n.text), ' ', n.link ? extLink(n.link, t('lire')) : null)),
             )
           : null,
       ),

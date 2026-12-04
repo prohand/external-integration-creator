@@ -5,7 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, extLink, formatDate, h, isLoggedOut } from '../ui.js';
-import { locale, t, tn } from '../i18n.js';
+import { locale, t, tn, ts } from '../i18n.js';
 import { readPref, writePref } from './shared.js';
 import { claudeStopped, mine, renderMineList, retryClaude } from './mine-list.js';
 
@@ -29,7 +29,7 @@ export function requestStage(integ, queuePos) {
       detail: queuePos ? t('{pos}ᵉ sur {total} : part quand Claude a fini la précédente', { pos: queuePos.pos, total: queuePos.total }) : t('part quand Claude a fini la précédente'),
     };
   }
-  if (integ.featuresQueueError) return { key: 'error', label: t('Non envoyée'), tone: 'error', detail: integ.featuresQueueError.message };
+  if (integ.featuresQueueError) return { key: 'error', label: t('Non envoyée'), tone: 'error', detail: ts(integ.featuresQueueError.message) };
   if (req?.at && integ.release?.at && integ.release.at > req.at) {
     return { key: 'done', label: t('Publiée v{version}', { version: integ.release.version ?? '' }), tone: 'done', detail: t('le {date}', { date: formatDate(integ.release.at) }) };
   }
@@ -64,7 +64,7 @@ export function requestStage(integ, queuePos) {
     case 'publish-error':
       return { key: 'error', label: t('Publication en échec'), tone: 'error', detail: t('voir la page de suivi') };
     case 'error':
-      return { key: 'error', label: t('Erreur'), tone: 'error', detail: last.message ?? '' };
+      return { key: 'error', label: t('Erreur'), tone: 'error', detail: ts(last.message) ?? '' };
     default:
       return { key: 'sent', label: t('Envoyée'), tone: 'running', detail: t('en attente du premier passage de la fin automatique') };
   }

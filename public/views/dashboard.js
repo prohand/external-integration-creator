@@ -2,7 +2,7 @@
 // Dashboard: the ideas of the tracker in columns, the batch bar.
 // -----------------------------------------------------------------------------
 
-import { locale, t, tn } from '../i18n.js';
+import { locale, t, tn, ts } from '../i18n.js';
 import { api, ask, errorBox, extLink, formatDate, h, navId, notify, notifyError, pageHead, setView } from '../ui.js';
 import { BATCH_MAX, categoryLabel, defaultRepoName, normalize, state, statusLabel, writePref } from './shared.js';
 
@@ -124,7 +124,7 @@ function renderCard(item, column) {
       : item.author
         ? h('p', { class: 'muted small' }, t('Par {author}', { author: item.author }))
         : null,
-    (item.notes ?? []).map((note) => h('p', { class: 'note small' }, h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '⚠'), note)),
+    (item.notes ?? []).map((note) => h('p', { class: 'note small' }, h('span', { class: 'note-icon', 'aria-hidden': 'true' }, '⚠'), ts(note))),
     h(
       'div',
       { class: 'card-foot' },
@@ -384,7 +384,7 @@ function renderDashboard() {
       h('span', { id: 'hidden-tools', class: 'hidden-tools' }),
       h('span', { class: 'muted small' }, t('Tracker lu le {date}', { date: formatDate(data.fetchedAt) })),
     ),
-    data.warning ? h('div', { class: 'alert alert-warn' }, data.warning) : null,
+    data.warning ? h('div', { class: 'alert alert-warn' }, ts(data.warning)) : null,
     totals,
     // Above the columns, stuck to the top while scrolling: always in sight.
     h('div', { id: 'batch-bar' }),
@@ -407,7 +407,7 @@ function chooseBatch(results) {
       go.textContent = t('Lancer la sélection ({n})', { n: chosen.size });
       go.disabled = chosen.size < 2;
     };
-    const finding = (f, tone) => h('li', { class: `small batch-check-${tone}` }, f.text, f.link ? [' ', extLink(f.link, t('voir'))] : null);
+    const finding = (f, tone) => h('li', { class: `small batch-check-${tone}` }, ts(f.text), f.link ? [' ', extLink(f.link, t('voir'))] : null);
     const dialog = h('dialog', { class: 'dialog batch-check' },
       h('form', { method: 'dialog' },
         h('h2', { class: 'dialog-title' }, t('Avant de lancer le lot')),

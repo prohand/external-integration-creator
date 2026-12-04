@@ -4,7 +4,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, errorBox, formatDate, h, loading, notify } from './ui.js';
-import { t, tn } from './i18n.js';
+import { t, tn, ts } from './i18n.js';
 
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
@@ -99,7 +99,7 @@ export function pushSection() {
         ? h('ul', { class: 'list' }, info.devices.map((d) =>
             h('li', {},
               h('span', { class: 'list-main' },
-                h('strong', {}, d.device || t('Appareil')),
+                h('strong', {}, ts(d.device) || t('Appareil')),
                 h('span', { class: 'muted small' }, ` ${t('depuis le {date}', { date: formatDate(d.createdAt) })}${here && d.endpoint === here.endpoint ? ` · ${t('cet appareil')}` : ''}`)),
               here && d.endpoint === here.endpoint ? null : h('button', { class: 'button small', type: 'button', onclick: remove(d) }, t('Retirer')))))
         : null,

@@ -5,12 +5,13 @@
 // quotas from GitHub's answers).
 // -----------------------------------------------------------------------------
 
-import { locale, t, tn } from '../i18n.js';
+import { locale, t, tn, ts } from '../i18n.js';
 import { api, h, isLoggedOut } from '../ui.js';
 import { state } from './shared.js';
 
 export const num = (n) => Number(n ?? 0).toLocaleString(locale);
 export const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '');
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const resetOf = (q) => (q?.resetAt ? new Date(q.resetAt).toISOString() : null);
 
 /**
@@ -151,7 +152,7 @@ function fillPop() {
       h('strong', { class: 'small' }, t('Plus gros consommateurs, dernière heure')),
       q.top?.length
         ? h('ul', {}, q.top.map((c) => h('li', {},
-            h('span', {}, c.source.charAt(0).toUpperCase() + c.source.slice(1)),
+            h('span', {}, capital(ts(c.source))),
             h('span', { class: 'muted' }, `${num(c.count)}${c.free ? ` ${t('(+{n} gratuits)', { n: num(c.free) })}` : ''}`))))
         : h('p', { class: 'muted small' }, t('Aucun appel pour l’instant.'))),
     h('a', { href: '#/reglages', class: 'small', onclick: () => { scrollWanted = true; closePop(); } }, t('Tout voir dans Réglages →')),

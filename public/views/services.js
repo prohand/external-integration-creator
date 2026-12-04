@@ -5,7 +5,7 @@
 
 import { api, h, isLoggedOut } from '../ui.js';
 import { state } from './shared.js';
-import { t } from '../i18n.js';
+import { t, ts } from '../i18n.js';
 
 const NAMES = { github: 'GitHub', claude: 'Claude' };
 const STATUS_TEXT = {
@@ -65,7 +65,7 @@ function render() {
       const problem = serviceProblem(key);
       const title = one.level === 'unknown'
         ? one.error
-          ? t('{name} : page d’état injoignable ({error})', { name: NAMES[key], error: one.error })
+          ? t('{name} : page d’état injoignable ({error})', { name: NAMES[key], error: ts(one.error) })
           : t('{name} : page d’état injoignable', { name: NAMES[key] })
         : problem
           ? t('{name} : {details}. Cliquez pour voir la page d’état.', { name: NAMES[key], details: problem.details || problem.text })

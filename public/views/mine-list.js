@@ -4,7 +4,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, ask, emptyState, extLink, formatDate, h, notify, notifyError } from '../ui.js';
-import { locale, t, tn, tParts } from '../i18n.js';
+import { locale, t, tn, tParts, ts } from '../i18n.js';
 import { authDisabled } from '../auth.js';
 import { normalize, phaseBadge, state } from './shared.js';
 import { loadMineFeatures, showMine, updateTodo } from './mine.js';
@@ -165,7 +165,7 @@ export async function claudeRepos(kind, list, button) {
   const bad = results.filter((r) => ['error', 'warning'].includes(r.status));
   const ok = results.filter((r) => r.status === 'updated').length;
   const skipped = results.filter((r) => r.status === 'skipped').length;
-  const line = (r) => t('{mark} {name} : {message}', { mark: RESULT_MARKS[r.status] ?? '•', name: r.displayName, message: r.message });
+  const line = (r) => t('{mark} {name} : {message}', { mark: RESULT_MARKS[r.status] ?? '•', name: r.displayName, message: ts(r.message) });
   // A long list: the counts, and only what went wrong.
   const counts = [
     tn(ok, '{n} fait', '{n} faits'),
@@ -203,7 +203,7 @@ async function finishOne(integ) {
   const done = await api(`launches/${integ.id}/features/finish`, { method: 'POST' });
   if (done.simulated) return t('mode simulation, rien n’a été fait');
   mine.features[integ.id] = { ...mine.features[integ.id], finish: done, follow: done.follow };
-  return done.follow ? `${done.text} ${t('Suivi automatique jusqu’à la publication (toutes les 10 minutes).')}` : done.text;
+  return done.follow ? `${ts(done.text)} ${t('Suivi automatique jusqu’à la publication (toutes les 10 minutes).')}` : ts(done.text);
 }
 
 /** « Terminer » for a whole batch (one forum message once they are all out): one line per integration. */
@@ -212,7 +212,7 @@ export async function finishMany(item) {
   const done = await api('features/finish', { method: 'POST', body: { ids: item.batch.map((i) => i.id) } });
   if (done.simulated) return t('mode simulation, rien n’a été fait');
   for (const r of done.results) mine.features[r.id] = { ...mine.features[r.id], finish: r, follow: r.follow };
-  const lines = done.results.map((r) => `   ${t('{mark} {name} : {message}', { mark: r.outcome === 'error' ? '✗' : '•', name: r.displayName, message: r.text })}`);
+  const lines = done.results.map((r) => `   ${t('{mark} {name} : {message}', { mark: r.outcome === 'error' ? '✗' : '•', name: r.displayName, message: ts(r.text) })}`);
   return `\n${lines.join('\n')}\n${t('Suivi automatique jusqu’à la publication ; un seul message sur le forum pour le lot.')}`;
 }
 
@@ -283,9 +283,9 @@ function featCell(integ) {
     if (mine.featuresUnread?.has(integ.id)) return h('span', { class: 'muted small', title: t('Pas de réponse pour ce dépôt : « Actualiser » le relit.') }, t('non lu'));
     return h('span', { class: 'muted small' }, mine.featuresError ? '?' : t('lecture…'));
   }
-  if (f.gone) return h('span', { class: 'feat feat-missing', title: f.error }, t('Dépôt supprimé'));
-  if (f.error && /^Limite (d'appels|secondaire)|injoignable/.test(f.error)) return h('span', { class: 'muted small', title: f.error }, t('GitHub indisponible'));
-  if (f.error) return h('span', { class: 'muted small', title: f.error }, t('Manifeste illisible'));
+  if (f.gone) return h('span', { class: 'feat feat-missing', title: ts(f.error) }, t('Dépôt supprimé'));
+  if (f.error && /^Limite (d'appels|secondaire)|injoignable/.test(f.error)) return h('span', { class: 'muted small', title: ts(f.error) }, t('GitHub indisponible'));
+  if (f.error) return h('span', { class: 'muted small', title: ts(f.error) }, t('Manifeste illisible'));
   if (f.applies === false) {
     return h('span', { class: 'muted small', title: t('Intégration de type « {type} » : Gladys n’a ni déclencheurs, ni actions de scène, ni widgets pour ce type', { type: f.type }) }, t('Sans objet'));
   }
@@ -336,9 +336,9 @@ function claudeLine(integ) {
       ? (f.request.url ? extLink(f.request.url, t('demandé à Claude le {date}', { date: formatDate(f.request.at) })) : t('demandé à Claude le {date}', { date: formatDate(f.request.at) }))
       : null,
     f.queued ? h('span', { title: t('Une demande à la fois par abonnement Claude : envoyée quand Claude a fini la précédente') }, t('en file d’attente depuis {date}', { date: formatDate(f.queued.at) })) : null,
-    f.queueError ? h('span', { class: 'mine-error', title: formatDate(f.queueError.at) }, t('demande non envoyée : {message}', { message: f.queueError.message })) : null,
+    f.queueError ? h('span', { class: 'mine-error', title: formatDate(f.queueError.at) }, t('demande non envoyée : {message}', { message: ts(f.queueError.message) })) : null,
     f.finish && f.request?.pending
-      ? h('span', { title: t('vérifié le {date}', { date: formatDate(f.finish.at) }) }, f.follow ? `${f.finish.text} ${t('(suivi automatique)')}` : f.finish.text)
+      ? h('span', { title: t('vérifié le {date}', { date: formatDate(f.finish.at) }) }, f.follow ? `${ts(f.finish.text)} ${t('(suivi automatique)')}` : ts(f.finish.text))
       : null,
   ].filter(Boolean);
   if (!parts.length) return null;

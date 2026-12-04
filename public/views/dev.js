@@ -6,7 +6,7 @@
 import { api, emptyState, errorBox, extLink, formatDate, h, keepFocus, loading, navId, notify, notifyError, setView } from '../ui.js';
 import { fmtTime } from './shared.js';
 import { serviceProblem } from './services.js';
-import { locale, t, tn, tParts } from '../i18n.js';
+import { locale, t, tn, tParts, ts } from '../i18n.js';
 import { follow, renderFollow } from './follow.js';
 
 // --- "Développement" tab ---------------------------------------------------------------
@@ -217,7 +217,7 @@ function featuresRequestLine(integ) {
   const state = published
     ? t('nouvelle version v{version} publiée.', { version: integ.release.version })
     : last
-      ? `${last.text ?? last.outcome}${integ.featuresFinish.follow ? ` ${t('Suivi automatique toutes les 10 minutes.')}` : ''} ${t('(vérifié à {time})', { time: fmtTime(last.at) })}`
+      ? `${ts(last.text) ?? last.outcome}${integ.featuresFinish.follow ? ` ${t('Suivi automatique toutes les 10 minutes.')}` : ''} ${t('(vérifié à {time})', { time: fmtTime(last.at) })}`
       : integ.release
         ? t('en attente de Claude. « Terminer » dans « Mes intégrations » ouvre sa pull request, fusionne et publie.')
         : t('en attente de Claude.');
@@ -231,7 +231,7 @@ function featuresRequestLine(integ) {
 
 function autopilotLine(last) {
   if (!last) return '';
-  const text = last.outcome === 'error' ? t('Erreur : {message}', { message: last.message }) : AUTOPILOT_TEXT[last.outcome] ?? last.outcome;
+  const text = last.outcome === 'error' ? t('Erreur : {message}', { message: ts(last.message) }) : AUTOPILOT_TEXT[last.outcome] ?? last.outcome;
   return h('p', { class: `alert ${last.outcome === 'error' ? 'alert-error' : 'alert-info'} small` },
     h('strong', {}, `${t('Fin automatique :')} `), text, h('span', { class: 'muted' }, ` ${t('(vérifié à {time}, toutes les 5 minutes)', { time: fmtTime(last.at) })}`));
 }
@@ -241,7 +241,7 @@ export function renderDev() {
   const el = follow.devEl;
   const snap = follow.dev;
   if (!snap) {
-    el.replaceChildren(follow.devError ? errorBox(follow.devError) : loading(t('Lecture de GitHub…')));
+    el.replaceChildren(follow.devError ? errorBox(ts(follow.devError)) : loading(t('Lecture de GitHub…')));
     return el;
   }
   if (snap.simulated) {
@@ -257,7 +257,7 @@ export function renderDev() {
       { class: `alert ${a.kind === 'limit' || a.kind === 'max-turns' ? 'alert-warn' : 'alert-error'} dev-alert` },
       h('strong', {}, a.kind === 'limit' ? t('Limite d’abonnement') : a.kind === 'tests' ? t('Tests en échec') : a.kind === 'max-turns' ? t('Limite de tours atteinte') : t('Claude s’est arrêté')),
       ' ',
-      a.message,
+      ts(a.message),
       ' ',
       a.url ? extLink(a.url, t('Voir l’exécution')) : null,
       // An incident on Claude (or GitHub Actions) can be the cause: relaunching now may stop again.
@@ -409,7 +409,7 @@ export function renderDev() {
               { class: `act act-${a.kind}` },
               h('span', { class: 'muted small' }, formatDate(a.t)),
               ' ',
-              a.url ? extLink(a.url, a.text) : a.text,
+              a.url ? extLink(a.url, ts(a.text)) : ts(a.text),
             ),
           ),
         )
@@ -421,7 +421,7 @@ export function renderDev() {
     ...alerts,
     autopilotLine(follow.integ?.autopilot?.last),
     featuresRequestLine(follow.integ),
-    ...(follow.devError ? [h('p', { class: 'alert alert-warn' }, t('GitHub n’a pas répondu : {error}', { error: follow.devError }))] : []),
+    ...(follow.devError ? [h('p', { class: 'alert alert-warn' }, t('GitHub n’a pas répondu : {error}', { error: ts(follow.devError) }))] : []),
     h(
       'div',
       { class: 'dev-grid' },
@@ -517,7 +517,7 @@ export async function showFollow(id, tab) {
     const pre = document.querySelector(`pre[data-log="${CSS.escape(entry.step)}"]`);
     if (pre) {
       pre.append(
-        h('span', { class: `log-${entry.level}` }, `${new Date(entry.t).toLocaleTimeString(locale)}  ${entry.message}\n`),
+        h('span', { class: `log-${entry.level}` }, `${new Date(entry.t).toLocaleTimeString(locale)}  ${ts(entry.message)}\n`),
       );
     } else {
       renderFollow();

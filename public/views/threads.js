@@ -5,7 +5,7 @@
 import { api, ask, emptyState, errorBox, extLink, h, icon, loading, navId, notify, notifyError, pageHead, setView, statTiles } from '../ui.js';
 import { currentUser } from '../auth.js';
 import { fmtTime, normalize } from './shared.js';
-import { locale, t, tn } from '../i18n.js';
+import { locale, t, tn, ts } from '../i18n.js';
 
 // « Issues et PR »: open issues and pull requests of the integrations (GitHub search, kept 5 minutes on the server).
 // scope 'own' by default: my repositories, those in collaboration one choice away.
@@ -218,7 +218,7 @@ export async function showThreads() {
       options.map(([v, text]) => h('option', { value: v, selected: v === value }, text)));
   setView(
     head(),
-    d.warning ? h('div', { class: 'alert alert-warn' }, d.warning) : null,
+    d.warning ? h('div', { class: 'alert alert-warn' }, ts(d.warning)) : null,
     statTiles([
       { label: t('Issues ouvertes'), value: String(people.filter((th) => th.kind === 'issue').length) },
       { label: t('Pull requests ouvertes'), value: String(people.filter((th) => th.kind === 'pr').length) },

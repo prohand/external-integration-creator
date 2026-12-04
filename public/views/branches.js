@@ -6,7 +6,7 @@
 import { api, ask, extLink, formatDate, h, isLoggedOut, notify, notifyError } from '../ui.js';
 import { firstDevelopment, mine } from './mine-list.js';
 import { updateTodo } from './mine.js';
-import { locale, t, tn, tParts } from '../i18n.js';
+import { locale, t, tn, tParts, ts } from '../i18n.js';
 
 const commitCount = (n) => tn(n, '{n} commit', '{n} commits');
 const branchCount = (n) => tn(n, '{n} branche', '{n} branches');
@@ -162,12 +162,12 @@ export async function followDeletion() {
       if (location.hash.startsWith('#/mes-integrations') && !isLoggedOut()) deletionTimer = setTimeout(followDeletion, 1500);
     } else if (job && wasRunning) {
       // Just over: the result, then the branches read again.
-      const lines = job.kept.slice(0, 8).map((r) => `✗ ${t('{repo} · {branch} : {message}', { repo: r.repo, branch: r.branch, message: r.message ?? r.outcome })}`);
+      const lines = job.kept.slice(0, 8).map((r) => `✗ ${t('{repo} · {branch} : {message}', { repo: r.repo, branch: r.branch, message: ts(r.message) ?? r.outcome })}`);
       if (job.keptCount > 8) lines.push(`✗ … ${t('et {n} autres', { n: job.keptCount - 8 })}`);
       const summary = [
         tn(job.deleted, '{n} branche supprimée', '{n} branches supprimées'),
         job.keptCount ? `, ${tn(job.keptCount, '{n} gardée', '{n} gardées')}` : '',
-        job.stopped ? ` ${t('(arrêt : {reason})', { reason: job.stopped })}` : '',
+        job.stopped ? ` ${t('(arrêt : {reason})', { reason: ts(job.stopped) })}` : '',
         '.',
       ].join('');
       notify([summary, ...lines].join('\n'),

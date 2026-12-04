@@ -9,7 +9,7 @@ import { pushSection } from '../push.js';
 import { renderChecks, state } from './shared.js';
 import { hm, num, quotaRow, takeQuotaScroll } from './quota.js';
 import { closeStream } from './dev.js';
-import { locale, t, tn, tParts } from '../i18n.js';
+import { locale, t, tn, tParts, ts } from '../i18n.js';
 
 // --- settings ------------------------------------------------------------------------------
 
@@ -60,7 +60,7 @@ function applyClaudeBox() {
             r.results.length
               ? h('ul', { class: 'list' }, r.results.map((x) =>
                   h('li', {},
-                    h('span', { class: 'list-main' }, h('strong', {}, x.repo), h('span', { class: 'muted small' }, ` ${x.message}`)),
+                    h('span', { class: 'list-main' }, h('strong', {}, x.repo), h('span', { class: 'muted small' }, ` ${ts(x.message)}`)),
                     h('span', { class: `badge ${x.status === 'updated' || x.status === 'unchanged' ? 'st-done' : x.status === 'error' ? 'st-error' : ''}` }, labels[x.status] ?? x.status))))
               : h('p', { class: 'muted small' }, t('Aucun dépôt lancé avec Claude.')),
           );
@@ -88,17 +88,17 @@ function tokenCheckBox() {
           ? h(
               'p',
               { class: 'small' },
-              t('Compte du jeton : {login} · type : {type}', { login: r.login, type: r.tokenType }),
+              t('Compte du jeton : {login} · type : {type}', { login: r.login, type: r.tokenType === 'autre' ? t('autre') : r.tokenType }),
               r.expiresAt ? ` · ${t('expire le {date}', { date: formatDate(r.expiresAt) })}` : ` · ${t('sans date d’expiration')}`,
             )
           : '',
-        h('div', { class: `alert ${r.ok ? 'alert-ok' : 'alert-warn'}` }, r.message),
+        h('div', { class: `alert ${r.ok ? 'alert-ok' : 'alert-warn'}` }, ts(r.message)),
         r.permissions?.length
           ? renderChecks(
               r.permissions.map((p) => ({
                 ok: p.status === 'ok' ? true : p.status === 'missing' ? false : null,
-                label: `${p.label}${p.level ? ` (${p.level === 'write' ? t('lecture et écriture') : t('lecture')})` : ''}`,
-                message: p.note ?? t('sert à {use}', { use: p.use }),
+                label: `${ts(p.label)}${p.level ? ` (${p.level === 'write' ? t('lecture et écriture') : t('lecture')})` : ''}`,
+                message: ts(p.note) ?? t('sert à {use}', { use: ts(p.use) }),
               })),
             )
           : '',
@@ -120,6 +120,7 @@ function tokenCheckBox() {
 
 
 /** « 30/11 01:19 » */
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const shortDateTime = (iso) => new Date(iso).toLocaleString(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
 
 /**
@@ -136,7 +137,7 @@ function githubPanel(s) {
     ? h('div', { class: 'table-wrap' },
         h('table', { class: 'table table-compact calls-table' },
           h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('Origine')), h('th', { scope: 'col' }, t('Comptés')), h('th', { scope: 'col' }, t('Gratuits')))),
-          h('tbody', {}, calls.map((c) => h('tr', {}, h('td', {}, c.source.charAt(0).toUpperCase() + c.source.slice(1)), h('td', {}, num(c.count)), h('td', { class: 'muted' }, c.free ? num(c.free) : '—')))),
+          h('tbody', {}, calls.map((c) => h('tr', {}, h('td', {}, capital(ts(c.source))), h('td', {}, num(c.count)), h('td', { class: 'muted' }, c.free ? num(c.free) : '—')))),
           h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, t('Total')), h('th', {}, num(total.count)), h('th', {}, num(total.free))))))
     : null;
   return h('section', { class: 'panel quota-panel', id: 'reglages-quotas' },
@@ -341,7 +342,7 @@ export async function showSettings() {
         ? {
             label: t('Sauvegarde'),
             value: !s.backup.keep ? t('Désactivée') : s.backup.error ? t('En échec') : s.backup.lastAt ? shortDateTime(s.backup.lastAt) : t('Pas encore faite'),
-            hint: !s.backup.keep ? 'BACKUP_KEEP=0' : s.backup.error ? s.backup.error : t('{n} gardées', { n: s.backup.keep }),
+            hint: !s.backup.keep ? 'BACKUP_KEEP=0' : s.backup.error ? ts(s.backup.error) : t('{n} gardées', { n: s.backup.keep }),
             tone: s.backup.error ? 'warn' : s.backup.keep && s.backup.lastAt ? 'ok' : undefined,
           }
         : null,

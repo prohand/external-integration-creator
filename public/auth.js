@@ -5,7 +5,7 @@
 
 import { api, ask, errorBox, field, formatDate, h, icon, loading, navId, notify, pageHead, setAuthView, setLoggedOutHandler, setView, statTiles } from './ui.js';
 import { qrSvg } from './qr.js';
-import { locale, t, tn, tParts } from './i18n.js';
+import { locale, t, tn, tParts, ts } from './i18n.js';
 import { forumAccount } from './forum-account.js';
 import { pushSection } from './push.js';
 import { state } from './views/shared.js';
@@ -785,7 +785,7 @@ export function claudeGenerator({ target, onDone }) {
     }
     // error
     box.replaceChildren(
-      errorBox(status.error || t('La génération a échoué.')),
+      errorBox(ts(status.error) || t('La génération a échoué.')),
       h('p', { class: 'small' }, t('Autre solution : sur n’importe quel ordinateur ou serveur Linux, lancez :')),
       h('pre', { class: 'cmd' }, 'docker run --rm -it node:22 npx -y @anthropic-ai/claude-code@latest setup-token'),
       h('p', { class: 'muted small' }, t('puis collez le jeton affiché à la fin dans le champ ci-dessus.')),
@@ -875,11 +875,11 @@ export function claudeTester({ target }) {
     }
     stopPolling();
     if (state === 'done') {
-      box.replaceChildren(h('div', { class: 'alert alert-ok' }, status.message || t('Le jeton fonctionne.')), startButton(t('Tester à nouveau')));
+      box.replaceChildren(h('div', { class: 'alert alert-ok' }, ts(status.message) || t('Le jeton fonctionne.')), startButton(t('Tester à nouveau')));
       return;
     }
     if (state === 'error') {
-      box.replaceChildren(errorBox(status.error || t('Le test a échoué.')), startButton(t('Tester à nouveau')));
+      box.replaceChildren(errorBox(ts(status.error) || t('Le test a échoué.')), startButton(t('Tester à nouveau')));
       return;
     }
     // idle, cancelled
@@ -929,12 +929,12 @@ function githubSection(account, refresh) {
       const r = await api('github/check', { method: 'POST', body: { target: 'personal' } });
       result.replaceChildren(
         r.login ? h('p', { class: 'small' }, `${t('Compte du jeton : {login} · type : {type}', { login: r.login, type: r.tokenType === 'autre' ? t('autre') : r.tokenType })}${r.expiresAt ? ` · ${t('expire le {date}', { date: formatDate(r.expiresAt) })}` : ''}`) : '',
-        h('div', { class: `alert ${r.ok ? 'alert-ok' : 'alert-warn'}` }, r.message),
+        h('div', { class: `alert ${r.ok ? 'alert-ok' : 'alert-warn'}` }, ts(r.message)),
         r.permissions?.length
           ? h('ul', { class: 'list' }, r.permissions.map((p) =>
               h('li', {},
-                h('span', { class: 'list-main' }, `${p.status === 'ok' ? '✓' : p.status === 'missing' ? '✗' : '?'} ${p.label}`),
-                h('span', { class: 'muted small' }, p.note ?? t('sert à {use}', { use: p.use })))))
+                h('span', { class: 'list-main' }, `${p.status === 'ok' ? '✓' : p.status === 'missing' ? '✗' : '?'} ${ts(p.label)}`),
+                h('span', { class: 'muted small' }, ts(p.note) ?? t('sert à {use}', { use: ts(p.use) })))))
           : '',
       );
     } catch (err) {
@@ -1256,7 +1256,7 @@ export async function showUsers(notice) {
           h('thead', {}, h('tr', {}, h('th', {}, t('Action')), h('th', {}, t('Date')), h('th', {}, t('Par')), h('th', {}, t('Compte visé')), h('th', {}, 'IP'))),
           h('tbody', {}, audit.entries.map((e) =>
             h('tr', { class: e.ok ? null : 'row-fail' },
-              h('td', { class: 'td-title' }, e.action),
+              h('td', { class: 'td-title' }, ts(e.action)),
               h('td', { 'data-label': t('Date') }, formatDate(e.at)),
               h('td', { 'data-label': t('Par'), class: e.actor ? null : 'td-empty' }, e.actor ?? ''),
               h('td', { 'data-label': t('Compte visé'), class: e.target ? null : 'td-empty' }, e.target ?? ''),

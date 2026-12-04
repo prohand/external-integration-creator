@@ -3,7 +3,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, ask, errorBox, extLink, formatDate, h, icon, loading, navId, notifyError, pageHead, setView } from '../ui.js';
-import { t, tn, tParts } from '../i18n.js';
+import { t, tn, tParts, ts } from '../i18n.js';
 import { OVERALL_LABELS, phaseBadge, statusBadge } from './shared.js';
 import { claudeStopped } from './mine-list.js';
 import { closeStream } from './dev.js';
@@ -110,7 +110,7 @@ export async function showBatch(id) {
           h('span', { class: 'mine-avatar', 'aria-hidden': 'true' }, (l.displayName || '?').trim().charAt(0).toUpperCase()),
           h('div', { class: 'mine-main' },
             l.status === 'gone' ? h('span', { class: 'mine-name' }, l.displayName) : h('a', { href: `#/suivi/${l.id}`, class: 'mine-name' }, l.displayName),
-            h('span', { class: 'muted small' }, l.message ?? l.repo ?? '')),
+            h('span', { class: 'muted small' }, ts(l.message) ?? l.repo ?? '')),
           h('div', { class: 'mine-state' },
             ['waiting', 'gone'].includes(l.status) ? statusBadge(l.status, labels) : phaseBadge(l),
             claudeStopped(l) ? h('span', { class: 'badge st st-error', title: t('Claude s’est arrêté : « Relancer Claude » sur sa page de suivi ou dans Mes intégrations.') }, t('Claude arrêté')) : null)))),
@@ -121,7 +121,7 @@ export async function showBatch(id) {
               link: extLink(forum.url, t('message n° {number}', { number: forum.postNumber })),
             }))
         : forum
-          ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, forum.message, ' ', h('a', { href: '#/mes-integrations' }, t('Mes intégrations')))
+          ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, ts(forum.message), ' ', h('a', { href: '#/mes-integrations' }, t('Mes intégrations')))
           : null,
       stageAlert(batch, progress),
       watchLeft
