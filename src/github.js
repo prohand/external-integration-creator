@@ -9,27 +9,28 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { USER_AGENT } from './http.js';
+import { msg } from './i18n.js';
 
 // What each fine-grained permission is used for (shown to the user).
 export const PERMISSIONS = {
   administration: {
     label: 'Administration',
-    use: 'créer le dépôt, appliquer ses réglages, ses topics et ses alertes de sécurité, inviter les collaborateurs',
+    use: msg('créer le dépôt, appliquer ses réglages, ses topics et ses alertes de sécurité, inviter les collaborateurs'),
   },
-  contents: { label: 'Contents', use: 'personnaliser les fichiers du dépôt et lire le code' },
-  workflows: { label: 'Workflows', use: 'ajouter les workflows dans .github/workflows' },
-  secrets: { label: 'Secrets', use: 'enregistrer le secret CLAUDE_CODE_OAUTH_TOKEN' },
-  issues: { label: 'Issues', use: 'créer l’issue de suivi, les étiquettes et écrire à Claude' },
-  actions: { label: 'Actions', use: 'lancer la release et la CI, suivre les exécutions' },
-  metadata: { label: 'Metadata', use: 'lire les informations de base des dépôts' },
+  contents: { label: 'Contents', use: msg('personnaliser les fichiers du dépôt et lire le code') },
+  workflows: { label: 'Workflows', use: msg('ajouter les workflows dans .github/workflows') },
+  secrets: { label: 'Secrets', use: msg('enregistrer le secret CLAUDE_CODE_OAUTH_TOKEN') },
+  issues: { label: 'Issues', use: msg('créer l’issue de suivi, les étiquettes et écrire à Claude') },
+  actions: { label: 'Actions', use: msg('lancer la release et la CI, suivre les exécutions') },
+  metadata: { label: 'Metadata', use: msg('lire les informations de base des dépôts') },
   watching: {
-    label: 'Watching (dans « Account permissions » du jeton)',
-    use: 'régler le suivi (« Watch ») du nouveau dépôt et s’abonner à ses issues et pull requests',
+    label: msg('Watching (dans « Account permissions » du jeton)'),
+    use: msg('régler le suivi (« Watch ») du nouveau dépôt et s’abonner à ses issues et pull requests'),
   },
-  pull_requests: { label: 'Pull requests', use: 'lire les pull requests' },
+  pull_requests: { label: 'Pull requests', use: msg('lire les pull requests') },
 };
 
-const LEVEL = { read: 'lecture', write: 'écriture', admin: 'administration' };
+const LEVEL = { read: msg('lecture'), write: msg('écriture'), admin: msg('administration') };
 
 /** "administration=write; contents=read" -> readable French sentence. */
 export function describePermissions(header) {
@@ -42,9 +43,18 @@ export function describePermissions(header) {
       const [name, level] = p.split('=').map((s) => s.trim());
       const info = PERMISSIONS[name];
       const label = info?.label ?? name;
-      return `${label} (${LEVEL[level] ?? level})${info ? ` : sert à ${info.use}` : ''}`;
+      const lvl = LEVEL[level] ?? level;
+      if (!info) return `${label} (${lvl})`; // a permission this app does not know: its GitHub name
+      // The Watching label has its own parentheses: a key of its own (matched back in the browser).
+      if (name === 'watching') return msg('Watching (dans « Account permissions » du jeton) ({level}) : sert à {use}', { level: lvl, use: info.use });
+      return msg('{permission} ({level}) : sert à {use}', { permission: label, level: lvl, use: info.use });
     });
-  return parts.length ? `Droit manquant sur le jeton GitHub : ${parts.join(' ; ')}.` : null;
+  if (!parts.length) return null;
+  // One key per number of parts: the browser splits the parts back without mistaking one for another.
+  const [first, second, third] = parts;
+  if (parts.length === 2) return msg('Droit manquant sur le jeton GitHub : {first} ; {second}.', { first, second });
+  if (parts.length === 3) return msg('Droit manquant sur le jeton GitHub : {first} ; {second} ; {third}.', { first, second, third });
+  return msg('Droit manquant sur le jeton GitHub : {permissions}.', { permissions: parts.join(' ; ') });
 }
 
 // GitHub does not always say which permission is missing (e.g. DELETE /subscription):
@@ -82,7 +92,11 @@ export class GitHubError extends Error {
 }
 
 function rateLimitMessage(limit, per, resetAt) {
-  return `Limite d'appels GitHub atteinte${limit ? ` (${limit} ${per})` : ''}${resetAt ? `, réessayez après ${new Date(resetAt).toLocaleTimeString('fr-FR')}` : ''}.`;
+  const time = resetAt ? new Date(resetAt).toLocaleTimeString('fr-FR') : '';
+  if (limit && time) return msg("Limite d'appels GitHub atteinte ({limit} {per}), réessayez après {time}.", { limit, per, time });
+  if (limit) return msg("Limite d'appels GitHub atteinte ({limit} {per}).", { limit, per });
+  if (time) return msg("Limite d'appels GitHub atteinte, réessayez après {time}.", { time });
+  return msg("Limite d'appels GitHub atteinte.");
 }
 
 // Rate limit of each token (REST « core » quota, 5 000 calls an hour), read from
@@ -122,7 +136,7 @@ export function tokenExpiresAt(token) {
 // with its source, the label given by withSource() to the work around it
 // (« Fin automatique », « Mes intégrations »…). Kept one hour.
 const callSource = new AsyncLocalStorage();
-export const OTHER_SOURCE = 'clics et divers';
+export const OTHER_SOURCE = msg('clics et divers');
 const HOUR_MS = 3600_000;
 const calls = []; // [time (ms), token, source, free (304)], oldest first
 
@@ -303,7 +317,7 @@ export class GitHub {
   exhausted() {
     const q = this.quota();
     if (!q || q.remaining > 0) return null;
-    return new GitHubError(rateLimitMessage(q.limit, 'par heure pour ce jeton', q.resetAt), { status: 403, rateLimit: { resetAt: q.resetAt } });
+    return new GitHubError(rateLimitMessage(q.limit, msg('par heure pour ce jeton'), q.resetAt), { status: 403, rateLimit: { resetAt: q.resetAt } });
   }
 
   /** Fewer than RESERVE_CALLS calls left until the reset: background work waits. */
@@ -442,8 +456,8 @@ export class GitHub {
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch (err) {
-      const reason = err.name === 'TimeoutError' ? 'délai dépassé' : err.cause?.code || err.message;
-      throw new GitHubError(`GitHub injoignable (${reason})`, { method, path });
+      const reason = err.name === 'TimeoutError' ? msg('délai dépassé') : err.cause?.code || err.message;
+      throw new GitHubError(msg('GitHub injoignable ({reason})', { reason }), { method, path });
     }
 
     this.noteQuota(response.headers);
@@ -466,13 +480,13 @@ export class GitHub {
       local = local.slice(this.apiUrl.length);
     }
     if (/^\/repositories\//.test(local)) {
-      throw new GitHubError('Accès refusé par l’appli : appel par identifiant de dépôt non autorisé.', { status: 403, method, path });
+      throw new GitHubError(msg('Accès refusé par l’appli : appel par identifiant de dépôt non autorisé.'), { status: 403, method, path });
     }
     const match = /^\/repos\/([^/?#]+)\/([^/?#]+)/.exec(local);
     if (!match) return;
     const [, owner, repo] = match.map(decodeURIComponent);
     if (isGladysRepoName(repo) || this.allowRepos.has(`${owner}/${repo}`.toLowerCase())) return;
-    const err = new GitHubError(`Accès refusé par l’appli : seuls les dépôts gladys-… sont autorisés (${owner}/${repo}).`, { status: 403, method, path });
+    const err = new GitHubError(msg('Accès refusé par l’appli : seuls les dépôts gladys-… sont autorisés ({repo}).', { repo: `${owner}/${repo}` }), { status: 403, method, path });
     err.blocked = true;
     throw err;
   }
@@ -486,20 +500,20 @@ export class GitHub {
     );
     let message;
     if (status === 401) {
-      message = 'Jeton GitHub refusé (absent, expiré ou révoqué).';
+      message = msg('Jeton GitHub refusé (absent, expiré ou révoqué).');
     } else if (
       (status === 403 || status === 429) &&
       response.headers.get('x-ratelimit-remaining') === '0'
     ) {
       const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
       const limit = response.headers.get('x-ratelimit-limit');
-      const per = response.headers.get('x-ratelimit-resource') === 'search' ? 'par minute pour la recherche' : 'par heure pour ce jeton';
+      const per = response.headers.get('x-ratelimit-resource') === 'search' ? msg('par minute pour la recherche') : msg('par heure pour ce jeton');
       message = rateLimitMessage(limit, per, reset);
       return new GitHubError(message, { status, method, path, data, rateLimit: { resetAt: reset || null } });
     } else if ((status === 403 || status === 429) && (/secondary rate limit/i.test(apiMessage) || response.headers.get('retry-after'))) {
       // Too many writes close together (« secondary rate limit »): GitHub says how long to wait.
       const wait = Number(response.headers.get('retry-after')) || 60;
-      message = `Limite secondaire de GitHub atteinte (trop d'actions rapprochées) : réessayez dans ${wait} s.`;
+      message = msg("Limite secondaire de GitHub atteinte (trop d'actions rapprochées) : réessayez dans {seconds} s.", { seconds: wait });
       return new GitHubError(message, { status, method, path, data, retryAfter: wait });
     } else if ((status === 403 || status === 404) && permission) {
       message = permission;
@@ -508,7 +522,11 @@ export class GitHub {
         typeof data === 'object' && Array.isArray(data?.errors)
           ? data.errors.map((e) => e.message || e.code).filter(Boolean).join(', ')
           : '';
-      message = `GitHub a répondu ${status} à ${method} ${path}${apiMessage ? ` : ${apiMessage}` : ''}${details ? ` (${details})` : ''}`;
+      const vars = { status, method, path, reply: apiMessage, details };
+      if (apiMessage && details) message = msg('GitHub a répondu {status} à {method} {path} : {reply} ({details})', vars);
+      else if (apiMessage) message = msg('GitHub a répondu {status} à {method} {path} : {reply}', vars);
+      else if (details) message = msg('GitHub a répondu {status} à {method} {path} ({details})', vars);
+      else message = msg('GitHub a répondu {status} à {method} {path}', vars);
     }
     return new GitHubError(message, { status, method, path, permission, data });
   }

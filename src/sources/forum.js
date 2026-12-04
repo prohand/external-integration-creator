@@ -10,6 +10,7 @@
 
 import { constants, createPrivateKey, generateKeyPairSync, privateDecrypt, randomBytes } from 'node:crypto';
 import { USER_AGENT, fetchJson, httpRequest } from '../http.js';
+import { msg } from '../i18n.js';
 
 export const TOPIC_PREFIX = 'Intégration externe - ';
 export const APPLICATION_NAME = 'External Integration Studio';
@@ -120,7 +121,7 @@ export function finishUserApiKey(pending, pasted) {
   if (/%[0-9A-Fa-f]{2}/.test(text)) text = decodeURIComponent(text);
   text = text.replace(/^.*payload=/s, '').replace(/[^A-Za-z0-9+/=_-]/g, '');
   const data = Buffer.from(text, 'base64');
-  if (data.length < 64) throw new Error('Code incomplet : copiez tout le code affiché par le forum.');
+  if (data.length < 64) throw new Error(msg('Code incomplet : copiez tout le code affiché par le forum.'));
 
   let plain;
   try {
@@ -132,17 +133,17 @@ export function finishUserApiKey(pending, pasted) {
     try {
       plain = decryptPkcs1(pending.privateKey, data);
     } catch {
-      throw new Error('Code illisible : il ne correspond pas à la dernière demande. Recommencez la connexion.');
+      throw new Error(msg('Code illisible : il ne correspond pas à la dernière demande. Recommencez la connexion.'));
     }
   }
   let payload;
   try {
     payload = JSON.parse(plain.toString('utf8'));
   } catch {
-    throw new Error('Code illisible.');
+    throw new Error(msg('Code illisible.'));
   }
-  if (payload.nonce !== pending.nonce) throw new Error('Code refusé : il ne correspond pas à cette demande.');
-  if (!payload.key) throw new Error('Le forum n’a pas donné de clé.');
+  if (payload.nonce !== pending.nonce) throw new Error(msg('Code refusé : il ne correspond pas à cette demande.'));
+  if (!payload.key) throw new Error(msg('Le forum n’a pas donné de clé.'));
   return payload.key;
 }
 
@@ -161,7 +162,7 @@ export async function currentUser(config, auth) {
     timeoutMs: config.httpTimeoutMs,
     headers: userHeaders(auth),
   });
-  if (!response.ok) throw new Error(`Le forum refuse la clé (réponse ${response.status}).`);
+  if (!response.ok) throw new Error(msg('Le forum refuse la clé (réponse {status}).', { status: response.status }));
   const data = await response.json();
   return data?.current_user?.username ?? null;
 }
@@ -186,10 +187,10 @@ export async function appendToLastPost(config, auth, { topicId, raw, username })
   const opts = { timeoutMs: config.httpTimeoutMs, headers: userHeaders(auth) };
   const topic = await fetchJson(`${config.forumUrl}/t/${topicId}.json`, opts);
   const lastId = topic?.post_stream?.stream?.at(-1);
-  if (!lastId) throw new Error('Le forum a refusé le message, et le dernier message du sujet est introuvable.');
+  if (!lastId) throw new Error(msg('Le forum a refusé le message, et le dernier message du sujet est introuvable.'));
   const last = await fetchJson(`${config.forumUrl}/posts/${lastId}.json`, opts);
   if (!last?.raw || (username && String(last.username).toLowerCase() !== String(username).toLowerCase())) {
-    throw new Error('Le forum a refusé le message (réponses consécutives), et le dernier message du sujet n’est pas le vôtre.');
+    throw new Error(msg('Le forum a refusé le message (réponses consécutives), et le dernier message du sujet n’est pas le vôtre.'));
   }
   const response = await httpRequest(`${config.forumUrl}/posts/${lastId}.json`, {
     method: 'PUT',
@@ -199,8 +200,8 @@ export async function appendToLastPost(config, auth, { topicId, raw, username })
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const reason = Array.isArray(data?.errors) ? data.errors.join(', ') : `réponse ${response.status}`;
-    throw new Error(`Le forum a refusé la modification du dernier message : ${reason}`);
+    const reason = Array.isArray(data?.errors) ? data.errors.join(', ') : msg('réponse {status}', { status: response.status });
+    throw new Error(msg('Le forum a refusé la modification du dernier message : {reason}', { reason }));
   }
   return {
     postNumber: last.post_number,
@@ -219,8 +220,8 @@ export async function createPost(config, auth, { topicId, raw }) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const reason = Array.isArray(data?.errors) ? data.errors.join(', ') : `réponse ${response.status}`;
-    throw new Error(`Le forum a refusé le message : ${reason}`);
+    const reason = Array.isArray(data?.errors) ? data.errors.join(', ') : msg('réponse {status}', { status: response.status });
+    throw new Error(msg('Le forum a refusé le message : {reason}', { reason }));
   }
   return {
     postNumber: data.post_number,

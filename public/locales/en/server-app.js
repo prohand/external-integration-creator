@@ -1,0 +1,177 @@
+// Texts written by the server in src/app/ (branches, import, Claude on the repositories,
+// Claude token, core, insights, forum account, settings, exploitation), shown by ts().
+
+export default {
+  // --- branches (src/app/branches.js) ---
+  branches: 'branches',
+  'Pas de dépôt réel pour cette intégration.': 'No real repository for this integration.',
+  'Branche manquante.': 'Missing branch.',
+  '{branch} est la branche principale du dépôt : elle ne se supprime pas.': '{branch} is the main branch of the repository: it cannot be deleted.',
+  '{name} : pas de dépôt réel.': '{name}: no real repository.',
+  'branche principale': 'main branch',
+  'branches du dépôt illisibles pour l’instant': 'branches of the repository unreadable for now',
+  'déjà supprimée': 'already deleted',
+  'pull request #{number} ouverte': 'pull request #{number} open',
+  'a reçu du travail depuis la lecture : gardée': 'got new work since it was read: kept',
+  '{n} branche supprimée : {branches}': '{n} branch deleted: {branches}',
+  '{n} branches supprimées : {branches}': '{n} branches deleted: {branches}',
+  'Aucune branche choisie.': 'No branch selected.',
+  '{max} branches au plus par envoi.': '{max} branches at most per request.',
+  'Une suppression de branches est déjà en cours.': 'A deletion of branches is already in progress.',
+  '{max} branches au plus à la fois.': '{max} branches at most at a time.',
+  'Branches de Claude supprimées après la fusion ({repo}) : {branches}': 'Claude’s branches deleted after the merge ({repo}): {branches}',
+  'La pull request #{number} de {branch} est ouverte : fermez-la ou fusionnez-la d’abord.': 'Pull request #{number} of {branch} is open: close or merge it first.',
+  'Branche {branch} supprimée de {repo}': 'Branch {branch} deleted from {repo}',
+
+  // --- import, invitations, « Issues et PR » (src/app/import.js) ---
+  'Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».':
+    'No GitHub token: paste yours in “My account”, or a shared token in “Settings”.',
+  'Réglez le compte ou l’organisation GitHub cible (Mon compte ou Réglages).': 'Set the target GitHub account or organization (My account or Settings).',
+  'liste des dépôts à importer': 'list of repositories to import',
+  'Liste de {time} : {error}': 'List from {time}: {error}',
+  'Numéro d’issue ou de pull request manquant.': 'Missing issue or pull request number.',
+  'Claude n’est pas activé sur ce dépôt (pas de claude.yml) : « Brancher Claude » dans Mes intégrations.':
+    'Claude is not enabled on this repository (no claude.yml): “Connect Claude” in My integrations.',
+  'C’est l’issue de suivi de l’appli : écrivez à Claude depuis la page de suivi.': 'This is the app’s tracking issue: write to Claude from the follow-up page.',
+  '#{number} introuvable dans {repo}.': '#{number} not found in {repo}.',
+  '#{number} est déjà fermée.': '#{number} is already closed.',
+  'Claude travaille déjà sur ce dépôt : attendez la fin.': 'Claude is already working on this repository: wait for it to end.',
+  invitations: 'invitations',
+  'GitHub refuse la lecture des invitations avec ce jeton ({error}). Utilisez un jeton classique (ghp_…) avec le scope repo : voir le README, « Accepter les invitations ».':
+    'GitHub refuses to read the invitations with this token ({error}). Use a classic token (ghp_…) with the repo scope: see the README, “Accepter les invitations”.',
+  'Invitation invalide.': 'Invalid invitation.',
+  'Mode simulation (DRY_RUN) : rien n’est accepté.': 'Simulation mode (DRY_RUN): nothing is accepted.',
+  'Invitation introuvable : seules les invitations à un dépôt gladys-… sont prises en compte.': 'Invitation not found: only invitations to a gladys-… repository are taken into account.',
+  'GitHub ne permet pas d’accepter une invitation avec un jeton fine-grained (github_pat_…) : il faut un jeton classique (ghp_…) avec le scope repo. Voir le README, « Accepter les invitations ». Ou acceptez-la sur GitHub (lien « Voir »).':
+    'GitHub does not let a fine-grained token (github_pat_…) accept an invitation: a classic token (ghp_…) with the repo scope is needed. See the README, “Accepter les invitations”. Or accept it on GitHub (“View” link).',
+  'Aucun dépôt choisi.': 'No repository selected.',
+  '{max} dépôts au plus par envoi.': '{max} repositories at most per request.',
+  'Mode simulation (DRY_RUN) : rien n’est importé.': 'Simulation mode (DRY_RUN): nothing is imported.',
+  import: 'import',
+  'nom de dépôt invalide': 'invalid repository name',
+  'déjà dans « Mes intégrations »': 'already in “My integrations”',
+  'Dépôt importé : pas lancé depuis l’appli.': 'Imported repository: not launched from the app.',
+  'secret Claude enregistré': 'Claude secret saved',
+  'secret Claude enregistré, publiée en v{version}': 'Claude secret saved, published as v{version}',
+  'pas de claude.yml : « Demander à Claude » indisponible': 'no claude.yml: “Ask Claude” unavailable',
+  'pas de claude.yml : « Demander à Claude » indisponible, publiée en v{version}': 'no claude.yml: “Ask Claude” unavailable, published as v{version}',
+  'publiée en v{version}': 'published as v{version}',
+  importée: 'imported',
+
+  // --- Claude on the repositories (src/app/claude-repos.js) ---
+  'Aucune intégration choisie.': 'No integration selected.',
+  'Aucun jeton Claude réglé : Réglages d’abord.': 'No Claude token set: Settings first.',
+  'Aucun jeton Claude réglé : mettez le vôtre dans « Mon compte → Claude ».': 'No Claude token set: put yours in “My account → Claude”.',
+  'lancement en cours': 'launch in progress',
+  'publication en cours': 'publishing in progress',
+  '{reason} : réessayez après': '{reason}: try again afterwards',
+  'jeton Claude des dépôts': 'Claude token of the repositories',
+  'pas de claude.yml : « Brancher Claude » d’abord': 'no claude.yml: “Connect Claude” first',
+  'Jeton Claude enregistré comme secret {secret} : {repos}': 'Claude token saved as the {secret} secret: {repos}',
+  'brancher Claude': 'connect Claude',
+  'Claude déjà branché (claude.yml présent)': 'Claude already connected (claude.yml present)',
+  'claude.yml ajouté': 'claude.yml added',
+  'claude.yml déjà là': 'claude.yml already there',
+  '{yml}, secret Claude enregistré': '{yml}, Claude secret saved',
+  '{yml}, secret Claude enregistré, issue de suivi #{number}': '{yml}, Claude secret saved, tracking issue #{number}',
+  '{yml}, pull requests de Claude autorisées, secret Claude enregistré': '{yml}, Claude’s pull requests allowed, Claude secret saved',
+  '{yml}, pull requests de Claude autorisées, secret Claude enregistré, issue de suivi #{number}':
+    '{yml}, Claude’s pull requests allowed, Claude secret saved, tracking issue #{number}',
+  '{yml}, {problem}, secret Claude enregistré': '{yml}, {problem}, Claude secret saved',
+  '{yml}, {problem}, secret Claude enregistré, issue de suivi #{number}': '{yml}, {problem}, Claude secret saved, tracking issue #{number}',
+  'Claude branché (claude.yml, secret {secret}) : {repos}': 'Claude connected (claude.yml, {secret} secret): {repos}',
+
+  // --- Claude token (src/app/claude-tokens.js) ---
+  'Jeton Claude généré (Réglages)': 'Claude token generated (Settings)',
+  'Jeton Claude personnel généré': 'Personal Claude token generated',
+  'Plus de jeton Claude commun : chaque personne génère le sien dans « Mon compte → Claude ».':
+    'No more shared Claude token: each person generates their own in “My account → Claude”.',
+  'Comptes désactivés (NO_PASSWORD=true) : générez le jeton depuis Réglages.': 'Accounts turned off (NO_PASSWORD=true): generate the token from Settings.',
+  'Un test de jeton est en cours : réessayez dans une minute.': 'A token test is in progress: try again in a minute.',
+  'Aucun jeton Claude à tester.': 'No Claude token to test.',
+  'Aucun jeton Claude personnel à tester.': 'No personal Claude token to test.',
+  'Une génération de jeton est en cours : réessayez dans quelques minutes.': 'A token generation is in progress: try again in a few minutes.',
+  'Jeton Claude testé (Réglages)': 'Claude token tested (Settings)',
+  'Jeton Claude personnel testé': 'Personal Claude token tested',
+
+  // --- core (src/app/core.js) ---
+  'Jeton Claude commun supprimé (chacun utilise son propre abonnement Claude)': 'Shared Claude token deleted (everyone uses their own Claude subscription)',
+  'Données en cache : {error}': 'Cached data: {error}',
+  'Compte GitHub du jeton illisible : {error}': 'GitHub account of the token unreadable: {error}',
+  'Simulation : {method} {path}': 'Simulation: {method} {path}',
+  'Cette publication': 'This publication',
+  publications: 'publishing',
+  'Le lancement est encore en cours.': 'The launch is still in progress.',
+  'Simulation : il n’y a pas de développement réel à suivre.': 'Simulation: there is no real development to follow.',
+  'Pas d’issue de suivi pour cette intégration.': 'No tracking issue for this integration.',
+  'Message vide ou trop long (5000 caractères au plus).': 'Message empty or too long (5000 characters at most).',
+
+  // --- GitHub Actions up to date (src/app/insights.js) ---
+  'actions à jour': 'actions up to date',
+  'déjà à jour': 'already up to date',
+  'la branche {branch} existe déjà : fusionnez ou fermez sa pull request d’abord': 'the branch {branch} already exists: merge or close its pull request first',
+  '{max} dépôts au plus à la fois.': '{max} repositories at most at a time.',
+  'Aucun workflow lisible dans le dépôt de référence {repo}.': 'No readable workflow in the reference repository {repo}.',
+  'Actions GitHub à jour : {n} pull request ouverte': 'GitHub Actions up to date: {n} pull request opened',
+  'Actions GitHub à jour : {n} pull requests ouvertes': 'GitHub Actions up to date: {n} pull requests opened',
+
+  // --- forum account and announcements (src/app/forum.js) ---
+  'Aucune connexion en cours : cliquez d’abord sur « Ouvrir le forum ».': 'No connection in progress: first click “Open the forum”.',
+  'Compte du forum connecté ({username})': 'Forum account connected ({username})',
+  'Compte du forum déconnecté': 'Forum account disconnected',
+  'Type de message inconnu.': 'Unknown message type.',
+  'Aucune intégration à annoncer.': 'No integration to announce.',
+  'Message vide ou trop long.': 'Message empty or too long.',
+
+  // --- settings (src/app/settings.js) ---
+  'Aucune idée choisie.': 'No idea selected.',
+  '{max} idées masquées au plus.': '{max} hidden ideas at most.',
+  'Dépôt de référence {repo} : {error}': 'Reference repository {repo}: {error}',
+  'Dépôt de référence {repo} introuvable, ou pas accessible avec le jeton GitHub.': 'Reference repository {repo} not found, or not reachable with the GitHub token.',
+  'Plus de jeton Claude commun : chaque personne met le sien dans « Mon compte → Claude » (un abonnement Claude ne se partage pas).':
+    'No more shared Claude token: each person puts their own in “My account → Claude” (a Claude subscription cannot be shared).',
+  'Jeton GitHub': 'GitHub token',
+  '{what} modifié': '{what} changed',
+  '{what} effacé': '{what} cleared',
+  'Aucune adresse d’alerte réglée : enregistrez-la d’abord.': 'No alert address set: save it first.',
+  'Alerte d’essai non envoyée : {error}.': 'Test alert not sent: {error}.',
+
+  // --- exploitation: backups, alerts, notifications (src/app/ops.js) ---
+  'Sauvegarde en échec': 'Backup failed',
+  'La sauvegarde automatique de state.json a échoué : {error}': 'The automatic backup of state.json failed: {error}',
+  'Lancement en cours : attendez la fin avant de restaurer.': 'Launch in progress: wait for it to end before restoring.',
+  'Publication en cours : attendez la fin avant de restaurer.': 'Publishing in progress: wait for it to end before restoring.',
+  'Lot en cours : attendez la fin avant de restaurer.': 'Batch in progress: wait for it to end before restoring.',
+  'Sauvegarde restaurée ({name})': 'Backup restored ({name})',
+  'Claude s’est arrêté sur une erreur. Ouvrez la page de suivi (« Relancer Claude »).': 'Claude stopped on an error. Open the follow-up page (“Restart Claude”).',
+  'Limite d’abonnement Claude atteinte : Claude reprendra quand elle sera passée.': 'Claude subscription limit reached: Claude will resume once it is over.',
+  'La CI échoue encore après {n} demandes de correction à Claude : à regarder à la main.': 'The CI still fails after {n} fix requests to Claude: needs a look by hand.',
+  'La publication de la nouvelle version a échoué. Ouvrez la page de suivi.': 'Publishing the new version failed. Open the follow-up page.',
+  '{name} est publiée': '{name} is published',
+  'Version {version} dans le store Gladys.': 'Version {version} in the Gladys store.',
+  'Abonnement refusé : ce navigateur n’utilise pas un service de notification connu.': 'Subscription refused: this browser does not use a known notification service.',
+  'Aucun appareil abonné : activez d’abord les notifications sur cet appareil.': 'No subscribed device: first turn on the notifications on this device.',
+  'Notification d’essai : elles arrivent bien ici.': 'Test notification: they do arrive here.',
+  'Notification d’essai non envoyée : le détail est dans les journaux du serveur.': 'Test notification not sent: the details are in the server logs.',
+  'Jeton {kind} de {username} : {expiry}': '{kind} token of {username}: {expiry}',
+  'Jeton {kind} commun : {expiry}': 'Shared {kind} token: {expiry}',
+  'Refaites un jeton sur GitHub (mêmes droits), puis collez-le dans « Mon compte » (ou « Réglages » pour le jeton commun). Sans lui : plus de lancement, de suivi ni de publication.':
+    'Make a new token on GitHub (same rights), then paste it in “My account” (or “Settings” for the shared token). Without it: no more launches, follow-up or publishing.',
+  'Un jeton Claude dure un an : générez-en un nouveau (« Mon compte → Claude »), puis « Jeton Claude » dans Mes intégrations pour le mettre sur les dépôts. Sans lui, Claude s’arrête.':
+    'A Claude token lasts one year: generate a new one (“My account → Claude”), then “Claude token” in My integrations to put it on the repositories. Without it, Claude stops.',
+  'Quota GitHub presque épuisé': 'GitHub rate limit almost used up',
+  'Il reste {remaining} appels sur {limit} pour un jeton GitHub : les boucles automatiques attendent la remise à zéro de {time}.':
+    '{remaining} calls left out of {limit} for a GitHub token: the automatic loops wait for the reset at {time}.',
+  'Il reste {remaining} appels sur {limit} pour un jeton GitHub : les boucles automatiques attendent la remise à zéro.':
+    '{remaining} calls left out of {limit} for a GitHub token: the automatic loops wait for the reset.',
+  'Il reste {remaining} appels pour un jeton GitHub : les boucles automatiques attendent la remise à zéro de {time}.':
+    '{remaining} calls left for a GitHub token: the automatic loops wait for the reset at {time}.',
+  'Il reste {remaining} appels pour un jeton GitHub : les boucles automatiques attendent la remise à zéro.':
+    '{remaining} calls left for a GitHub token: the automatic loops wait for the reset.',
+  Navigateur: 'Browser',
+  '{browser} sur Android': '{browser} on Android',
+  '{browser} sur iPhone ou iPad': '{browser} on iPhone or iPad',
+  '{browser} sur Windows': '{browser} on Windows',
+  '{browser} sur Mac': '{browser} on Mac',
+  '{browser} sur Linux': '{browser} on Linux',
+};

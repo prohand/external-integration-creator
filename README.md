@@ -28,6 +28,7 @@ Chacun lance sa propre instance, avec son propre jeton GitHub. Il n'y a pas d'in
 - [Derrière un reverse proxy (exemple Pangolin)](#derrière-un-reverse-proxy-exemple-pangolin)
 - [Sauvegarder /data](#sauvegarder-data)
 - [Supervision et alertes](#supervision-et-alertes)
+- [Langue de l'interface](#langue-de-linterface-français--anglais)
 - [Mode simulation](#mode-simulation)
 - [D'où viennent les données](#doù-viennent-les-données)
 - [Développement et tests](#développement-et-tests)
@@ -710,6 +711,17 @@ scrape_configs:
 
 Les clés et jetons ne sont jamais réaffichés.
 
+### Langue de l'interface (français / anglais)
+
+L'interface existe en **français** et en **anglais**.
+
+- Par défaut : la langue du navigateur (français si le navigateur est en français, sinon anglais).
+- Le bouton **EN** / **FR** (en bas du menu sur ordinateur, en haut à droite sur téléphone et sur la page de connexion) change de langue. Le choix est gardé dans ce navigateur.
+- Les messages du serveur (erreurs, étapes du lancement, journaux, notes, résultats) sont traduits à l'affichage, y compris ceux déjà enregistrés. Les notifications push arrivent dans la langue de la page au moment où elles ont été activées sur l'appareil.
+- **Réglages → Nouveaux dépôts → Langue des textes publiés sur GitHub** (français par défaut) : README, CLAUDE.md, issue de suivi, pull requests, commits et messages à Claude. La documentation garde ses 4 langues (`docs/fr.md`, `en.md`, `de.md`, `es.md`). Un dépôt lancé dans une langue reste reconnu si on change de langue ensuite.
+- **Réglages → Alertes → Langue des journaux et des alertes** (français par défaut) : journaux du serveur (`docker compose logs`) et alertes envoyées hors de l'appli. Les toutes premières lignes du démarrage restent en français (écrites avant la lecture des réglages).
+- Les annonces du forum restent **toujours en français** : le tracker de la communauté repère les réservations grâce à « Je prends ».
+
 ## Mode simulation
 
 Avec `DRY_RUN=true`, toutes les étapes du lancement se déroulent et sont journalisées, mais **rien n'est créé** : ni sur GitHub, ni sur le forum. Les lectures (vérification du nom, sources) restent réelles. Pratique pour découvrir l'appli sans risque.
@@ -743,6 +755,8 @@ GITHUB_TOKEN=github_pat_… npm run real-check -- mon-compte/gladys-mon-integrat
 ```
 
 Il vérifie ce que les tests ne voient que sur un faux GitHub : lecture inchangée en 304 non comptée, lecture groupée GraphQL identique à la lecture simple, quotas GraphQL et recherche lus, recherches. Il compare aussi, pour les pull requests Dependabot ouvertes, le filtre `status:success` de la recherche avec les contrôles lus un par un : s'ils disent la même chose, la fusion automatique pourra s'en servir.
+
+**Traductions** : dans `public/`, chaque texte affiché passe par `t('Texte en français')` (voir `public/i18n.js`). Côté serveur, les textes montrés dans l'appli passent par `msg('Dépôt {repo} créé', { repo })` (voir `src/i18n.js`) : ils restent en français, le navigateur les traduit à l'affichage avec `ts()`. Le texte anglais est dans `public/locales/en/…` (`server-*.js` pour le serveur). `npm run i18n` liste les textes sans anglais (le test le vérifie aussi) ; `npm run i18n -- --loose` montre en plus les textes qui semblent oubliés.
 
 Node.js 22 ou plus. Pas de framework, pas d'étape de build : `src/` (serveur `node:http`) et `public/` (HTML, CSS et JavaScript natifs).
 

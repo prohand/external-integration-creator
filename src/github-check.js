@@ -8,6 +8,7 @@
 // -----------------------------------------------------------------------------
 
 import { PERMISSIONS, isGladysRepoName, parseTokenExpiration } from './github.js';
+import { msg } from './i18n.js';
 
 const STATUS = { ok: 'ok', missing: 'missing', unknown: 'unknown' };
 
@@ -45,7 +46,7 @@ async function probeRepo(gh, owner, ownerType) {
  */
 export async function checkToken(gh, { owner: wantedOwner } = {}) {
   if (!gh.token) {
-    return { ok: false, message: 'Aucun jeton : collez-le dans la page Réglages.', permissions: [] };
+    return { ok: false, message: msg('Aucun jeton : collez-le dans la page Réglages.'), permissions: [] };
   }
   let me;
   let headers;
@@ -71,8 +72,8 @@ export async function checkToken(gh, { owner: wantedOwner } = {}) {
   if (tokenType === 'classic') {
     const scopes = (headers.get('x-oauth-scopes') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
     const need = [
-      ['repo', 'créer et régler les dépôts, issues, secrets'],
-      ['workflow', 'ajouter les workflows .github/workflows'],
+      ['repo', msg('créer et régler les dépôts, issues, secrets')],
+      ['workflow', msg('ajouter les workflows .github/workflows')],
     ];
     report.permissions = need.map(([scope, use]) => ({
       key: scope,
@@ -81,7 +82,7 @@ export async function checkToken(gh, { owner: wantedOwner } = {}) {
       use,
       status: scopes.includes(scope) ? STATUS.ok : STATUS.missing,
     }));
-    report.message = 'Jeton classique : un jeton fine-grained est recommandé (droits plus limités).';
+    report.message = msg('Jeton classique : un jeton fine-grained est recommandé (droits plus limités).');
     report.ok = report.permissions.every((p) => p.status === STATUS.ok);
     return report;
   }
@@ -90,7 +91,7 @@ export async function checkToken(gh, { owner: wantedOwner } = {}) {
   try {
     ownerType = (await gh.get(`/users/${report.owner}`)).type;
   } catch (err) {
-    return { ...report, ok: false, message: `Compte cible « ${report.owner} » introuvable : ${err.message}` };
+    return { ...report, ok: false, message: msg('Compte cible « {owner} » introuvable : {error}', { owner: report.owner, error: err.message }) };
   }
   const repo = await probeRepo(gh, report.owner, ownerType).catch(() => null);
   const r = repo ? `/repos/${repo.full_name}` : null;
@@ -124,16 +125,16 @@ export async function checkToken(gh, { owner: wantedOwner } = {}) {
       level: 'write',
       use: PERMISSIONS[key].use,
       status: STATUS.unknown,
-      note: 'Écriture vérifiable seulement au premier lancement.',
+      note: msg('Écriture vérifiable seulement au premier lancement.'),
     });
   }
 
   const missing = report.permissions.filter((p) => p.status === STATUS.missing);
   report.ok = missing.length === 0;
   report.message = !r
-    ? `Aucun dépôt de ${report.owner} pour tester les droits : ils seront vérifiés au premier lancement.`
+    ? msg('Aucun dépôt de {owner} pour tester les droits : ils seront vérifiés au premier lancement.', { owner: report.owner })
     : missing.length
-      ? `Droits manquants : ${missing.map((p) => p.label).join(', ')}.`
-      : `Droits testés sur ${repo.full_name} sans rien modifier.`;
+      ? msg('Droits manquants : {permissions}.', { permissions: missing.map((p) => p.label).join(', ') })
+      : msg('Droits testés sur {repo} sans rien modifier.', { repo: repo.full_name });
   return report;
 }

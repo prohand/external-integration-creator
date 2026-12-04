@@ -17,6 +17,8 @@
 // from config/repo-settings.json (topics are specific to each integration).
 // -----------------------------------------------------------------------------
 
+import { msg } from '../i18n.js';
+
 /** "owner/repo" (GitHub rules), or null. */
 export const REFERENCE_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 
@@ -62,7 +64,7 @@ async function tryRead(fn, notes, label) {
   try {
     return await fn();
   } catch (err) {
-    notes.push(`${label} : non lisible (${err.message})`);
+    notes.push(msg('{label} : non lisible ({error})', { label, error: err.message }));
     return null;
   }
 }
@@ -76,7 +78,7 @@ export async function readReference(gh, fullName) {
   const path = `/repos/${owner}/${name}`;
   const { status, data: repo } = await gh.request('GET', path, { allow: [404] });
   if (status === 404) {
-    throw new Error(`Dépôt de référence ${fullName} introuvable, ou pas accessible avec le jeton GitHub.`);
+    throw new Error(msg('Dépôt de référence {repo} introuvable, ou pas accessible avec le jeton GitHub.', { repo: fullName }));
   }
   const notes = [];
 
@@ -85,7 +87,7 @@ export async function readReference(gh, fullName) {
     if (typeof repo[key] === 'boolean' || typeof repo[key] === 'string') repository[key] = repo[key];
   }
   if (!('allow_squash_merge' in repository)) {
-    notes.push('Options de fusion : non visibles (droit « Administration » en lecture nécessaire sur ce dépôt)');
+    notes.push(msg('Options de fusion : non visibles (droit « Administration » en lecture nécessaire sur ce dépôt)'));
   }
   const scanning = repo.security_and_analysis;
   if (scanning && SECRET_SCANNING.some((k) => scanning[k]?.status)) {
@@ -95,14 +97,14 @@ export async function readReference(gh, fullName) {
   }
 
   const security = {};
-  const alerts = await tryRead(() => gh.request('GET', `${path}/vulnerability-alerts`, { allow: [404] }), notes, 'Alertes Dependabot');
+  const alerts = await tryRead(() => gh.request('GET', `${path}/vulnerability-alerts`, { allow: [404] }), notes, msg('Alertes Dependabot'));
   if (alerts) security.vulnerability_alerts = alerts.status !== 404;
-  const fixes = await tryRead(() => gh.request('GET', `${path}/automated-security-fixes`, { allow: [404] }), notes, 'Correctifs automatiques');
+  const fixes = await tryRead(() => gh.request('GET', `${path}/automated-security-fixes`, { allow: [404] }), notes, msg('Correctifs automatiques'));
   if (fixes) security.automated_security_fixes = fixes.status !== 404 && fixes.data?.enabled === true;
-  const reporting = await tryRead(() => gh.get(`${path}/private-vulnerability-reporting`), notes, 'Signalement privé');
+  const reporting = await tryRead(() => gh.get(`${path}/private-vulnerability-reporting`), notes, msg('Signalement privé'));
   if (reporting) security.private_vulnerability_reporting = reporting.enabled === true;
 
-  const workflow = await tryRead(() => gh.get(`${path}/actions/permissions/workflow`), notes, 'Permissions des Actions');
+  const workflow = await tryRead(() => gh.get(`${path}/actions/permissions/workflow`), notes, msg('Permissions des Actions'));
   const actions = workflow?.default_workflow_permissions
     ? {
         default_workflow_permissions: workflow.default_workflow_permissions,
@@ -110,7 +112,7 @@ export async function readReference(gh, fullName) {
       }
     : null;
 
-  const list = await tryRead(() => gh.get(`${path}/labels?per_page=100`), notes, 'Étiquettes');
+  const list = await tryRead(() => gh.get(`${path}/labels?per_page=100`), notes, msg('Étiquettes'));
   const labels = Array.isArray(list)
     ? list.map((l) => ({ name: l.name, color: l.color, description: l.description ?? '' }))
     : null;
@@ -127,7 +129,7 @@ export async function readReference(gh, fullName) {
     const content = await gh.readFile(owner, name, file, branch);
     if (content !== null) files[file] = content;
   }
-  if (!entries.length) notes.push('Aucun workflow dans .github/workflows : la CI du modèle est gardée');
+  if (!entries.length) notes.push(msg('Aucun workflow dans .github/workflows : la CI du modèle est gardée'));
 
   // Scripts the copied workflows run (node .github/scripts/x.mjs…): copied too,
   // or the workflow would call a file the new repository does not have.
@@ -138,7 +140,7 @@ export async function readReference(gh, fullName) {
   for (const script of [...scripts].sort()) {
     const content = await gh.readFile(owner, name, script, branch);
     if (content !== null) files[script] = content;
-    else notes.push(`${script} : utilisé par un workflow, mais absent du dépôt de référence`);
+    else notes.push(msg('{script} : utilisé par un workflow, mais absent du dépôt de référence', { script }));
   }
   const dependabot = await gh.readFile(owner, name, '.github/dependabot.yml', branch);
   if (dependabot !== null) files['.github/dependabot.yml'] = dependabot;

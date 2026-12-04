@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { msg } from './i18n.js';
 
 export class ApiError extends Error {
   constructor(status, message, details) {
@@ -148,24 +149,24 @@ export async function readJsonBody(req, limit = 1_000_000, timeoutMs = BODY_TIME
   try {
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > limit) throw new ApiError(413, 'Requête trop volumineuse.');
+      if (size > limit) throw new ApiError(413, msg('Requête trop volumineuse.'));
       chunks.push(chunk);
     }
   } catch (err) {
-    if (late) throw new ApiError(408, 'Requête trop lente.');
+    if (late) throw new ApiError(408, msg('Requête trop lente.'));
     throw err;
   } finally {
     clearTimeout(timer);
   }
-  if (late) throw new ApiError(408, 'Requête trop lente.');
+  if (late) throw new ApiError(408, msg('Requête trop lente.'));
   if (!size) return {};
   if (!/application\/json/.test(String(req.headers['content-type'] ?? ''))) {
-    throw new ApiError(415, 'Le corps de la requête doit être du JSON.');
+    throw new ApiError(415, msg('Le corps de la requête doit être du JSON.'));
   }
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
-    throw new ApiError(400, 'JSON invalide.');
+    throw new ApiError(400, msg('JSON invalide.'));
   }
 }
 

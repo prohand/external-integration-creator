@@ -2,7 +2,14 @@
 // Texts written into the new repository (docs, README, CHANGELOG, CLAUDE.md,
 // workflows) and posted on GitHub / the forum. Markdown and YAML stay
 // Prettier-clean: the template CI runs `prettier --check` on them.
+//
+// What goes on GitHub follows Réglages → « Langue des textes publiés sur GitHub »
+// (`lang`: 'fr' by default, or 'en'): short texts through inLang(), long Markdown
+// blocks as an English template next to the French one. The forum messages stay
+// in French whatever the setting (the community tracker reads « Je prends »).
 // -----------------------------------------------------------------------------
+
+import { inLang } from '../i18n.js';
 
 /** One-line user text made safe for a Markdown paragraph. */
 export function mdInline(value) {
@@ -144,15 +151,15 @@ export function docText(lang, { displayName, description, repoUrl }) {
 
 // --- README / CHANGELOG / CLAUDE.md ------------------------------------------
 
-export function readmeText({ displayName, description, repoUrl, image, owner, repo, sdk }) {
+export function readmeText({ displayName, description, repoUrl, image, owner, repo, sdk, lang = 'fr' }) {
   const n = mdInline(displayName);
+  // GitHub texts in French (Réglages): the French description under the English one.
+  const french = lang === 'en' ? '' : `_${mdInline(description.fr)}_\n\n`;
   return `# ${n}
 
 ${mdInline(description.en)}
 
-_${mdInline(description.fr)}_
-
-An external integration for [Gladys Assistant](https://gladysassistant.com), built with the official SDK [\`${SDK_PACKAGE}\`](${SDK_URL})${sdk ? ` (\`${sdk}\`)` : ''}, from the [official JavaScript template](https://github.com/GladysAssistant/integration-template-js).
+${french}An external integration for [Gladys Assistant](https://gladysassistant.com), built with the official SDK [\`${SDK_PACKAGE}\`](${SDK_URL})${sdk ? ` (\`${sdk}\`)` : ''}, from the [official JavaScript template](https://github.com/GladysAssistant/integration-template-js).
 
 > Status: in development. Follow the progress in the [issues](${repoUrl}/issues).
 
@@ -240,6 +247,13 @@ export const FEATURE_SECTIONS = {
   widgets: 'widgets',
 };
 
+// The same in English (messages to Claude written in English).
+const FEATURE_SECTIONS_EN = {
+  scene_triggers: 'scene triggers',
+  scene_actions: 'scene actions',
+  widgets: 'widgets',
+};
+
 /**
  * Scene triggers, scene actions and widgets: the template only has demo ones,
  * Claude must write the integration's own (not just delete the demo ones).
@@ -252,7 +266,27 @@ const NO_FEATURES_RULE =
 const OPTIONAL_FEATURES_RULE =
   "- Pour les autres types que `device` (`communication`, `weather`, `provider`, `tts`…) : ces entrées sont facultatives. En écrire seulement si elles sont vraiment utiles (un `provider` doit en déclarer au moins une) ; sinon retirer les exemples du modèle (entrées du manifeste, code, tests, documentation).";
 
-export function featuresRules() {
+const NO_FEATURES_RULE_EN =
+  '- Except for an integration of type `calendar` or `ai` (`type` field of the manifest): Gladys has no scene triggers, scene actions or widgets for these types. Do not write any, remove the template examples (manifest entries, code, tests, documentation) and ignore the rest of this section.';
+
+const OPTIONAL_FEATURES_RULE_EN =
+  '- For types other than `device` (`communication`, `weather`, `provider`, `tts`…): these entries are optional. Write them only if they are really useful (a `provider` must declare at least one); otherwise remove the template examples (manifest entries, code, tests, documentation).';
+
+export function featuresRules(lang = 'fr') {
+  if (lang === 'en') {
+    return `Scene triggers, scene actions and widgets (required):
+
+${NO_FEATURES_RULE_EN}
+${OPTIONAL_FEATURES_RULE_EN}
+- The template only has examples of them (\`motion_detected\`, \`identify_device\`, \`demo_status\`): **replace** them with this integration's own, never delete them without putting anything in their place.
+- \`scene_triggers\`: at least one trigger for each useful event of the service or the devices (alert, state change, new data, device offline…), with \`fields\` to filter and \`variables\` for the scene.
+- \`scene_actions\`: one action for each useful command of the service (refresh, send, turn on…), with its \`fields\` and \`outputs\`.
+- \`widgets\`: at least one dashboard widget that shows the essentials of the integration (status, latest values, shortcuts).
+- Code each entry with the SDK functions meant for it (see its README): a trigger must really be emitted, an action really run, a widget really filled.
+- Test them with the SDK's fake Gladys, and describe them in the 4 \`docs/*.md\` files ("Scenes and dashboards" section, in the language of each file).
+- Only exception: the service really has no event, no command or nothing to show. Then explain it in your final report.
+`;
+  }
   return `Déclencheurs, actions de scène et widgets (obligatoire) :
 
 ${NO_FEATURES_RULE}
@@ -268,7 +302,16 @@ ${OPTIONAL_FEATURES_RULE}
 }
 
 /** Transports, countries, languages and SECURITY.md: what the store and Gladys read. */
-export function manifestRules() {
+export function manifestRules(lang = 'fr') {
+  if (lang === 'en') {
+    return `Manifest: transports, countries and languages (required):
+
+- \`transports\`: \`["local"]\`, \`["cloud"]\` or both, depending on what the integration really uses (local = home network, cloud = online service). Never keep the template value without checking it. With both, Gladys shows the "prefer the local connection" choice (key \`GLADYS_PREFER_LOCAL\`): the code must read it.
+- \`countries\`: 2-letter ISO country codes (\`["FR", "BE"]\`) when the service only works in some countries (energy supplier, carrier, national service…). Otherwise no field (= worldwide), and say so in your final report. With \`countries\`, \`gladys_version\` must be at least \`>=5.3.0\`.
+- Languages: every multilingual text of the manifest (\`description\`, \`label\`, \`placeholder\`, options, sections, triggers, actions, widgets…) in \`en\`, \`fr\`, \`de\` and \`es\`. The same for the texts shown by the code (widget content, messages), when the SDK allows it.
+- \`SECURITY.md\`: keep it specific to this integration (name, link to the Security tab of the repository).
+`;
+  }
   return `Manifeste : transports, pays et langues (obligatoire) :
 
 - \`transports\` : \`["local"]\`, \`["cloud"]\` ou les deux, selon ce que l'intégration utilise vraiment (local = réseau de la maison, cloud = service en ligne). Ne jamais garder la valeur du modèle sans vérifier. Avec les deux, Gladys affiche le choix « préférer la connexion locale » (clé \`GLADYS_PREFER_LOCAL\`) : le code doit le lire.
@@ -280,6 +323,15 @@ export function manifestRules() {
 
 const MANIFEST_MARK = 'Manifeste : transports, pays et langues (obligatoire)';
 const FEATURES_MARK = 'Déclencheurs, actions de scène et widgets (obligatoire)';
+const MANIFEST_MARK_EN = 'Manifest: transports, countries and languages (required)';
+const FEATURES_MARK_EN = 'Scene triggers, scene actions and widgets (required)';
+
+// The rules of CLAUDE.md in both languages: a repository keeps working when the
+// setting changes (its CLAUDE.md may be French while new texts are English).
+const MARKS = [
+  { features: FEATURES_MARK, manifest: MANIFEST_MARK, colon: ' :', none: NO_FEATURES_RULE, optional: OPTIONAL_FEATURES_RULE },
+  { features: FEATURES_MARK_EN, manifest: MANIFEST_MARK_EN, colon: ':', none: NO_FEATURES_RULE_EN, optional: OPTIONAL_FEATURES_RULE_EN },
+];
 
 // Rule of the repositories launched before 0.13: Claude removed the demo scenes
 // and widgets and wrote none.
@@ -287,28 +339,32 @@ const OLD_DEMO_RULE = /, scènes et widgets d'exemple\)(, avec ses entrées du m
 
 /**
  * CLAUDE.md of a repository already launched, with the rules about scene
- * triggers, scene actions and widgets. Null when it already has them.
+ * triggers, scene actions and widgets. Null when it already has them (in
+ * French or in English). Missing rules are added in `lang`.
  */
-export function claudeMdWithFeatures(text) {
+export function claudeMdWithFeatures(text, lang = 'fr') {
   let current = String(text ?? '');
   const before = current;
-  if (current.includes(FEATURES_MARK) && !current.includes(NO_FEATURES_RULE)) {
-    // Rules written before the calendar and AI exception.
-    current = current.replace(`${FEATURES_MARK} :\n\n`, `${FEATURES_MARK} :\n\n${NO_FEATURES_RULE}\n`);
+  for (const mark of MARKS) {
+    if (current.includes(mark.features) && !current.includes(mark.none)) {
+      // Rules written before the calendar and AI exception.
+      current = current.replace(`${mark.features}${mark.colon}\n\n`, `${mark.features}${mark.colon}\n\n${mark.none}\n`);
+    }
+    if (current.includes(mark.none) && !current.includes(mark.optional)) {
+      // Rules written before the other types were made optional.
+      current = current.replace(`${mark.none}\n`, `${mark.none}\n${mark.optional}\n`);
+    }
   }
-  if (current.includes(NO_FEATURES_RULE) && !current.includes(OPTIONAL_FEATURES_RULE)) {
-    // Rules written before the other types were made optional.
-    current = current.replace(`${NO_FEATURES_RULE}\n`, `${NO_FEATURES_RULE}\n${OPTIONAL_FEATURES_RULE}\n`);
-  }
-  if (!current.includes(FEATURES_MARK)) {
-    const rules = featuresRules().trimEnd();
+  const featuresMark = () => MARKS.map((m) => m.features).find((m) => current.includes(m));
+  if (!featuresMark()) {
+    const rules = featuresRules(lang).trimEnd();
     current = OLD_DEMO_RULE.test(current)
       ? current.replace(OLD_DEMO_RULE, `)$1\n\n${rules}\n`)
       : `${current.trimEnd()}\n\n${rules}\n`;
   }
-  if (!current.includes(MANIFEST_MARK)) {
-    const rules = manifestRules().trimEnd();
-    const at = current.indexOf(FEATURES_MARK);
+  if (!MARKS.some((m) => current.includes(m.manifest))) {
+    const rules = manifestRules(lang).trimEnd();
+    const at = current.indexOf(featuresMark());
     const end = current.indexOf('\n\n', current.indexOf('\n- ', at));
     current =
       end === -1
@@ -319,10 +375,28 @@ export function claudeMdWithFeatures(text) {
 }
 
 /** @claude message: add what the manifest lacks (keys of FEATURE_SECTIONS, or 'translations'). */
-export function featuresRequestText(missing) {
+export function featuresRequestText(missing, lang = 'fr') {
+  const body = (rules) => rules(lang).split('\n').slice(2).join('\n').trimEnd();
+  if (lang === 'en') {
+    const names = missing
+      .map((key) => FEATURE_SECTIONS_EN[key] ?? (key === 'translations' ? 'German (de) and Spanish (es) translations' : null))
+      .filter(Boolean);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+    return `@claude This integration is missing: ${list}. Add them so that it can really be used in Gladys scenes and dashboards, in every language.
+
+Start from the up-to-date main branch, on a new branch. Rules to follow (also in \`CLAUDE.md\`; they replace the old rule that asked to remove the example scenes and widgets):
+
+${body(featuresRules)}
+
+Also check the manifest:
+
+${body(manifestRules)}
+
+Update at the same time \`gladys-assistant-integration.json\`, the code, the tests, the 4 \`docs/*.md\` files and the \`## [Unreleased]\` section of \`CHANGELOG.md\`. Run \`npm run format\`, \`npm run lint\` and \`npm test\`, then push your branch. Do not open a pull request: External Integration Studio opens it.
+`;
+  }
   const names = missing.map((key) => FEATURE_SECTIONS[key] ?? (key === 'translations' ? 'traductions allemand (de) et espagnol (es)' : null)).filter(Boolean);
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names[0];
-  const body = (rules) => rules().split('\n').slice(2).join('\n').trimEnd();
   return `@claude Il manque à cette intégration : ${list}. Ajoute-les pour qu'elle soit vraiment utilisable dans les scènes et les tableaux de bord de Gladys, dans toutes les langues.
 
 Pars de la branche principale à jour, sur une nouvelle branche. Règles à suivre (aussi dans \`CLAUDE.md\`, elles remplacent l'ancienne règle qui demandait de retirer les scènes et widgets d'exemple) :
@@ -338,7 +412,29 @@ Mets à jour en même temps \`gladys-assistant-integration.json\`, le code, les 
 }
 
 /** Rules about the Gladys SDK, in the "## Objectif" section of CLAUDE.md. */
-export function sdkRules(sdk) {
+export function sdkRules(sdk, lang = 'fr') {
+  if (lang === 'en') {
+    return `Gladys external integrations SDK (required):
+
+- Everything goes through the official SDK [\`${SDK_PACKAGE}\`](${SDK_URL})${sdk ? ` (template version: \`${sdk}\`)` : ''}: never call the Gladys REST API or WebSocket by hand.
+- Before coding, upgrade the SDK to its latest version (\`npm install ${SDK_PACKAGE}@latest\`), run \`npm test\` again and note the upgrade in \`CHANGELOG.md\`.
+- The reference is the SDK README (\`${SDK_README}\`) and its types (\`index.d.ts\`): read them before using a function, and use nothing that is not in them.
+- Device categories, types, units and frequencies: only the SDK constants (\`DEVICE_FEATURE_CATEGORIES\`, \`DEVICE_FEATURE_TYPES\`, \`DEVICE_FEATURE_UNITS\`, \`DEVICE_POLL_FREQUENCIES\`), never strings copied by hand.
+- External ids: \`gladys.externalIds(type, platformId)\`.
+- Tests: the SDK's fake Gladys (\`createFakeGladys()\` from \`${SDK_PACKAGE}/testing\`), without network.
+- Remove the template example code that this integration does not need (demo devices, \`src/weather.js\`), with its manifest entries, its tests and its documentation.
+
+${featuresRules(lang).trimEnd()}
+
+${manifestRules(lang).trimEnd()}
+
+Cover image (required, do not keep the template's):
+
+- Draw \`docs/cover.svg\` for this integration: 800×534 (\`viewBox="0 0 800 534"\`), the name of the integration in large letters, a simple pictogram of what it does, colors close to the product's. Do not copy a logo or an image from a website: everything is drawn in the SVG.
+- Convert it: \`npm install --no-save @resvg/resvg-js\`, then \`node .github/scripts/cover.mjs\`, which writes \`cover.png\` and checks its size (800×534) and weight (150 KB at most).
+- Commit \`docs/cover.svg\` and \`cover.png\`.
+`;
+  }
   return `SDK des intégrations externes Gladys (obligatoire) :
 
 - Tout passe par le SDK officiel [\`${SDK_PACKAGE}\`](${SDK_URL})${sdk ? ` (version du modèle : \`${sdk}\`)` : ''} : ne jamais appeler l'API REST ou la WebSocket de Gladys à la main.
@@ -361,7 +457,29 @@ Image de couverture (obligatoire, ne pas garder celle du modèle) :
 `;
 }
 
-export function claudeObjectiveSection({ displayName, description, spec, sdk }) {
+export function claudeObjectiveSection({ displayName, description, spec, sdk, lang = 'fr' }) {
+  if (lang === 'en') {
+    const specBlock = String(spec ?? '').trim() ? mdFenced(spec) : '_No detailed specification: start from the description._';
+    return `## Objective
+
+This integration is called **${mdInline(displayName)}**. ${mdInline(description.en)}
+
+Specification written when the project was launched:
+
+${specBlock}
+
+${sdkRules(sdk, lang)}
+Rules for this project:
+
+- Keep the structure of the template: \`index.js\`, \`src/\`, \`test/\`.
+- Update \`gladys-assistant-integration.json\` together with the code: \`test/manifest.test.js\` checks that both stay consistent.
+- Do not change \`version\` or \`docker_image\`: the Release workflow takes care of them.
+- Keep \`docs/fr.md\`, \`docs/en.md\`, \`docs/de.md\` and \`docs/es.md\` (300 characters minimum each) and the \`## [Unreleased]\` section of \`CHANGELOG.md\` up to date.
+- Before each push: \`npm run format\`, \`npm run lint\` and \`npm test\`.
+- Work on a branch and push it; never push to the main branch.
+- Do not open a pull request: External Integration Studio opens it (opened by the workflow, its CI would wait for a maintainer's approval).
+`;
+  }
   const specBlock = String(spec ?? '').trim()
     ? mdFenced(spec)
     : '_Pas de cahier des charges détaillé : partir de la description._';
@@ -386,9 +504,12 @@ Règles pour ce projet :
 `;
 }
 
-/** Appends (or replaces) the "## Objectif" section of CLAUDE.md. */
+/**
+ * Appends (or replaces) the "## Objectif" section of CLAUDE.md (« ## Objective »
+ * in English: either one is replaced, whatever the language of the new one).
+ */
 export function claudeMdText(templateClaudeMd, info) {
-  const base = String(templateClaudeMd ?? '# CLAUDE.md\n').replace(/\n## Objectif\n[\s\S]*?(?=\n## |$)/, '\n');
+  const base = String(templateClaudeMd ?? '# CLAUDE.md\n').replace(/\n## Objecti(?:f|ve)\n[\s\S]*?(?=\n## |$)/, '\n');
   return `${base.trimEnd()}\n\n${claudeObjectiveSection(info)}`;
 }
 
@@ -605,14 +726,66 @@ export const ISSUE_CHECKLIST = [
   'Intégration visible dans le store',
 ];
 
-export function issueTitle(displayName) {
-  return `Développement de l'intégration ${displayName}`;
+// The same check-list in English, item for item.
+export const ISSUE_CHECKLIST_EN = [
+  'SDK `@gladysassistant/integration-sdk` on its latest version',
+  'Integration code (devices, configuration) built on the SDK',
+  'Template example code removed',
+  'Scene triggers (`scene_triggers`) specific to the integration, emitted and tested (except types `calendar` and `ai`; optional for types other than `device`)',
+  'Scene actions (`scene_actions`) specific to the integration, tested (except types `calendar` and `ai`; optional for types other than `device`)',
+  'Dashboard widget(s) (`widgets`) specific to the integration, tested (except types `calendar` and `ai`; optional for types other than `device`)',
+  '`transports` (`local` and/or `cloud`) checked',
+  '`countries` declared if the service is limited to some countries (otherwise explained in Claude’s report)',
+  'Every text of the manifest in `en`, `fr`, `de` and `es`',
+  '`SECURITY.md` specific to the integration',
+  'Tests up to date (`npm test`)',
+  '`npm run lint` and `npm run format:check` pass',
+  'Documentation `docs/fr.md`, `docs/en.md`, `docs/de.md`, `docs/es.md`',
+  'Cover image `cover.png` drawn for the integration (`docs/cover.svg`, then `node .github/scripts/cover.mjs`)',
+  '`CHANGELOG.md` up to date',
+  'Pull request merged',
+  'Store check OK',
+  'Release published and ghcr image public',
+  '`gladys-assistant-integration` topic added',
+  'Integration visible in the store',
+];
+
+/** The check-list of the tracking issue in `lang`. */
+export const issueChecklist = (lang = 'fr') => (lang === 'en' ? ISSUE_CHECKLIST_EN : ISSUE_CHECKLIST);
+
+export function issueTitle(displayName, lang = 'fr') {
+  return lang === 'en' ? `${displayName} integration development` : `Développement de l'intégration ${displayName}`;
 }
 
-export function issueBody({ displayName, description, spec, claude, autoFilled }) {
+/** The tracking issue of the launch, whatever the language it was written in. */
+export function isTrackingIssueTitle(title, displayName) {
+  return ['fr', 'en'].some((lang) => title === issueTitle(displayName, lang));
+}
+
+export function issueBody({ displayName, description, spec, claude, autoFilled, lang = 'fr' }) {
   const checklist = autoFilled
-    ? ['Descriptions fr, de et es rédigées dans le manifeste (10 à 100 caractères)', ...ISSUE_CHECKLIST]
-    : ISSUE_CHECKLIST;
+    ? [inLang(lang, 'Descriptions fr, de et es rédigées dans le manifeste (10 à 100 caractères)'), ...issueChecklist(lang)]
+    : issueChecklist(lang);
+  if (lang === 'en') {
+    const intro = claude
+      ? '@claude Develop this Gladys integration with the official SDK `@gladysassistant/integration-sdk`, following the specification below and the rules of `CLAUDE.md` ("Gladys external integrations SDK" section). Work on a branch and push it when the tests pass (do not open a pull request: External Integration Studio opens it), and tick the checklist as you go.\n\n'
+      : '';
+    return `${intro}## Integration
+
+**${mdInline(displayName)}**: ${mdInline(description.en)}
+
+## Specification
+
+${String(spec ?? '').trim() || '_No detailed specification._'}
+
+## Checklist until publication
+
+${checklist.map((item) => `- [ ] ${item}`).join('\n')}
+
+---
+_Issue created by External Integration Studio._
+`;
+  }
   const intro = claude
     ? "@claude Développe cette intégration Gladys avec le SDK officiel `@gladysassistant/integration-sdk`, en suivant le cahier des charges ci-dessous et les règles de `CLAUDE.md` (section « SDK des intégrations externes Gladys »). Travaille sur une branche et pousse-la quand les tests passent (n'ouvre pas de pull request : External Integration Studio l'ouvre), et coche la check-list au fur et à mesure.\n\n"
     : '';
@@ -655,8 +828,12 @@ export function forumDescription(integ) {
   );
 }
 
-/** Home Assistant page of the idea, from the specification written at launch. */
-const haDoc = (integ) => /Documentation Home Assistant : (https:\/\/\S+)/.exec(String(integ.spec ?? ''))?.[1] ?? null;
+/**
+ * Home Assistant page of the idea, from the specification written at launch
+ * (« Documentation Home Assistant : » in French, « Home Assistant documentation: » in English: see autoSpec()).
+ */
+const haDoc = (integ) =>
+  /(?:Documentation Home Assistant :|Home Assistant documentation:) (https:\/\/\S+)/.exec(String(integ.spec ?? ''))?.[1] ?? null;
 const nameOf = (integ) => mdInline(integ.release?.name || integ.displayName);
 const repoLink = (integ) => `[dépôt GitHub](https://github.com/${integ.owner}/${integ.repoName})`;
 /** In a list line: no final period before what follows. */

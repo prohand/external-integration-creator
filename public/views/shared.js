@@ -3,6 +3,7 @@
 // preferences, labels and badges used by several views.
 // -----------------------------------------------------------------------------
 
+import { locale, t, ts } from '../i18n.js';
 import { extLink, h } from '../ui.js';
 
 export const state = {
@@ -44,8 +45,46 @@ export function normalize(value) {
     .toLowerCase();
 }
 
+// Store categories: the server gives their French label (src/categories.js).
+const CATEGORY_LABELS = {
+  climate: t('Chauffage et climatisation'),
+  lighting: t('Éclairage, prises et volets'),
+  energy: t('Énergie'),
+  security: t('Sécurité et caméras'),
+  multimedia: t('Multimédia'),
+  appliances: t('Électroménager et jardin'),
+  environment: t('Météo et environnement'),
+  protocols: t('Protocoles et passerelles'),
+  network: t('Réseau et présence'),
+  notifications: t('Messagerie et notifications'),
+  assistants: t('Assistants vocaux'),
+  services: t('Services et vie quotidienne'),
+  transport: t('Transports'),
+  vehicles: t('Véhicules'),
+  servers: t('Serveurs et informatique'),
+  leisure: t('Loisirs'),
+};
+
 export function categoryLabel(key) {
-  return state.status?.categories.find((c) => c.key === key)?.label ?? key;
+  return CATEGORY_LABELS[key] ?? state.status?.categories.find((c) => c.key === key)?.label ?? key;
+}
+
+// Statuses of the community tracker (written in French there), and the one of the app.
+const STATUS_LABELS = {
+  Libre: t('Libre'),
+  'En cours (dépôt GitHub)': t('En cours (dépôt GitHub)'),
+  'Annoncée sur le forum': t('Annoncée sur le forum'),
+  'Publiée (store)': t('Publiée (store)'),
+  'Native Gladys': t('Native Gladys'),
+  'Hors store, inactive': t('Hors store, inactive'),
+  'Topic store posé, pas encore indexée': t('Topic store posé, pas encore indexée'),
+  'Archivée, dépréciée ou supprimée': t('Archivée, dépréciée ou supprimée'),
+  'Lancée depuis cette appli': t('Lancée depuis cette appli'),
+};
+
+/** A tracker status in the language of the page (an unknown one as it is). */
+export function statusLabel(status) {
+  return STATUS_LABELS[status] ?? status;
 }
 
 // --- shared bits for the next screens ---------------------------------------------
@@ -67,20 +106,20 @@ export function defaultRepoName(name) {
 }
 
 const STEP_LABELS = {
-  todo: 'À faire',
-  running: 'En cours',
-  done: 'Fait',
-  warning: 'Attention',
-  error: 'Erreur',
-  skipped: 'Sautée',
+  todo: t('À faire'),
+  running: t('En cours'),
+  done: t('Fait'),
+  warning: t('Attention'),
+  error: t('Erreur'),
+  skipped: t('Sautée'),
 };
 
 export const OVERALL_LABELS = {
-  running: 'En cours',
-  done: 'Terminé',
-  warning: 'Terminé avec avertissements',
-  error: 'Erreur',
-  todo: 'Incomplet',
+  running: t('En cours'),
+  done: t('Terminé'),
+  warning: t('Terminé avec avertissements'),
+  error: t('Erreur'),
+  todo: t('Incomplet'),
 };
 
 /**
@@ -89,15 +128,15 @@ export const OVERALL_LABELS = {
  */
 export function phaseBadge(integ) {
   const launch = integ.status;
-  if (launch === 'running') return h('span', { class: 'badge st st-running' }, 'Lancement en cours');
-  if (launch === 'error') return h('span', { class: 'badge st st-error' }, 'Erreur au lancement');
+  if (launch === 'running') return h('span', { class: 'badge st st-running' }, t('Lancement en cours'));
+  if (launch === 'error') return h('span', { class: 'badge st st-error' }, t('Erreur au lancement'));
   if (!['done', 'warning'].includes(launch)) return statusBadge(launch, OVERALL_LABELS);
   const publish = integ.publish?.status;
-  if (publish === 'running') return h('span', { class: 'badge st st-running' }, 'Publication en cours');
-  if (publish === 'error') return h('span', { class: 'badge st st-error' }, 'Erreur de publication');
-  if (integ.release) return h('span', { class: 'badge st st-done' }, `Publiée v${integ.release.version}`);
-  if (integ.simulate) return h('span', { class: 'badge st st-done' }, 'Lancement terminé');
-  return h('span', { class: 'badge st st-running', title: 'Lancement terminé ; Claude développe l’intégration, puis vient la publication' }, 'En développement');
+  if (publish === 'running') return h('span', { class: 'badge st st-running' }, t('Publication en cours'));
+  if (publish === 'error') return h('span', { class: 'badge st st-error' }, t('Erreur de publication'));
+  if (integ.release) return h('span', { class: 'badge st st-done' }, t('Publiée v{version}', { version: integ.release.version }));
+  if (integ.simulate) return h('span', { class: 'badge st st-done' }, t('Lancement terminé'));
+  return h('span', { class: 'badge st st-running', title: t('Lancement terminé ; Claude développe l’intégration, puis vient la publication') }, t('En développement'));
 }
 
 export function statusBadge(status, labels = STEP_LABELS) {
@@ -113,7 +152,7 @@ export function debounce(fn, ms) {
 }
 
 export function fmtTime(iso) {
-  return iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+  return iso ? new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
 }
 
 const CHECK_ICONS = { true: '✓', false: '✗', null: '?' };
@@ -127,15 +166,15 @@ export function renderChecks(checks) {
         'li',
         { class: `check check-${c.warn ? 'warn' : c.ok === true ? 'ok' : c.ok === false ? 'ko' : 'unknown'}` },
         h('span', { class: 'check-icon', 'aria-hidden': 'true' }, c.warn ? '!' : CHECK_ICONS[String(c.ok)]),
-        h('strong', {}, c.label),
+        h('strong', {}, ts(c.label)),
         ' ',
-        h('span', {}, c.message),
-        c.link ? [' ', extLink(c.link, 'voir')] : null,
+        h('span', {}, ts(c.message)),
+        c.link ? [' ', extLink(c.link, t('voir'))] : null,
         c.notes?.length
           ? h(
               'ul',
               { class: 'check-notes' },
-              c.notes.map((n) => h('li', { class: 'small' }, n.text, ' ', n.link ? extLink(n.link, 'lire') : null)),
+              c.notes.map((n) => h('li', { class: 'small' }, ts(n.text), ' ', n.link ? extLink(n.link, t('lire')) : null)),
             )
           : null,
       ),

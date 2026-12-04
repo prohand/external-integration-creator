@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { editTopLevel } from './json-edit.js';
+import { msg } from '../i18n.js';
 import {
   DOC_LANGS,
   actionVersions,
@@ -66,16 +67,17 @@ export function renamePackage(text, newName) {
  * @param {object} integ - { owner, repoName, displayName, description, categories, keywords, spec, claude, maxTurns }
  * @param {object} sources - template file contents, by path (null when missing)
  * @param {string} branch - default branch of the new repository
+ * @param {{ lang?: 'fr' | 'en' }} [options] - lang: language of the texts written on GitHub (CLAUDE.md, README)
  * @returns {{ files: Record<string,string>, manifest: object }}
  */
-export function buildFiles(integ, sources, branch) {
+export function buildFiles(integ, sources, branch, { lang = 'fr' } = {}) {
   const { owner, repoName } = integ;
   const repoUrl = `https://github.com/${owner}/${repoName}`;
   const files = {};
 
   // Manifest: name, descriptions, categories, keywords, image, cover.
   const manifestText = sources['gladys-assistant-integration.json'];
-  if (!manifestText) throw new Error('gladys-assistant-integration.json introuvable dans le modèle.');
+  if (!manifestText) throw new Error(msg('gladys-assistant-integration.json introuvable dans le modèle.'));
   const template = JSON.parse(manifestText);
   const image = dockerImage(owner, repoName, template.version);
   files['gladys-assistant-integration.json'] = editTopLevel(
@@ -103,13 +105,15 @@ export function buildFiles(integ, sources, branch) {
   }
 
   const sdk = sdkVersion(sources['package.json']);
-  files['README.md'] = readmeText({ ...integ, repoUrl, image, owner, repo: repoName, sdk });
+  files['README.md'] = readmeText({ ...integ, repoUrl, image, owner, repo: repoName, sdk, lang });
   for (const lang of DOC_LANGS) {
     files[`docs/${lang}.md`] = docText(lang, { ...integ, repoUrl });
   }
   files['SECURITY.md'] = securityText({ ...integ, repoUrl });
   files['CHANGELOG.md'] = changelogText(sources['CHANGELOG.md'], { ...integ, repoUrl, branch });
-  files['CLAUDE.md'] = claudeMdText(sources['CLAUDE.md'], { ...integ, sdk });
+  // README, SECURITY.md and CHANGELOG.md are written in English whatever the setting;
+  // docs/<lang>.md one per language. CLAUDE.md follows the GitHub language.
+  files['CLAUDE.md'] = claudeMdText(sources['CLAUDE.md'], { ...integ, sdk, lang });
   // Claude draws docs/cover.svg; this script turns it into cover.png.
   files['.github/scripts/cover.mjs'] = coverScriptText();
 

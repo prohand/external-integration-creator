@@ -6,6 +6,7 @@
 // -----------------------------------------------------------------------------
 
 import { withSource } from '../github.js';
+import { msg } from '../i18n.js';
 import { log } from '../log.js';
 import { devSnapshot, ensureBranchCi } from './dev.js';
 
@@ -81,7 +82,7 @@ export class DevMonitor {
   /** Polls now (one poll at a time per integration). */
   poll(id) {
     if (this.running.has(id)) return this.running.get(id);
-    const promise = withSource('page Développement ouverte', () => this.#poll(id)).finally(() => this.running.delete(id));
+    const promise = withSource(msg('page Développement ouverte'), () => this.#poll(id)).finally(() => this.running.delete(id));
     this.running.set(id, promise);
     return promise;
   }
@@ -103,13 +104,13 @@ export class DevMonitor {
           snap.activity.unshift({
             t: new Date().toISOString(),
             kind: 'ci',
-            text: `CI lancée sur ${snap.branch} (${snap.ci.headSha.slice(0, 7)})`,
+            text: msg('CI lancée sur {branch} ({sha})', { branch: snap.branch, sha: snap.ci.headSha.slice(0, 7) }),
             url: null,
           });
         }
       }
     } catch (err) {
-      log.warn(`Suivi du développement ${id} : ${err.message}`);
+      log.warn(msg('Suivi du développement {id} : {error}', { id, error: err.message }));
       this.hub.publish(devChannel(id), 'dev-error', { message: err.message, at: new Date().toISOString() });
       return this.last.get(id)?.snap ?? null;
     }

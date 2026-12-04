@@ -5,16 +5,17 @@
 
 import { api, h, isLoggedOut } from '../ui.js';
 import { state } from './shared.js';
+import { t, ts } from '../i18n.js';
 
 const NAMES = { github: 'GitHub', claude: 'Claude' };
 const STATUS_TEXT = {
-  operational: 'normal',
-  under_maintenance: 'maintenance',
-  incident: 'incident en cours',
-  degraded_performance: 'ralenti',
-  partial_outage: 'panne partielle',
-  major_outage: 'panne',
-  unknown: 'état inconnu',
+  operational: t('normal'),
+  under_maintenance: t('maintenance'),
+  incident: t('incident en cours'),
+  degraded_performance: t('ralenti'),
+  partial_outage: t('panne partielle'),
+  major_outage: t('panne'),
+  unknown: t('état inconnu'),
 };
 const TONE = {
   operational: 'ok',
@@ -33,7 +34,7 @@ let timer = null;
 export function serviceProblem(key) {
   const s = state.services?.[key];
   if (!s || ['operational', 'unknown'].includes(s.level)) return null;
-  const broken = s.components.filter((c) => c.status !== 'operational').map((c) => `${c.name} : ${STATUS_TEXT[c.status] ?? c.status}`);
+  const broken = s.components.filter((c) => c.status !== 'operational').map((c) => t('{name} : {status}', { name: c.name, status: STATUS_TEXT[c.status] ?? c.status }));
   return {
     name: NAMES[key],
     level: s.level,
@@ -63,10 +64,12 @@ function render() {
       const one = s[key];
       const problem = serviceProblem(key);
       const title = one.level === 'unknown'
-        ? `${NAMES[key]} : page d’état injoignable${one.error ? ` (${one.error})` : ''}`
+        ? one.error
+          ? t('{name} : page d’état injoignable ({error})', { name: NAMES[key], error: ts(one.error) })
+          : t('{name} : page d’état injoignable', { name: NAMES[key] })
         : problem
-          ? `${NAMES[key]} : ${problem.details || problem.text}. Cliquez pour voir la page d’état.`
-          : `${NAMES[key]} : tout fonctionne (${one.components.map((c) => c.name).join(', ')}).`;
+          ? t('{name} : {details}. Cliquez pour voir la page d’état.', { name: NAMES[key], details: problem.details || problem.text })
+          : t('{name} : tout fonctionne ({components}).', { name: NAMES[key], components: one.components.map((c) => c.name).join(', ') });
       return h('a', { class: `service service-${TONE[one.level]}`, href: problem?.url ?? one.url, target: '_blank', rel: 'noopener noreferrer', title },
         h('span', { class: 'service-dot', 'aria-hidden': 'true' }),
         h('span', { class: 'service-name' }, NAMES[key]),

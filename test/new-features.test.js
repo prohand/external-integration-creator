@@ -267,6 +267,25 @@ test('push: devices subscribe, get the alerts of their integrations, and leave w
   }
 });
 
+test('push: each device gets the notification in the language of its subscription (French by default)', async () => {
+  const state = { push: {}, secrets: {} };
+  const db = { state, update: async (fn) => fn(state) };
+  const sent = [];
+  const push = new Push({ db, subject: 'https://example.org', fetch: async (url, init) => (sent.push({ url, init }), new Response(null, { status: 201 })) });
+  const fr = fakeBrowser('https://fcm.googleapis.com/fcm/send/fr');
+  const en = fakeBrowser('https://fcm.googleapis.com/fcm/send/en');
+  const old = fakeBrowser('https://fcm.googleapis.com/fcm/send/old');
+  await push.subscribe('u1', fr.subscription, 'Phone');
+  await push.subscribe('u1', en.subscription, 'Laptop', 'en');
+  await push.subscribe('u1', old.subscription, 'Tablet');
+  delete state.push.subscriptions.find((s) => s.endpoint === old.subscription.endpoint).lang; // made before the language was kept
+  const title = 'Le forum refuse la clé (réponse 403).'; // a server text (msg()), of public/locales/en/server-core.js
+  assert.equal(await push.notify(['u1'], { title, body: 'Texte sans traduction', url: '#/' }), 3);
+  const got = (browser) => JSON.parse(browser.open(sent.find((s) => s.url === browser.subscription.endpoint).init.body));
+  assert.deepEqual([got(fr).title, got(en).title, got(old).title], [title, 'The forum refuses the key (response 403).', title]);
+  assert.equal(got(en).body, 'Texte sans traduction', 'an unknown text is sent as it is');
+});
+
 // --- planned batches ------------------------------------------------------------------
 
 test('a planned batch: checked and saved now, launched at its time; « Lancer maintenant », « Annuler »', async () => {

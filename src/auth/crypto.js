@@ -4,6 +4,7 @@
 // -----------------------------------------------------------------------------
 
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { msg } from '../i18n.js';
 
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 256;
@@ -72,12 +73,12 @@ export function verifyPassword(password, stored) {
 /** Returns an error message, or null when the password is acceptable. */
 export function passwordProblem(password, username = '') {
   const value = String(password ?? '');
-  if (value.length < MIN_PASSWORD_LENGTH) return `Mot de passe trop court : ${MIN_PASSWORD_LENGTH} caractères minimum.`;
-  if (value.length > MAX_PASSWORD_LENGTH) return `Mot de passe trop long : ${MAX_PASSWORD_LENGTH} caractères maximum.`;
+  if (value.length < MIN_PASSWORD_LENGTH) return msg('Mot de passe trop court : {n} caractères minimum.', { n: MIN_PASSWORD_LENGTH });
+  if (value.length > MAX_PASSWORD_LENGTH) return msg('Mot de passe trop long : {n} caractères maximum.', { n: MAX_PASSWORD_LENGTH });
   if (username && value.toLowerCase().includes(String(username).toLowerCase())) {
-    return 'Le mot de passe ne doit pas contenir le nom d’utilisateur.';
+    return msg('Le mot de passe ne doit pas contenir le nom d’utilisateur.');
   }
-  if (new Set(value).size < 5) return 'Mot de passe trop simple (trop de caractères répétés).';
+  if (new Set(value).size < 5) return msg('Mot de passe trop simple (trop de caractères répétés).');
   return null;
 }
 

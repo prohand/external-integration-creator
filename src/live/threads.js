@@ -12,6 +12,7 @@
 // -----------------------------------------------------------------------------
 
 import { withSource } from '../github.js';
+import { msg } from '../i18n.js';
 import { log } from '../log.js';
 import { createdSince } from './inbox.js';
 
@@ -67,7 +68,7 @@ export class ThreadWatcher {
   /** One pass over every repository (one pass at a time). */
   checkAll() {
     if (this.running) return this.running;
-    this.running = withSource('suivi des issues et PR', async () => {
+    this.running = withSource(msg('suivi des issues et PR'), async () => {
       const started = Date.now();
       // Few GitHub calls left: wait for the reset (what a person clicks goes first).
       const list = this.targets().filter((integ) => this.ghFor(integ).token && !this.ghFor(integ).lowQuota?.());
@@ -82,8 +83,8 @@ export class ThreadWatcher {
           try {
             await this.check(integ);
           } catch (err) {
-            log.warn(`Suivi des issues et PR de ${integ.owner}/${integ.repoName} : ${err.message}`);
-            if (err.status === 404) await this.save(integ.id, { watchStopped: 'Dépôt introuvable' });
+            log.warn(msg('Suivi des issues et PR de {repo} : {error}', { repo: `${integ.owner}/${integ.repoName}`, error: err.message }));
+            if (err.status === 404) await this.save(integ.id, { watchStopped: msg('Dépôt introuvable') });
             continue; // its date is not moved: looked at again from the same point
           }
         }
@@ -128,7 +129,7 @@ export class ThreadWatcher {
         }
         found.set(gh, repos);
       } catch (err) {
-        log.warn(`Recherche des nouvelles issues et pull requests : ${err.message} (lecture dépôt par dépôt)`);
+        log.warn(msg('Recherche des nouvelles issues et pull requests : {error} (lecture dépôt par dépôt)', { error: err.message }));
         found.set(gh, null);
       }
     }
@@ -156,7 +157,11 @@ export class ThreadWatcher {
       for (const item of fresh) {
         await gh.graphql(SUBSCRIBE, { id: item.node_id }); // stops here on error: retried next pass
         upTo = item.number;
-        log.info(`Abonné à ${item.pull_request ? 'la pull request' : 'l’issue'} #${item.number} de ${integ.owner}/${integ.repoName}`);
+        log.info(
+          item.pull_request
+            ? msg('Abonné à la pull request #{number} de {repo}', { number: item.number, repo: `${integ.owner}/${integ.repoName}` })
+            : msg('Abonné à l’issue #{number} de {repo}', { number: item.number, repo: `${integ.owner}/${integ.repoName}` }),
+        );
       }
     } finally {
       // What was subscribed before an error is kept.

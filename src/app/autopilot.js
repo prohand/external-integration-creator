@@ -8,6 +8,7 @@ import { AutoPilot, MAX_FIX_REQUESTS } from '../live/autopilot.js';
 import { featuresPending } from '../live/features.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
 import { registerAuthRoutes } from '../auth/routes.js';
+import { msg } from '../i18n.js';
 import { ApiError } from '../web.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
@@ -52,8 +53,8 @@ export function installAutopilot(app) {
   // duplicate does not come back by mistake), an explicit import takes it back.
   router.delete('/api/launches/:id', async ({ params, auth: who }) => {
     const integ = runner.find(params.id);
-    if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
-    if (publisher.active.has(integ.id)) throw new ApiError(409, 'Publication en cours : attendez la fin.');
+    if (runner.active.has(integ.id)) throw new ApiError(409, msg('Lancement en cours : attendez la fin.'));
+    if (publisher.active.has(integ.id)) throw new ApiError(409, msg('Publication en cours : attendez la fin.'));
     const real = !integ.simulate && integ.repoCreated;
     // GitHub out of reach (limit…): taken as still there, remembered as removed (harmless).
     const kept = real && !(await repoGone(integ).catch(() => false));
@@ -67,7 +68,10 @@ export function installAutopilot(app) {
     threadsCache.clear();
     importCache.clear();
     if (real && !who.virtual) {
-      await auth.audit(kept ? `Intégration retirée de la liste (dépôt ${full} gardé sur GitHub)` : `Intégration oubliée (dépôt ${full} supprimé)`, {
+      const action = kept
+        ? msg('Intégration retirée de la liste (dépôt {repo} gardé sur GitHub)', { repo: full })
+        : msg('Intégration oubliée (dépôt {repo} supprimé)', { repo: full });
+      await auth.audit(action, {
         actor: who.user.username,
       });
     }

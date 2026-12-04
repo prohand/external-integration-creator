@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { Cache } from '../cache.js';
 import { subscriptionOf } from '../claude-subscriptions.js';
 import { withSource } from '../github.js';
+import { inLang, msg } from '../i18n.js';
 import { log } from '../log.js';
 import { claudeMdWithFeatures, featuresRequestText } from '../launch/texts.js';
 import { MISS_MS, claudeRunsOf } from '../live/dev.js';
@@ -20,6 +21,8 @@ import { ApiError } from '../web.js';
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installFeatures(app) {
   const { alertOutcome, alertQuotas, alertTokens, announceUpdateBatches, config, db, ghFor, groupUpdates, openClaudePr, postClaudeMessage, publisher, realInteg, resolveOwner, router, runner, startPublication } = app;
+  // Language of the texts written on GitHub (Réglages), read when the text is written.
+  const githubLang = () => (db.state.settings?.githubLang === 'en' ? 'en' : 'fr');
 
   // --- scene triggers, scene actions and widgets (« Mes intégrations ») ---
   // Read from each repository's manifest (Claude's open pull request first).
@@ -71,8 +74,8 @@ export function installFeatures(app) {
       if (runner.active.has(integ.id)) continue; // launch running: claude.yml is being written
       let issue = null;
       if (claude && !integ.issueNumber) {
-        issue = await trackingIssue(gh, integ.owner, integ.repoName).catch((err) => {
-          log.warn(`${integ.owner}/${integ.repoName} : issue de suivi non créée (${err.message})`);
+        issue = await trackingIssue(gh, integ.owner, integ.repoName, { lang: githubLang() }).catch((err) => {
+          log.warn(msg('{repo} : issue de suivi non créée ({error})', { repo: `${integ.owner}/${integ.repoName}`, error: err.message }));
           return null;
         });
       }
@@ -84,7 +87,7 @@ export function installFeatures(app) {
         }
       });
       Object.assign(integ, { claude, ...(issue ? { issueNumber: issue.number } : {}) });
-      log.info(`${integ.owner}/${integ.repoName} : ${claude ? 'claude.yml trouvé, Claude activé' : 'plus de claude.yml, Claude désactivé'}`);
+      log.info(claude ? msg('{repo} : claude.yml trouvé, Claude activé', { repo: `${integ.owner}/${integ.repoName}` }) : msg('{repo} : plus de claude.yml, Claude désactivé', { repo: `${integ.owner}/${integ.repoName}` }));
     }
   }
   /** GitHub answers 404 for the repository of `integ`: deleted (or no longer reachable with the token). */
@@ -130,7 +133,7 @@ export function installFeatures(app) {
       await writeFile(tmp, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
       await rename(tmp, featuresFile);
     } catch (err) {
-      log.warn(`Cache de Mes intégrations non enregistré : ${err.message}`);
+      log.warn(msg('Cache de Mes intégrations non enregistré : {error}', { error: err.message }));
     }
   }
 
@@ -154,7 +157,7 @@ export function installFeatures(app) {
     const unchanged = new Set();
     for (const [gh, group] of byClient) {
       if (!gh.token) continue;
-      const pushed = await withSource('Mes intégrations', () => gh.reposPushedAt(group.map((i) => ({ owner: i.owner, repo: i.repoName })))).catch(() => []);
+      const pushed = await withSource(msg('Mes intégrations'), () => gh.reposPushedAt(group.map((i) => ({ owner: i.owner, repo: i.repoName })))).catch(() => []);
       group.forEach((integ, n) => {
         const kept = featuresCache.peek(`features:${integ.id}`);
         if (pushed[n] !== undefined && pushed[n] < Date.parse(kept.value.checkedAt) - CLOCK_SLACK_MS) {
@@ -179,15 +182,15 @@ export function installFeatures(app) {
       if (Date.now() - saved > 30_000) {
         await saveFeatures();
         saved = Date.now();
-        log.info(`Mes intégrations : ${Math.min(at + READ_PACK, stale.length)} / ${stale.length} dépôts lus`);
+        log.info(msg('Mes intégrations : {done} / {total} dépôts lus', { done: Math.min(at + READ_PACK, stale.length), total: stale.length }));
       }
     }
     await saveFeatures();
-    if (stale.length > READ_PACK) log.info(`Mes intégrations : ${stale.length} dépôts lus en ${Math.round((Date.now() - started) / 1000)} s`);
+    if (stale.length > READ_PACK) log.info(msg('Mes intégrations : {total} dépôts lus en {seconds} s', { total: stale.length, seconds: Math.round((Date.now() - started) / 1000) }));
   }
 
   async function readPack(pack, force) {
-    const manifests = await withSource('Mes intégrations', () => baseManifests(pack));
+    const manifests = await withSource(msg('Mes intégrations'), () => baseManifests(pack));
     const queue = pack.map((i) => i.id);
     const worker = async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
@@ -203,13 +206,13 @@ export function installFeatures(app) {
             // Only for something not found (404, or no manifest): no extra call when GitHub fails (rate limit…).
             const notFound = !err.status || err.status === 404;
             const gone = notFound && !ghFor(integ.launchedBy?.id).lowQuota() ? await repoGone(integ).catch(() => false) : false;
-            readErrors.set(id, { error: gone ? 'Dépôt introuvable sur GitHub (supprimé ?).' : err.message, gone });
+            readErrors.set(id, { error: gone ? msg('Dépôt introuvable sur GitHub (supprimé ?).') : err.message, gone });
           }
         }
         if (readJob) readJob.done += 1;
       }
     };
-    await withSource('Mes intégrations', () => Promise.all(Array.from({ length: 4 }, worker)));
+    await withSource(msg('Mes intégrations'), () => Promise.all(Array.from({ length: 4 }, worker)));
   }
 
   /** Starts a read of what is not fresh (everything with `force`), unless one runs. */
@@ -220,7 +223,7 @@ export function installFeatures(app) {
     if (!stale.length) return null;
     const job = { done: 0, total: stale.length };
     job.promise = readAll(stale, force)
-      .catch((err) => log.warn(`Lecture de Mes intégrations interrompue : ${err.message}`))
+      .catch((err) => log.warn(msg('Lecture de Mes intégrations interrompue : {error}', { error: err.message })))
       .finally(() => {
         if (readJob === job) readJob = null;
       });
@@ -267,44 +270,45 @@ export function installFeatures(app) {
   router.post('/api/launches/:id/features/request', ({ params }) => sendFeaturesRequest(realInteg(params.id)));
 
   // Not « en cours » in the text: the queue would take it for « try again later ».
-  const FIRST_DEV = 'Premier développement pas encore publié : Claude ajoute déjà déclencheurs, actions, widgets et langues (voir « Suivi »).';
+  const FIRST_DEV = msg('Premier développement pas encore publié : Claude ajoute déjà déclencheurs, actions, widgets et langues (voir « Suivi »).');
   const firstDevelopment = (integ) => !integ.release && !integ.imported;
 
   async function sendFeaturesRequest(integ) {
-    if (!integ.claude) throw new ApiError(409, 'Claude n’est pas activé sur ce dépôt (pas de claude.yml).');
+    if (!integ.claude) throw new ApiError(409, msg('Claude n’est pas activé sur ce dépôt (pas de claude.yml).'));
     // Launched here, not published: the first development already asks for them (no second request).
     if (firstDevelopment(integ)) throw new ApiError(409, FIRST_DEV);
-    if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
-    if (publisher.active.has(integ.id)) throw new ApiError(409, 'Publication en cours : attendez la fin.');
+    if (runner.active.has(integ.id)) throw new ApiError(409, msg('Lancement en cours : attendez la fin.'));
+    if (publisher.active.has(integ.id)) throw new ApiError(409, msg('Publication en cours : attendez la fin.'));
     const gh = ghFor(integ.launchedBy?.id);
     const repo = `/repos/${integ.owner}/${integ.repoName}`;
     // A second message while Claude works would start a second run on the same subscription.
     const [lastRun] = await claudeRunsOf(gh, integ).catch(() => []);
-    if (lastRun && lastRun.status !== 'completed') throw new ApiError(409, 'Claude travaille déjà sur ce dépôt : attendez la fin.');
+    if (lastRun && lastRun.status !== 'completed') throw new ApiError(409, msg('Claude travaille déjà sur ce dépôt : attendez la fin.'));
     const { value } = await featuresOf(integ, { force: true });
-    if (!value.missing.length) throw new ApiError(409, 'Rien ne manque : déclencheurs, actions de scène, widgets et traductions sont déjà là.');
+    if (!value.missing.length) throw new ApiError(409, msg('Rien ne manque : déclencheurs, actions de scène, widgets et traductions sont déjà là.'));
     if (config.dryRun) return { simulated: true, missing: value.missing };
     const branch = integ.defaultBranch || 'main';
+    const lang = githubLang();
     let claudeMd;
     try {
       const { status, data } = await gh.request('GET', `${repo}/contents/CLAUDE.md?ref=${encodeURIComponent(branch)}`, { allow: [404] });
       const current = status === 404 ? '# CLAUDE.md\n' : Buffer.from(data.content ?? '', 'base64').toString('utf8');
-      const next = claudeMdWithFeatures(current);
+      const next = claudeMdWithFeatures(current, lang);
       if (next === null) {
-        claudeMd = 'CLAUDE.md déjà à jour';
+        claudeMd = msg('CLAUDE.md déjà à jour');
       } else {
         await gh.put(`${repo}/contents/CLAUDE.md`, {
-          message: 'docs(claude): déclencheurs, actions de scène et widgets obligatoires',
+          message: inLang(lang, 'docs(claude): déclencheurs, actions de scène et widgets obligatoires'),
           content: Buffer.from(next).toString('base64'),
           ...(status === 404 ? {} : { sha: data.sha }),
           branch,
         });
-        claudeMd = 'CLAUDE.md mis à jour';
+        claudeMd = msg('CLAUDE.md mis à jour');
       }
     } catch (err) {
-      claudeMd = `CLAUDE.md non mis à jour : ${err.message}`;
+      claudeMd = msg('CLAUDE.md non mis à jour : {error}', { error: err.message });
     }
-    const posted = await postClaudeMessage(integ, featuresRequestText(value.missing));
+    const posted = await postClaudeMessage(integ, featuresRequestText(value.missing, lang));
     const request = { at: new Date().toISOString(), url: posted.url ?? null, missing: value.missing };
     await db.update((s) => {
       const target = s.integrations.find((i) => i.id === integ.id);
@@ -329,12 +333,19 @@ export function installFeatures(app) {
 
   router.post('/api/features/queue', async ({ body }) => {
     const ids = Array.isArray(body?.ids) ? body.ids.map(String).slice(0, 100) : [];
-    if (!ids.length) throw new ApiError(400, 'Aucune intégration choisie.');
+    if (!ids.length) throw new ApiError(400, msg('Aucune intégration choisie.'));
     const list = ids.map((id) => realInteg(id));
     const off = list.find((i) => !i.claude);
-    if (off) throw new ApiError(409, `Claude n’est pas activé sur « ${off.displayName} » (pas de claude.yml).`);
+    if (off) throw new ApiError(409, msg('Claude n’est pas activé sur « {name} » (pas de claude.yml).', { name: off.displayName }));
     const first = list.find(firstDevelopment);
-    if (first) throw new ApiError(409, `« ${first.displayName} » : ${FIRST_DEV.charAt(0).toLowerCase()}${FIRST_DEV.slice(1)}`);
+    if (first) {
+      throw new ApiError(
+        409,
+        msg('« {name} » : premier développement pas encore publié : Claude ajoute déjà déclencheurs, actions, widgets et langues (voir « Suivi »).', {
+          name: first.displayName,
+        }),
+      );
+    }
     if (config.dryRun) return { simulated: true, queued: list.length };
     const at = new Date().toISOString();
     await groupUpdates(list.map((i) => i.id));
@@ -378,7 +389,7 @@ export function installFeatures(app) {
           delete target.featuresQueued;
           target.featuresQueueError = { at: new Date().toISOString(), message: err.message };
         });
-        log.warn(`File « Demander à Claude » (${next.owner}/${next.repoName}) : ${err.message}`);
+        log.warn(msg('File « Demander à Claude » ({repo}) : {error}', { repo: `${next.owner}/${next.repoName}`, error: err.message }));
       }
     }
   }
@@ -393,7 +404,7 @@ export function installFeatures(app) {
   const finishing = new Set(); // one « Terminer » at a time per integration (button, follow-up, autopilot)
 
   async function finishFeaturesOf(integ, { merge, follow }) {
-    if (finishing.has(integ.id)) return finishView(integ) ?? { outcome: 'busy', text: 'Déjà en cours.' };
+    if (finishing.has(integ.id)) return finishView(integ) ?? { outcome: 'busy', text: msg('Déjà en cours.') };
     finishing.add(integ.id);
     try {
       return await finishStep(integ, { merge, follow });
@@ -404,13 +415,15 @@ export function installFeatures(app) {
 
   async function finishStep(integ, { merge, follow }) {
     let result;
+    const lang = githubLang();
     try {
       result = await finishFeatures(ghFor(integ.launchedBy?.id), integ, {
         merge,
+        lang,
         publishing: publisher.active.has(integ.id),
         actions: {
           openPr: (target, branch) =>
-            openClaudePr(target, { branch }, `${target.displayName} : déclencheurs, actions de scène, widgets et langues`),
+            openClaudePr(target, { branch }, inLang(lang, '{name} : déclencheurs, actions de scène, widgets et langues', { name: target.displayName })),
           askClaude: (target, text, opts) => postClaudeMessage(target, text, opts),
           cleanBranches: (target) => app.cleanClaudeBranches(target),
           startPublication,
@@ -441,8 +454,8 @@ export function installFeatures(app) {
     running: null,
     queueing: null,
     queue() {
-      this.queueing ??= withSource('file « Demander à Claude »', processFeaturesQueue)
-        .catch((err) => log.warn(`File « Demander à Claude » : ${err.message}`))
+      this.queueing ??= withSource(msg('file « Demander à Claude »'), processFeaturesQueue)
+        .catch((err) => log.warn(msg('File « Demander à Claude » : {error}', { error: err.message })))
         .finally(() => {
           this.queueing = null;
         });
@@ -470,8 +483,8 @@ export function installFeatures(app) {
         alertQuotas().catch(() => {}),
         alertTokens().catch(() => {}),
         this.queue(),
-        withSource('suivi « Terminer »', () => this.follow().then(() => announceUpdateBatches()))
-          .catch((err) => log.warn(`Suivi « Terminer » : ${err.message}`)),
+        withSource(msg('suivi « Terminer »'), () => this.follow().then(() => announceUpdateBatches()))
+          .catch((err) => log.warn(msg('Suivi « Terminer » : {error}', { error: err.message }))),
       ]).finally(() => {
         this.running = null;
       });
@@ -491,7 +504,7 @@ export function installFeatures(app) {
   // « Terminer » in batch: the updates are grouped (one forum message once they are all out).
   router.post('/api/features/finish', async ({ body }) => {
     const ids = Array.isArray(body?.ids) ? body.ids.map(String).slice(0, 100) : [];
-    if (!ids.length) throw new ApiError(400, 'Aucune intégration choisie.');
+    if (!ids.length) throw new ApiError(400, msg('Aucune intégration choisie.'));
     const list = ids.map((id) => realInteg(id, { needIssue: false }));
     if (config.dryRun) return { simulated: true };
     await groupUpdates(list.map((i) => i.id));
@@ -499,7 +512,7 @@ export function installFeatures(app) {
     for (const id of ids) {
       const integ = db.read().integrations.find((i) => i.id === id);
       if (runner.active.has(id)) {
-        results.push({ id, displayName: integ.displayName, outcome: 'error', text: 'Lancement en cours : attendez la fin.' });
+        results.push({ id, displayName: integ.displayName, outcome: 'error', text: msg('Lancement en cours : attendez la fin.') });
         continue;
       }
       const done = await finishFeaturesOf(integ, { merge: true, follow: true });
@@ -510,7 +523,7 @@ export function installFeatures(app) {
 
   router.post('/api/launches/:id/features/finish', async ({ params }) => {
     const integ = realInteg(params.id, { needIssue: false });
-    if (runner.active.has(integ.id)) throw new ApiError(409, 'Lancement en cours : attendez la fin.');
+    if (runner.active.has(integ.id)) throw new ApiError(409, msg('Lancement en cours : attendez la fin.'));
     if (config.dryRun) return { simulated: true };
     const done = await finishFeaturesOf(integ, { merge: true, follow: true });
     if (done.outcome === 'error') throw new ApiError(502, done.message);

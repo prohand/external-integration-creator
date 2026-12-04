@@ -6,11 +6,12 @@ import { api, emptyState, errorBox, extLink, formatDate, h, icon, loading, navId
 import { fmtTime, normalize } from './shared.js';
 import { mine } from './mine-list.js';
 import { loadInvitations, showMine } from './mine.js';
+import { t, tn, tParts, ts } from '../i18n.js';
 
 const IMPORT_TABS = {
-  owner: { label: 'Mon compte', path: 'import/candidates' },
-  shared: { label: 'Avec mes droits', path: 'import/candidates?scope=shared' },
-  invites: { label: 'Invitations', path: 'import/invitations' },
+  owner: { label: t('Mon compte'), path: 'import/candidates' },
+  shared: { label: t('Avec mes droits'), path: 'import/candidates?scope=shared' },
+  invites: { label: t('Invitations'), path: 'import/invitations' },
 };
 
 /** Closes the panel. `focusBack`: closed by the user, the focus goes back to « Importer ». */
@@ -68,8 +69,8 @@ export function showImport(tab) {
   const trigger = document.getElementById('import-button');
   trigger?.setAttribute('aria-expanded', 'true');
   const body = h('div', { class: 'drawer-body', role: 'tabpanel' });
-  const tabButtons = Object.entries(IMPORT_TABS).map(([key, t]) =>
-    h('button', { type: 'button', role: 'tab', class: 'import-tab', dataset: { tab: key }, onclick: () => select(key) }, h('span', {}, t.label), h('span', { class: 'tab-count' })),
+  const tabButtons = Object.entries(IMPORT_TABS).map(([key, info]) =>
+    h('button', { type: 'button', role: 'tab', class: 'import-tab', dataset: { tab: key }, onclick: () => select(key) }, h('span', {}, info.label), h('span', { class: 'tab-count' })),
   );
   const select = (key) => {
     mine.importTab = key;
@@ -87,9 +88,9 @@ export function showImport(tab) {
         'div',
         { class: 'drawer-head' },
         h('div', { class: 'import-head' },
-          h('h2', { id: 'import-title' }, 'Importer des dépôts'),
-          h('button', { class: 'button small icon-button', type: 'button', 'aria-label': 'Fermer', onclick: closeByUser }, icon('close'))),
-        h('p', { class: 'muted small' }, 'Intégrations Gladys pas encore suivies ici. Après l’import : Demander à Claude, Terminer, publication et forum.'),
+          h('h2', { id: 'import-title' }, t('Importer des dépôts')),
+          h('button', { class: 'button small icon-button', type: 'button', 'aria-label': t('Fermer'), onclick: closeByUser }, icon('close'))),
+        h('p', { class: 'muted small' }, t('Intégrations Gladys pas encore suivies ici. Après l’import : Demander à Claude, Terminer, publication et forum.')),
         h('div', { class: 'import-tabs', role: 'tablist' }, tabButtons),
       ),
       body,
@@ -108,12 +109,12 @@ export function showImport(tab) {
 }
 
 function setTabCount(tabButtons, key, n) {
-  const b = tabButtons.find((t) => t.dataset.tab === key);
+  const b = tabButtons.find((button) => button.dataset.tab === key);
   if (b) b.querySelector('.tab-count').textContent = n ? String(n) : '';
 }
 
 async function renderImportTab(key, body, tabButtons, { refresh = false } = {}) {
-  body.replaceChildren(loading(key === 'invites' ? 'Lecture des invitations GitHub…' : 'Recherche des intégrations Gladys sur GitHub…'));
+  body.replaceChildren(loading(key === 'invites' ? t('Lecture des invitations GitHub…') : t('Recherche des intégrations Gladys sur GitHub…')));
   let found;
   try {
     const path = IMPORT_TABS[key].path;
@@ -135,43 +136,48 @@ async function renderImportTab(key, body, tabButtons, { refresh = false } = {}) 
 /** Invitations to collaborate: accepted one by one or all at once; the repositories then show in « Avec mes droits ». */
 function invitationsView(invitations, reload) {
   const intro = h('p', { class: 'muted small' },
-    'Invitations à collaborer en attente sur GitHub (les dépôts gladys-… en premier). Une fois acceptées, les intégrations apparaissent dans l’onglet « Avec mes droits ».');
-  if (!invitations.length) return h('div', {}, intro, emptyState('inbox', 'Aucune invitation en attente'));
+    t('Invitations à collaborer en attente sur GitHub (les dépôts gladys-… en premier). Une fois acceptées, les intégrations apparaissent dans l’onglet « Avec mes droits ».'));
+  if (!invitations.length) return h('div', {}, intro, emptyState('inbox', t('Aucune invitation en attente')));
   const accept = async (inv, button) => {
     button.disabled = true;
-    button.textContent = 'Acceptation…';
+    button.textContent = t('Acceptation…');
     try {
       await api(`import/invitations/${inv.id}/accept`, { method: 'POST' });
       return true;
     } catch (err) {
-      notifyError(`${inv.repo} : ${err.message}`);
+      notifyError(t('{repo} : {message}', { repo: inv.repo, message: err.message }));
       button.disabled = false;
-      button.textContent = 'Accepter';
+      button.textContent = t('Accepter');
       return false;
     }
   };
   const rows = invitations.map((inv) => {
-    const button = h('button', { class: 'button small', type: 'button', disabled: inv.expired }, inv.expired ? 'Expirée' : 'Accepter');
+    const button = h('button', { class: 'button small', type: 'button', disabled: inv.expired }, inv.expired ? t('Expirée') : t('Accepter'));
     button.addEventListener('click', async () => {
       if (await accept(inv, button)) {
-        notify(`Invitation acceptée : ${inv.repo}`, { tone: 'ok' });
+        notify(t('Invitation acceptée : {repo}', { repo: inv.repo }), { tone: 'ok' });
         reload();
         loadInvitations();
       }
     });
-    const rights = inv.permissions ? ` · droit ${inv.permissions}` : '';
+    const rights = inv.permissions ? ` · ${t('droit {permission}', { permission: inv.permissions })}` : '';
     return {
       inv,
       button,
       el: h('li', { class: 'invite' },
-        h('div', {}, h('strong', {}, inv.repo), inv.gladys ? null : h('span', { class: 'badge' }, 'pas gladys-…'),
-          h('div', { class: 'muted small' }, `${inv.inviter ? `invité par ${inv.inviter}` : 'invitation'}${rights}${inv.private ? ' · privé' : ''}${inv.createdAt ? ` · le ${formatDate(inv.createdAt)}` : ''}`)),
-        h('div', { class: 'invite-actions' }, inv.url ? extLink(inv.url, 'Voir') : null, button)),
+        h('div', {}, h('strong', {}, inv.repo), inv.gladys ? null : h('span', { class: 'badge' }, t('pas gladys-…')),
+          h('div', { class: 'muted small' }, [
+            inv.inviter ? t('invité par {name}', { name: inv.inviter }) : t('invitation'),
+            rights,
+            inv.private ? ` · ${t('privé')}` : '',
+            inv.createdAt ? ` · ${t('le {date}', { date: formatDate(inv.createdAt) })}` : '',
+          ].join(''))),
+        h('div', { class: 'invite-actions' }, inv.url ? extLink(inv.url, t('Voir')) : null, button)),
     };
   });
   const open = rows.filter((r) => !r.inv.expired && r.inv.gladys);
   const all = open.length > 1
-    ? h('button', { class: 'button button-primary', type: 'button' }, icon('download'), `Accepter les ${open.length} invitations gladys-…`)
+    ? h('button', { class: 'button button-primary', type: 'button' }, icon('download'), t('Accepter les {n} invitations gladys-…', { n: open.length }))
     : null;
   all?.addEventListener('click', async () => {
     all.disabled = true;
@@ -179,10 +185,10 @@ function invitationsView(invitations, reload) {
     for (const [i, r] of open.entries()) {
       // A short pause between two accepts: GitHub limits writes close together.
       if (i) await new Promise((resolve) => setTimeout(resolve, 1500));
-      all.textContent = `Acceptation ${i + 1} / ${open.length}…`;
+      all.textContent = t('Acceptation {done} / {total}…', { done: i + 1, total: open.length });
       if (await accept(r.inv, r.button)) ok += 1;
     }
-    notify(`${ok} invitation(s) acceptée(s) sur ${open.length}.`, { tone: ok === open.length ? 'ok' : 'warn' });
+    notify(t('{ok} invitation(s) acceptée(s) sur {total}.', { ok, total: open.length }), { tone: ok === open.length ? 'ok' : 'warn' });
     reload();
     loadInvitations();
   });
@@ -194,35 +200,45 @@ function importChooser(found, refresh) {
   // gladys-… repositories not offered (no manifest, read error): listed, never silently dropped.
   const skipped = found.skipped?.length
     ? h('details', { class: 'small import-skipped' },
-        h('summary', {}, `${found.skipped.length} dépôt${found.skipped.length > 1 ? 's' : ''} non proposé${found.skipped.length > 1 ? 's' : ''} : voir pourquoi`),
-        h('ul', {}, found.skipped.map((s) => h('li', {}, h('strong', {}, s.repo), ` : ${s.reason}`))))
+        h('summary', {}, tn(found.skipped.length, '{n} dépôt non proposé : voir pourquoi', '{n} dépôts non proposés : voir pourquoi')),
+        h('ul', {}, found.skipped.map((s) => h('li', {}, tParts('{repo} : {message}', { repo: h('strong', {}, s.repo), message: ts(s.reason) })))))
     : null;
   const shared = found.scope === 'shared';
-  const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
   const seen = found.seen ?? 0;
   const offered = found.candidates.length;
   const notOffered = found.skipped?.length ?? 0;
   // Counts that add up: seen = offered + not offered (+ imported since the list was read).
-  const counts = `${shared ? 'Votre jeton voit' : 'Il y a'} ${plural(seen, 'dépôt')} gladys-…${shared ? ' d’autres comptes' : ''} : ${offered} à importer, ${notOffered} non proposé${notOffered > 1 ? 's' : ''}${notOffered ? ' (raison en bas)' : ''}${found.imported ? `, ${found.imported} importé${found.imported > 1 ? 's' : ''} depuis` : ''}.`;
+  const counts = t('{seen} : {details}.', {
+    seen: shared
+      ? tn(seen, 'Votre jeton voit {n} dépôt gladys-… d’autres comptes', 'Votre jeton voit {n} dépôts gladys-… d’autres comptes')
+      : tn(seen, 'Il y a {n} dépôt gladys-…', 'Il y a {n} dépôts gladys-…'),
+    details: [
+      t('{n} à importer', { n: offered }),
+      `${tn(notOffered, '{n} non proposé', '{n} non proposés')}${notOffered ? ` ${t('(raison en bas)')}` : ''}`,
+      found.imported ? tn(found.imported, '{n} importé depuis', '{n} importés depuis') : null,
+    ].filter(Boolean).join(', '),
+  });
   const intro = h('div', {},
     h('p', { class: 'muted small' },
       shared
-        ? `Dépôts d’autres comptes que ${found.owner} sur lesquels votre jeton GitHub peut pousser (collaborateur, membre d’une organisation). Ils seront marqués « Collaborateur » dans la liste.`
-        : `Dépôts de ${found.owner} pas encore suivis ici. Une intégration déjà publiée sera annoncée comme mise à jour.`),
+        ? t('Dépôts d’autres comptes que {owner} sur lesquels votre jeton GitHub peut pousser (collaborateur, membre d’une organisation). Ils seront marqués « Collaborateur » dans la liste.', { owner: found.owner })
+        : t('Dépôts de {owner} pas encore suivis ici. Une intégration déjà publiée sera annoncée comme mise à jour.', { owner: found.owner })),
     h('p', { class: 'small' }, counts, ' ',
-      h('span', { class: 'muted' }, found.fetchedAt ? `Liste de ${fmtTime(found.fetchedAt)}. ` : ''),
-      refresh ? h('button', { class: 'button button-ghost small', type: 'button', onclick: refresh }, 'Actualiser') : null),
+      h('span', { class: 'muted' }, found.fetchedAt ? `${t('Liste de {time}.', { time: fmtTime(found.fetchedAt) })} ` : ''),
+      refresh ? h('button', { class: 'button button-ghost small', type: 'button', onclick: refresh }, t('Actualiser')) : null),
     found.truncated
       ? h('div', { class: 'alert alert-warn small' },
-          `Liste coupée : GitHub montre plus de ${found.maxRepos ?? 3000} dépôts à ce jeton, les suivants ne sont pas lus. Certaines intégrations peuvent donc manquer ici.`)
+          t('Liste coupée : GitHub montre plus de {max} dépôts à ce jeton, les suivants ne sont pas lus. Certaines intégrations peuvent donc manquer ici.', { max: found.maxRepos ?? 3000 }))
       : null);
   const fineGrained = shared && found.fineGrained
     ? h('div', { class: 'alert alert-warn small' },
-        'Votre jeton GitHub est fine-grained : GitHub ne lui montre que les dépôts de son propriétaire, jamais ceux d’autres comptes. Pour voir les dépôts en collaboration, utilisez un jeton classique (ghp_…) avec les scopes repo et workflow (voir le README, « Accepter les invitations »).')
+        t('Votre jeton GitHub est fine-grained : GitHub ne lui montre que les dépôts de son propriétaire, jamais ceux d’autres comptes. Pour voir les dépôts en collaboration, utilisez un jeton classique (ghp_…) avec les scopes repo et workflow (voir le README, « Accepter les invitations »).'))
     : null;
   if (!found.candidates.length) {
     return h('div', {}, intro, fineGrained,
-      emptyState('inbox', 'Rien à importer', shared ? 'Aucune autre intégration Gladys avec vos droits : voyez aussi l’onglet « Invitations ».' : `Toutes les intégrations Gladys de ${found.owner} sont déjà dans la liste.`),
+      emptyState('inbox', t('Rien à importer'), shared
+        ? t('Aucune autre intégration Gladys avec vos droits : voyez aussi l’onglet « Invitations ».')
+        : t('Toutes les intégrations Gladys de {owner} sont déjà dans la liste.', { owner: found.owner })),
       skipped);
   }
   // Removed from « Mes intégrations » on purpose (« Retirer »): offered, but not checked.
@@ -230,8 +246,8 @@ function importChooser(found, refresh) {
   // Filter of the list: hides rows, never unchecks them.
   const filter = h('input', {
     type: 'search',
-    placeholder: 'Filtrer la liste…',
-    'aria-label': 'Filtrer la liste',
+    placeholder: t('Filtrer la liste…'),
+    'aria-label': t('Filtrer la liste'),
     oninput: (e) => {
       const q = normalize(e.target.value.trim());
       for (const b of boxes) b.input.closest('li').hidden = Boolean(q) && !normalize(`${b.c.displayName} ${b.c.owner}/${b.c.repoName}`).includes(q);
@@ -247,8 +263,10 @@ function importChooser(found, refresh) {
     const n = boxes.filter((b) => b.input.checked).length;
     // Checked rows hidden by the filter are imported too: said, never a surprise.
     const hiddenChecked = boxes.filter((b) => b.input.checked && !shown(b)).length;
-    goText.textContent = n ? `Importer ${n > 1 ? `les ${n} dépôts` : 'le dépôt'}` : 'Rien de coché';
-    counter.textContent = `${n} / ${boxes.length} coché${n > 1 ? 's' : ''}${hiddenChecked ? ` (dont ${hiddenChecked} masqué${hiddenChecked > 1 ? 's' : ''} par le filtre)` : ''}`;
+    goText.textContent = n ? (n > 1 ? t('Importer les {n} dépôts', { n }) : t('Importer le dépôt')) : t('Rien de coché');
+    counter.textContent = `${tn(n, '{n} / {total} coché', '{n} / {total} cochés', { total: boxes.length })}${hiddenChecked
+      ? ` ${tn(hiddenChecked, '(dont {n} masqué par le filtre)', '(dont {n} masqués par le filtre)')}`
+      : ''}`;
     go.disabled = !n;
   };
   // « Tout cocher » / « Tout décocher »: the rows shown by the filter only.
@@ -268,13 +286,13 @@ function importChooser(found, refresh) {
     const results = [];
     for (let i = 0; i < repos.length; i += 10) {
       const batch = repos.slice(i, i + 10);
-      goText.textContent = `Import en cours… ${Math.min(i + batch.length, repos.length)} / ${repos.length}`;
+      goText.textContent = t('Import en cours… {done} / {total}', { done: Math.min(i + batch.length, repos.length), total: repos.length });
       try {
         const done = await api('import', { method: 'POST', body: { repos: batch, claudeSecret: secret.checked } });
         results.push(...done.results);
         // GitHub limit reached: the next batches are not sent (every call would fail).
         if (done.stopped) {
-          results.push(...repos.slice(i + 10).map((repo) => ({ repo, status: 'error', notTried: true, message: `non tenté : ${done.stopped}` })));
+          results.push(...repos.slice(i + 10).map((repo) => ({ repo, status: 'error', notTried: true, message: t('non tenté : {reason}', { reason: ts(done.stopped) }) })));
           break;
         }
       } catch (err) {
@@ -287,10 +305,19 @@ function importChooser(found, refresh) {
     const notTried = results.filter((r) => r.notTried).length;
     notify(
       [
-        `${count('imported')} importé(s), ${count('skipped')} déjà présent(s), ${errors} en erreur${notTried ? ` (dont ${notTried} non tenté${notTried > 1 ? 's' : ''} : relancez l’import après la remise à zéro, les dépôts déjà importés seront ignorés)` : ''}.`,
-        ...results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${r.repo} : ${r.message}`),
+        t('{imported} importé(s), {skipped} déjà présent(s), {errors} en erreur{notTried}.', {
+          imported: count('imported'),
+          skipped: count('skipped'),
+          errors,
+          notTried: notTried
+            ? ` ${tn(notTried,
+              '(dont {n} non tenté : relancez l’import après la remise à zéro, les dépôts déjà importés seront ignorés)',
+              '(dont {n} non tentés : relancez l’import après la remise à zéro, les dépôts déjà importés seront ignorés)')}`
+            : '',
+        }),
+        ...results.map((r) => `${r.status === 'imported' ? '✓' : r.status === 'skipped' ? '–' : '✗'} ${t('{repo} : {message}', { repo: r.repo, message: ts(r.message) })}`),
       ].join('\n'),
-      { title: 'Import', tone: errors ? 'warn' : 'ok' },
+      { title: t('Import'), tone: errors ? 'warn' : 'ok' },
     );
     // Another page opened during the import (the panel closed with it): the result is in the notice only.
     if (nav !== navId()) return;
@@ -306,14 +333,14 @@ function importChooser(found, refresh) {
     boxes.length > 8 ? filter : null,
     h('div', { class: 'import-tools' },
       counter,
-      h('button', { class: 'button button-ghost small', type: 'button', onclick: checkAll(true) }, 'Tout cocher'),
-      h('button', { class: 'button button-ghost small', type: 'button', onclick: checkAll(false) }, 'Tout décocher')),
+      h('button', { class: 'button button-ghost small', type: 'button', onclick: checkAll(true) }, t('Tout cocher')),
+      h('button', { class: 'button button-ghost small', type: 'button', onclick: checkAll(false) }, t('Tout décocher'))),
     h('ul', { class: 'import-list' }, boxes.map(({ c, input }) =>
       h('li', {}, h('label', {}, input, h('strong', {}, c.displayName),
-        c.removed ? h('span', { class: 'badge badge-warn', title: 'Retiré de « Mes intégrations » : cochez-le pour le reprendre' }, 'Retiré') : null,
-        h('span', { class: 'muted small' }, `${c.owner}/${c.repoName}${c.version ? ` · v${c.version}` : ''}${c.private ? ' · privé' : ''}`))))),
+        c.removed ? h('span', { class: 'badge badge-warn', title: t('Retiré de « Mes intégrations » : cochez-le pour le reprendre') }, t('Retiré')) : null,
+        h('span', { class: 'muted small' }, `${c.owner}/${c.repoName}${c.version ? ` · v${c.version}` : ''}${c.private ? ` · ${t('privé')}` : ''}`))))),
     skipped,
-    h('label', { class: 'small import-secret' }, secret, ' Enregistrer mon jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN des dépôts qui ont claude.yml (remplace le secret actuel)'),
+    h('label', { class: 'small import-secret' }, secret, ' ', t('Enregistrer mon jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN des dépôts qui ont claude.yml (remplace le secret actuel)')),
     h('div', { class: 'import-foot' }, go),
   );
 }

@@ -4,6 +4,8 @@
 // only while a "Développement" page is open (see DevMonitor).
 // -----------------------------------------------------------------------------
 
+import { msg } from '../i18n.js';
+
 const CI_WORKFLOW = '.github/workflows/ci.yml';
 // A 404 (no claude.yml, branch deleted) is not asked again for 10 minutes.
 export const MISS_MS = 10 * 60_000;
@@ -16,7 +18,7 @@ export const LIVE_JOBS_MS = 55_000;
 const COMMENT_PAGES = 10;
 export const pullsPath = (integ) => `/repos/${integ.owner}/${integ.repoName}/pulls?state=all&per_page=50`;
 const MAX_ACTIVITY = 60;
-const STOPPED = { failure: 'échec', cancelled: 'annulé', timed_out: 'délai dépassé' };
+const STOPPED = { failure: msg('échec'), cancelled: msg('annulé'), timed_out: msg('délai dépassé') };
 
 // --- parsing helpers (pure, tested) ---------------------------------------------------
 
@@ -131,7 +133,9 @@ export async function devSnapshot(gh, integ, memo = {}, known = {}) {
       activity.push({
         t: c.created_at,
         kind: bot ? 'claude' : 'message',
-        text: bot ? `Réponse de Claude : ${excerpt(c.body)}` : `Message de ${c.user?.login ?? '?'} : ${excerpt(c.body)}`,
+        text: bot
+          ? msg('Réponse de Claude : {text}', { text: excerpt(c.body) })
+          : msg('Message de {author} : {text}', { author: c.user?.login ?? '?', text: excerpt(c.body) }),
         url: c.html_url,
       });
     }
@@ -150,24 +154,32 @@ export async function devSnapshot(gh, integ, memo = {}, known = {}) {
         limit
           ? {
               kind: 'limit',
-              message: `Limite d’abonnement Claude atteinte${limit.resetAt ? ` : réessayez après ${new Date(limit.resetAt).toLocaleString('fr-FR')}` : ''}.`,
+              message: limit.resetAt
+                ? msg('Limite d’abonnement Claude atteinte : réessayez après {date}.', { date: new Date(limit.resetAt).toLocaleString('fr-FR') })
+                : msg('Limite d’abonnement Claude atteinte.'),
               resetAt: limit.resetAt,
               url: lastRun.html_url,
             }
           : maxTurns
             ? {
                 kind: 'max-turns',
-                message: `Claude a atteint la limite de ${maxTurns.turns} tours avant d’avoir fini : « Relancer Claude » le fait reprendre (ou augmentez le nombre de tours dans Réglages, puis « Appliquer aux dépôts déjà lancés »).`,
+                message: msg(
+                  'Claude a atteint la limite de {turns} tours avant d’avoir fini : « Relancer Claude » le fait reprendre (ou augmentez le nombre de tours dans Réglages, puis « Appliquer aux dépôts déjà lancés »).',
+                  { turns: maxTurns.turns },
+                ),
                 url: lastRun.html_url,
               }
-            : { kind: 'claude-error', message: 'La dernière exécution de Claude a échoué.', url: lastRun.html_url },
+            : { kind: 'claude-error', message: msg('La dernière exécution de Claude a échoué.'), url: lastRun.html_url },
       );
     }
   }
   for (const run of claudeRuns) {
-    activity.push({ t: run.run_started_at ?? run.created_at, kind: 'run', text: 'Claude a démarré', url: run.html_url });
+    activity.push({ t: run.run_started_at ?? run.created_at, kind: 'run', text: msg('Claude a démarré'), url: run.html_url });
     if (run.status === 'completed') {
-      const label = run.conclusion === 'success' ? 'Claude a terminé' : `Claude s’est arrêté (${STOPPED[run.conclusion] ?? run.conclusion})`;
+      const label =
+        run.conclusion === 'success'
+          ? msg('Claude a terminé')
+          : msg('Claude s’est arrêté ({reason})', { reason: STOPPED[run.conclusion] ?? run.conclusion });
       activity.push({ t: run.updated_at, kind: run.conclusion === 'success' ? 'run' : 'error', text: label, url: run.html_url });
     }
   }
@@ -195,8 +207,8 @@ export async function devSnapshot(gh, integ, memo = {}, known = {}) {
       diffUrl: `${pr.html_url}/files`,
       createdAt: pr.created_at,
     };
-    activity.push({ t: pr.created_at, kind: 'pr', text: `Pull request #${pr.number} ouverte : ${pr.title}`, url: pr.html_url });
-    if (pr.merged_at) activity.push({ t: pr.merged_at, kind: 'pr', text: `Pull request #${pr.number} fusionnée`, url: pr.html_url });
+    activity.push({ t: pr.created_at, kind: 'pr', text: msg('Pull request #{number} ouverte : {title}', { number: pr.number, title: pr.title }), url: pr.html_url });
+    if (pr.merged_at) activity.push({ t: pr.merged_at, kind: 'pr', text: msg('Pull request #{number} fusionnée', { number: pr.number }), url: pr.html_url });
   }
 
   // 4. Commits and files of the branch.
@@ -225,7 +237,7 @@ export async function devSnapshot(gh, integ, memo = {}, known = {}) {
         (t, f) => ({ additions: t.additions + f.additions, deletions: t.deletions + f.deletions }),
         { additions: 0, deletions: 0 },
       );
-      for (const c of snap.commits) activity.push({ t: c.date, kind: 'commit', text: `Commit ${c.short} : ${c.message}`, url: c.url });
+      for (const c of snap.commits) activity.push({ t: c.date, kind: 'commit', text: msg('Commit {sha} : {message}', { sha: c.short, message: c.message }), url: c.url });
     }
   }
 
@@ -247,9 +259,10 @@ export async function devSnapshot(gh, integ, memo = {}, known = {}) {
             const step = (j.steps ?? []).find((st) => st.conclusion === 'failure');
             return { job: j.name, step: step?.name ?? null, url: j.html_url ?? ci.html_url };
           });
+        const failures = snap.ci.failures.map((f) => `${f.job}${f.step ? ` → ${f.step}` : ''}`).join(' ; ');
         snap.alerts.push({
           kind: 'tests',
-          message: `CI en échec : ${snap.ci.failures.map((f) => `${f.job}${f.step ? ` → ${f.step}` : ''}`).join(' ; ') || 'voir le détail'}.`,
+          message: failures ? msg('CI en échec : {failures}.', { failures }) : msg('CI en échec : voir le détail.'),
           url: ci.html_url,
         });
       }
@@ -257,7 +270,10 @@ export async function devSnapshot(gh, integ, memo = {}, known = {}) {
         activity.push({
           t: ci.updated_at,
           kind: ci.conclusion === 'success' ? 'ci' : 'error',
-          text: ci.conclusion === 'success' ? `CI réussie sur ${headSha.slice(0, 7)}` : `CI en échec sur ${headSha.slice(0, 7)}`,
+          text:
+            ci.conclusion === 'success'
+              ? msg('CI réussie sur {sha}', { sha: headSha.slice(0, 7) })
+              : msg('CI en échec sur {sha}', { sha: headSha.slice(0, 7) }),
           url: ci.html_url,
         });
       }

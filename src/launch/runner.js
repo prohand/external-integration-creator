@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { withSource } from '../github.js';
 import { log, redact } from '../log.js';
 import { ApiError } from '../web.js';
+import { msg } from '../i18n.js';
 import { STEPS } from './steps.js';
 
 const MAX_LOG_LINES = 200;
@@ -67,7 +68,7 @@ export class Runner {
    * @param {(integ, log) => Promise<object>} opts.context - builds the step context
    * @param {string} [opts.source] - label of the GitHub calls of the steps (Réglages, « Qui utilise les appels GitHub ? »)
    */
-  constructor({ db, hub, context, steps = STEPS, field = 'steps', label = 'Ce lancement', source = 'lancements' }) {
+  constructor({ db, hub, context, steps = STEPS, field = 'steps', label = msg('Ce lancement'), source = msg('lancements') }) {
     this.db = db;
     this.source = source;
     this.hub = hub;
@@ -83,7 +84,7 @@ export class Runner {
 
   find(id) {
     const integ = this.db.read().integrations.find((i) => i.id === id);
-    if (!integ) throw new ApiError(404, 'Intégration introuvable.');
+    if (!integ) throw new ApiError(404, msg('Intégration introuvable.'));
     return integ;
   }
 
@@ -148,11 +149,17 @@ export class Runner {
     this.publish(id);
   }
 
+  /** Log line, one whole sentence per runner (« {label} {id} » could not be matched back in English: the label has spaces). */
+  #interrupted(id) {
+    if (this.field === 'publishSteps') return msg('Cette publication {id} interrompu', { id });
+    return msg('Ce lancement {id} interrompu', { id });
+  }
+
   /** Runs every step not run yet, starting at index `from` (always run). */
   start(id, from = 0) {
-    if (this.active.has(id)) throw new ApiError(409, `${this.label} est déjà en cours.`);
+    if (this.active.has(id)) throw new ApiError(409, msg('{label} est déjà en cours.', { label: this.label }));
     const promise = this.run(id, from)
-      .catch((err) => log.error(`${this.label} ${id} interrompu`, { error: err.message }))
+      .catch((err) => log.error(this.#interrupted(id), { error: err.message }))
       .finally(() => {
         this.active.delete(id);
         this.publish(id);
@@ -165,16 +172,16 @@ export class Runner {
   /** "Relancer" button: runs this step again, then the ones never run. */
   retry(id, stepId) {
     const index = this.steps.findIndex((s) => s.id === stepId);
-    if (index < 0) throw new ApiError(404, 'Étape inconnue.');
+    if (index < 0) throw new ApiError(404, msg('Étape inconnue.'));
     const other = this.busy(id);
     if (other) throw new ApiError(409, other);
     const integ = this.find(id);
-    if (!integ[this.field]) throw new ApiError(409, 'Rien à relancer.');
+    if (!integ[this.field]) throw new ApiError(409, msg('Rien à relancer.'));
     const blocking = this.steps.slice(0, index).find(
       (s) => s.essential && !FINISHED.includes(integ[this.field][s.id]?.status) && stepEnabled(s, integ),
     );
     if (blocking) {
-      throw new ApiError(409, `Il faut d’abord réussir l’étape « ${blocking.title} ».`);
+      throw new ApiError(409, msg('Il faut d’abord réussir l’étape « {step} ».', { step: blocking.title }));
     }
     return this.start(id, index);
   }
@@ -188,7 +195,7 @@ export class Runner {
       if (!stepEnabled(step, integ)) {
         await this.patchStep(id, step.id, {
           status: 'skipped',
-          message: 'Désactivée dans le formulaire.',
+          message: msg('Désactivée dans le formulaire.'),
           finishedAt: new Date().toISOString(),
         });
         continue;
@@ -202,7 +209,7 @@ export class Runner {
       };
       await this.patchStep(id, step.id, {
         status: 'running',
-        message: 'En cours…',
+        message: msg('En cours…'),
         log: [],
         startedAt: new Date().toISOString(),
         finishedAt: null,
@@ -243,7 +250,7 @@ export class Runner {
         for (const step of Object.values(integ[this.field] ?? {})) {
           if (step.status === 'running') {
             step.status = 'error';
-            step.message = 'Interrompue par un redémarrage de l’appli : relancez-la.';
+            step.message = msg('Interrompue par un redémarrage de l’appli : relancez-la.');
           }
         }
       }

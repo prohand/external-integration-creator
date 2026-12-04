@@ -4,6 +4,8 @@
 // never with innerHTML.
 // -----------------------------------------------------------------------------
 
+import { locale, t, ts } from './i18n.js';
+
 /** Called when the API answers 401 (session expired): shows the login page. */
 let onLoggedOut = () => {};
 export function setLoggedOutHandler(fn) {
@@ -74,7 +76,9 @@ export async function api(path, { method = 'GET', body } = {}) {
   const loggedOut = response.status === 401 && data.details?.login;
   if (loggedOut) onLoggedOut();
   if (!response.ok) {
-    const error = new Error(data.error || `Erreur ${response.status}`);
+    // The message of the server, in the language of the page; `raw`: as written (French).
+    const error = new Error(data.error ? ts(data.error) : t('Erreur {status}', { status: response.status }));
+    error.raw = data.error ?? '';
     error.details = data.details;
     error.status = response.status;
     if (loggedOut) error.loggedOut = true; // the login page is shown: nothing more to draw
@@ -84,7 +88,7 @@ export async function api(path, { method = 'GET', body } = {}) {
 }
 
 export function formatDate(iso) {
-  return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+  return new Date(iso).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' });
 }
 
 /**
@@ -145,7 +149,7 @@ export function errorBox(message) {
   return h('div', { class: 'alert alert-error', role: 'alert' }, message);
 }
 
-export function loading(text = 'Chargement…') {
+export function loading(text = t('Chargement…')) {
   return h('p', { class: 'muted loading' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), text);
 }
 
@@ -157,7 +161,7 @@ export function pageHead({ title, back, badges, intro, meta, actions } = {}) {
     back ? h('a', { class: 'back-link', href: back.href }, h('span', { 'aria-hidden': 'true' }, '←'), back.label) : null,
     h('div', { class: 'page-title' }, h('h1', {}, title), badges ?? null, actions ? h('div', { class: 'page-actions' }, actions) : null),
     meta ? h('p', { class: 'page-meta' }, meta) : null,
-    intro ? h('p', { class: 'page-intro', title: 'Toucher pour tout lire', onclick: (e) => e.currentTarget.classList.toggle('is-open') }, intro) : null,
+    intro ? h('p', { class: 'page-intro', title: t('Toucher pour tout lire'), onclick: (e) => e.currentTarget.classList.toggle('is-open') }, intro) : null,
   );
 }
 
@@ -222,10 +226,10 @@ export function hintText(text) {
       onclick: (e) => {
         e.preventDefault();
         rest.hidden = !rest.hidden;
-        more.textContent = rest.hidden ? 'en savoir plus' : 'moins';
+        more.textContent = rest.hidden ? t('en savoir plus') : t('moins');
       },
     },
-    'en savoir plus',
+    t('en savoir plus'),
   );
   return h('span', { class: 'muted small' }, text.slice(0, cut + 1), rest, ' ', more);
 }
@@ -282,7 +286,7 @@ export function notify(message, { tone = 'info', title, sticky = false, action =
     h('div', { class: 'toast-body' }, title ? h('p', { class: 'toast-title' }, title) : null, messageBody(message),
       // action: { label, onclick } — one button under the text (« Actualiser »…).
       action ? h('button', { class: 'button small toast-action', type: 'button', onclick: action.onclick }, action.label) : null),
-    h('button', { class: 'toast-close', type: 'button', 'aria-label': 'Fermer', onclick: close }, '×'),
+    h('button', { class: 'toast-close', type: 'button', 'aria-label': t('Fermer'), onclick: close }, '×'),
   );
   toastHost().append(el);
   if (sticky) return el; // closed by the caller (or the × button)
@@ -302,7 +306,7 @@ export const notifyError = (message) => (isLoggedOut() ? null : notify(message, 
  * Confirmation in the page (instead of confirm()). Resolves true or false.
  * danger: red confirm button (deletion…).
  */
-export function ask(message, { ok = 'Confirmer', cancel = 'Annuler', danger = false, title } = {}) {
+export function ask(message, { ok = t('Confirmer'), cancel = t('Annuler'), danger = false, title } = {}) {
   return new Promise((resolve) => {
     const dialog = h(
       'dialog',

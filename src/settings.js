@@ -5,7 +5,8 @@
 
 import { readFileSync } from 'node:fs';
 import { ApiError } from './web.js';
-import { registerSecret } from './log.js';
+import { msg } from './i18n.js';
+import { registerSecret, setLogLang } from './log.js';
 import { parseReferenceRepo } from './launch/reference.js';
 import { parseTopicId } from './sources/forum-topic.js';
 import { claudeTokenHint, claudeTokenProblem } from './claude-setup.js';
@@ -16,7 +17,7 @@ export function loadRepoSettings(file = REPO_SETTINGS_FILE) {
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
   } catch (err) {
-    throw new Error(`config/repo-settings.json illisible : ${err.message}`);
+    throw new Error(msg('config/repo-settings.json illisible : {error}', { error: err.message }));
   }
 }
 
@@ -24,6 +25,7 @@ export function loadRepoSettings(file = REPO_SETTINGS_FILE) {
 // alertUrl is kept as a secret: the address of a ntfy topic or of a webhook is enough to write to it.
 export const SECRET_NAMES = ['githubToken', 'claudeToken', 'alertUrl', 'alertToken'];
 export const ALERT_FORMATS = ['ntfy', 'json'];
+export const LANGS = ['fr', 'en'];
 
 // GitHub tokens: fine-grained (github_pat_…) or classic (ghp_…).
 export const GITHUB_TOKEN = /^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$/;
@@ -50,6 +52,8 @@ export const DEFAULT_SETTINGS = {
   collaborators: 'guim31, cicoub13, William-De71, LM1LC3N7', // invited on every new repository
   collaboratorPermission: 'push', // pull | triage | push | maintain | admin (organizations only)
   alertFormat: 'ntfy', // alerts sent outside the app: ntfy (address of a topic) | json (any webhook)
+  githubLang: 'fr', // language of the texts written on GitHub (README, CLAUDE.md, issues, PR, commits, messages to Claude); the forum stays in French
+  serverLang: 'fr', // language of the server logs and of the alerts sent outside the app
 };
 
 export const WATCH_MODES = ['custom', 'all', 'participating', 'ignore'];
@@ -109,7 +113,7 @@ export function validateSettingsUpdate(body) {
   if (body.owner !== undefined) {
     const owner = String(body.owner).trim();
     if (owner && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) {
-      throw new ApiError(400, 'Compte ou organisation GitHub invalide.');
+      throw new ApiError(400, msg('Compte ou organisation GitHub invalide.'));
     }
     settings.owner = owner;
   }
@@ -117,63 +121,68 @@ export function validateSettingsUpdate(body) {
     if (body.claudeMaxTurns === null || body.claudeMaxTurns === '') settings.claudeMaxTurns = null;
     else {
       const n = Number(body.claudeMaxTurns);
-      if (!Number.isInteger(n) || n < 1 || n > 200) throw new ApiError(400, 'Nombre de tours de Claude : de 1 à 200.');
+      if (!Number.isInteger(n) || n < 1 || n > 200) throw new ApiError(400, msg('Nombre de tours de Claude : de 1 à 200.'));
       settings.claudeMaxTurns = n;
     }
   }
   if (body.extraTopics !== undefined) {
     const topics = parseTopics(body.extraTopics);
     const bad = topics.find((t) => !TOPIC.test(t));
-    if (bad) throw new ApiError(400, `Topic invalide : « ${bad} » (minuscules, chiffres et tirets).`);
+    if (bad) throw new ApiError(400, msg('Topic invalide : « {topic} » (minuscules, chiffres et tirets).', { topic: bad }));
     settings.extraTopics = topics.join(', ');
   }
   if (body.referenceRepo !== undefined) {
     const repo = parseReferenceRepo(body.referenceRepo);
-    if (repo === null) throw new ApiError(400, 'Dépôt de référence invalide : écrivez propriétaire/dépôt d’un dépôt gladys-… (ex. mon-compte/gladys-mon-integration).');
+    if (repo === null) throw new ApiError(400, msg('Dépôt de référence invalide : écrivez propriétaire/dépôt d’un dépôt gladys-… (ex. mon-compte/gladys-mon-integration).'));
     settings.referenceRepo = repo;
   }
   if (body.claudeModel !== undefined) {
     const model = String(body.claudeModel ?? '').trim().toLowerCase();
     if (model && !CLAUDE_MODEL.test(model)) {
-      throw new ApiError(400, 'Modèle Claude inconnu : fable, opus, sonnet, haiku, ou un nom complet (claude-…).');
+      throw new ApiError(400, msg('Modèle Claude inconnu : fable, opus, sonnet, haiku, ou un nom complet (claude-…).'));
     }
     settings.claudeModel = model;
   }
   if (body.claudeEffort !== undefined) {
     const effort = String(body.claudeEffort ?? '');
-    if (effort && !CLAUDE_EFFORTS.includes(effort)) throw new ApiError(400, 'Effort de Claude inconnu.');
+    if (effort && !CLAUDE_EFFORTS.includes(effort)) throw new ApiError(400, msg('Effort de Claude inconnu.'));
     settings.claudeEffort = effort;
   }
   if (body.autoPublish !== undefined) {
-    if (!['merge', 'publish', 'off'].includes(body.autoPublish)) throw new ApiError(400, 'Fin du développement : valeur inconnue.');
+    if (!['merge', 'publish', 'off'].includes(body.autoPublish)) throw new ApiError(400, msg('Fin du développement : valeur inconnue.'));
     settings.autoPublish = body.autoPublish;
   }
   if (body.forumAnnounce !== undefined) {
-    if (!['auto', 'manual'].includes(body.forumAnnounce)) throw new ApiError(400, 'Annonce sur le forum : valeur inconnue.');
+    if (!['auto', 'manual'].includes(body.forumAnnounce)) throw new ApiError(400, msg('Annonce sur le forum : valeur inconnue.'));
     settings.forumAnnounce = body.forumAnnounce;
   }
   if (body.watch !== undefined) {
-    if (!WATCH_MODES.includes(body.watch)) throw new ApiError(400, 'Suivi des dépôts : valeur inconnue.');
+    if (!WATCH_MODES.includes(body.watch)) throw new ApiError(400, msg('Suivi des dépôts : valeur inconnue.'));
     settings.watch = body.watch;
   }
   if (body.collaborators !== undefined) {
     const logins = parseLogins(body.collaborators);
     const bad = logins.find((l) => !GITHUB_LOGIN.test(l));
-    if (bad) throw new ApiError(400, `Compte GitHub invalide : « ${bad} ».`);
-    if (logins.length > 20) throw new ApiError(400, '20 collaborateurs au plus.');
+    if (bad) throw new ApiError(400, msg('Compte GitHub invalide : « {login} ».', { login: bad }));
+    if (logins.length > 20) throw new ApiError(400, msg('20 collaborateurs au plus.'));
     settings.collaborators = logins.join(', ');
   }
   if (body.collaboratorPermission !== undefined) {
-    if (!COLLABORATOR_PERMISSIONS.includes(body.collaboratorPermission)) throw new ApiError(400, 'Droit des collaborateurs inconnu.');
+    if (!COLLABORATOR_PERMISSIONS.includes(body.collaboratorPermission)) throw new ApiError(400, msg('Droit des collaborateurs inconnu.'));
     settings.collaboratorPermission = body.collaboratorPermission;
   }
   if (body.alertFormat !== undefined) {
-    if (!ALERT_FORMATS.includes(body.alertFormat)) throw new ApiError(400, 'Format des alertes inconnu.');
+    if (!ALERT_FORMATS.includes(body.alertFormat)) throw new ApiError(400, msg('Format des alertes inconnu.'));
     settings.alertFormat = body.alertFormat;
+  }
+  for (const name of ['githubLang', 'serverLang']) {
+    if (body[name] === undefined) continue;
+    if (!LANGS.includes(body[name])) throw new ApiError(400, msg('Langue inconnue : fr ou en.'));
+    settings[name] = body[name];
   }
   if (body.forumTopic !== undefined) {
     const id = parseTopicId(body.forumTopic);
-    if (id === null) throw new ApiError(400, 'Sujet du forum invalide : collez le lien du sujet (…/t/nom-du-sujet/10385) ou son numéro.');
+    if (id === null) throw new ApiError(400, msg('Sujet du forum invalide : collez le lien du sujet (…/t/nom-du-sujet/10385) ou son numéro.'));
     settings.forumTopic = id;
   }
   for (const name of SECRET_NAMES) {
@@ -183,7 +192,7 @@ export function validateSettingsUpdate(body) {
     else {
       const secret = String(value).trim();
       if (secret.length < 8 || secret.length > 500 || /\s/.test(secret)) {
-        throw new ApiError(400, 'Clé invalide.');
+        throw new ApiError(400, msg('Clé invalide.'));
       }
       if (name === 'alertUrl') {
         let url = null;
@@ -193,7 +202,7 @@ export function validateSettingsUpdate(body) {
           // refused below
         }
         if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-          throw new ApiError(400, 'Adresse des alertes invalide : une adresse https://… (ex. https://ntfy.sh/mon-sujet).');
+          throw new ApiError(400, msg('Adresse des alertes invalide : une adresse https://… (ex. https://ntfy.sh/mon-sujet).'));
         }
       }
       if (name === 'claudeToken') {
@@ -201,7 +210,7 @@ export function validateSettingsUpdate(body) {
         if (problem) throw new ApiError(400, problem);
       }
       if (name === 'githubToken' && !GITHUB_TOKEN.test(secret)) {
-        throw new ApiError(400, 'Jeton GitHub invalide : il commence par github_pat_ (fine-grained) ou ghp_ (classique).');
+        throw new ApiError(400, msg('Jeton GitHub invalide : il commence par github_pat_ (fine-grained) ou ghp_ (classique).'));
       }
       secrets[name] = secret;
     }
@@ -226,5 +235,6 @@ export async function saveSettings(db, body) {
       }
     }
   });
+  setLogLang(db.read().settings?.serverLang);
   return publicSettings(db.read());
 }

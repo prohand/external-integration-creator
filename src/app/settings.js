@@ -15,6 +15,7 @@ import { OPTIONS, STEPS } from '../launch/steps.js';
 import { DEFAULT_SETTINGS, publicSettings, saveSettings } from '../settings.js';
 import { parseReferenceRepo } from '../launch/reference.js';
 import { ApiError } from '../web.js';
+import { msg } from '../i18n.js';
 import { APP_VERSION, REAL_LAUNCH_READY } from './shared.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
@@ -106,7 +107,7 @@ export function installSettings(app) {
     '/api/ideas/hidden',
     async ({ body, auth: who }) => {
       const keys = Array.isArray(body?.keys) ? [...new Set(body.keys.map(String).filter((k) => k && k.length <= 300))] : [];
-      if (!keys.length) throw new ApiError(400, 'Aucune idée choisie.');
+      if (!keys.length) throw new ApiError(400, msg('Aucune idée choisie.'));
       const hide = body.hidden !== false;
       return db.update((state) => {
         const all = { ...state.hiddenIdeas };
@@ -115,7 +116,7 @@ export function installSettings(app) {
           if (hide) mine.add(k);
           else mine.delete(k);
         }
-        if (mine.size > HIDDEN_MAX) throw new ApiError(400, `${HIDDEN_MAX} idées masquées au plus.`);
+        if (mine.size > HIDDEN_MAX) throw new ApiError(400, msg('{max} idées masquées au plus.', { max: HIDDEN_MAX }));
         if (mine.size) all[who.user.id] = [...mine];
         else delete all[who.user.id];
         state.hiddenIdeas = all;
@@ -138,10 +139,10 @@ export function installSettings(app) {
   async function checkReference(fullName, userId) {
     if (!githubTokenFor(userId)) return;
     const { status } = await ghFor(userId).request('GET', `/repos/${fullName}`, { allow: [404] }).catch((err) => {
-      throw new ApiError(400, `Dépôt de référence ${fullName} : ${err.message}`);
+      throw new ApiError(400, msg('Dépôt de référence {repo} : {error}', { repo: fullName, error: err.message }));
     });
     if (status === 404) {
-      throw new ApiError(400, `Dépôt de référence ${fullName} introuvable, ou pas accessible avec le jeton GitHub.`);
+      throw new ApiError(400, msg('Dépôt de référence {repo} introuvable, ou pas accessible avec le jeton GitHub.', { repo: fullName }));
     }
   }
 
@@ -150,16 +151,16 @@ export function installSettings(app) {
     async ({ body, auth: a, client }) => {
       // Accounts on: no Claude token shared between people (Anthropic's terms).
       if (body?.claudeToken && !config.noPassword) {
-        throw new ApiError(400, 'Plus de jeton Claude commun : chaque personne met le sien dans « Mon compte → Claude » (un abonnement Claude ne se partage pas).');
+        throw new ApiError(400, msg('Plus de jeton Claude commun : chaque personne met le sien dans « Mon compte → Claude » (un abonnement Claude ne se partage pas).'));
       }
       const wanted = body?.referenceRepo === undefined ? '' : parseReferenceRepo(body.referenceRepo);
       if (wanted) await checkReference(wanted, a.user.id);
       const result = await saveSettings(db, body ?? {});
       forgetGithub();
-      const audited = { githubToken: 'Jeton GitHub', claudeToken: 'Jeton Claude', alertUrl: 'Adresse des alertes', alertToken: 'Jeton des alertes' };
+      const audited = { githubToken: msg('Jeton GitHub'), claudeToken: msg('Jeton Claude'), alertUrl: msg('Adresse des alertes'), alertToken: msg('Jeton des alertes') };
       for (const name of Object.keys(audited)) {
         if (body?.[name] !== undefined) {
-          await auth.audit(`${audited[name]} ${body[name] ? 'modifié' : 'effacé'}`, {
+          await auth.audit(body[name] ? msg('{what} modifié', { what: audited[name] }) : msg('{what} effacé', { what: audited[name] }), {
             actor: a.user.username,
             ip: client.ip,
           });
@@ -174,11 +175,11 @@ export function installSettings(app) {
   router.post(
     '/api/alerts/test',
     async () => {
-      if (!alerts.enabled) throw new ApiError(400, 'Aucune adresse d’alerte réglée : enregistrez-la d’abord.');
+      if (!alerts.enabled) throw new ApiError(400, msg('Aucune adresse d’alerte réglée : enregistrez-la d’abord.'));
       try {
-        await alerts.send({ title: 'External Integration Studio', message: 'Alerte d’essai : les alertes arrivent bien ici.' });
+        await alerts.send({ title: 'External Integration Studio', message: msg('Alerte d’essai : les alertes arrivent bien ici.') });
       } catch (err) {
-        throw new ApiError(502, `Alerte d’essai non envoyée : ${err.message}.`);
+        throw new ApiError(502, msg('Alerte d’essai non envoyée : {error}.', { error: err.message }));
       }
       return { ok: true };
     },

@@ -16,6 +16,7 @@ import { hashPassword, randomCode } from './auth/crypto.js';
 import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Db } from './db.js';
+import { msg } from './i18n.js';
 import { Backups } from './ops/backup.js';
 
 const [command, name] = process.argv.slice(2);
@@ -85,7 +86,7 @@ if (command === 'users') {
     Object.assign(u, { passwordHash, mustChangePassword: true, disabled: false, totp: null, passkeys: [], recovery: [] });
     s.sessions = (s.sessions ?? []).filter((x) => x.userId !== user.id);
     s.audit = [
-      { at: new Date().toISOString(), action: 'Compte réinitialisé (ligne de commande)', actor: 'cli', target: u.username, ip: null, ok: true },
+      { at: new Date().toISOString(), action: msg('Compte réinitialisé (ligne de commande)'), actor: 'cli', target: u.username, ip: null, ok: true },
       ...(s.audit ?? []),
     ].slice(0, 500);
   });

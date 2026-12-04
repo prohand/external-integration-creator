@@ -9,6 +9,8 @@ import { Backups } from '../src/ops/backup.js';
 import { alertRequest } from '../src/ops/alerts.js';
 import { Health, prometheusText } from '../src/ops/health.js';
 import { publicSettings, validateSettingsUpdate } from '../src/settings.js';
+import { msg } from '../src/i18n.js';
+import { setLogLang } from '../src/log.js';
 import { startApp } from './helpers.js';
 import { HEADERS } from './world.js';
 
@@ -115,6 +117,32 @@ test('alerts: test button, same alert once a day, sent again once the cause is o
     assert.equal(await app.alerts.notify('other', alert), false, 'a failed alert never throws');
     assert.equal(app.alerts.failed, 1);
   } finally {
+    await app.close();
+    sink.close();
+  }
+});
+
+test('alerts: sent in English when Réglages → Alertes says so, unchanged in French', async () => {
+  const sink = await startAlertSink();
+  const app = await startApp();
+  const put = (body) => fetch(`${app.base}/api/settings`, { method: 'PUT', headers: HEADERS, body: JSON.stringify(body) });
+  const backup = { title: msg('Sauvegarde en échec'), message: msg('La sauvegarde automatique de state.json a échoué : {error}', { error: 'ENOSPC' }) };
+  try {
+    await put({ alertUrl: `${sink.url}/hook`, alertFormat: 'json', serverLang: 'en' });
+    assert.equal((await fetch(`${app.base}/api/alerts/test`, { method: 'POST', headers: HEADERS })).status, 200);
+    assert.equal(sink.received[0].body.message, 'Test alert: alerts do arrive here.');
+    assert.equal(await app.alerts.notify('backup', backup), true);
+    assert.equal(sink.received[1].body.title, 'Backup failed');
+    assert.equal(sink.received[1].body.message, 'The automatic backup of state.json failed: ENOSPC');
+    assert.equal(sink.received[1].body.text, `${sink.received[1].body.title}\n${sink.received[1].body.message}`);
+    assert.equal(backup.title, 'Sauvegarde en échec', 'the alert itself is left as it is');
+
+    await put({ serverLang: 'fr' });
+    await app.alerts.clear('backup');
+    assert.equal(await app.alerts.notify('backup', backup), true);
+    assert.deepEqual([sink.received[2].body.title, sink.received[2].body.message], [backup.title, backup.message]);
+  } finally {
+    setLogLang('fr'); // the settings saved above set the language of the logs too
     await app.close();
     sink.close();
   }

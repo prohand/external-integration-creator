@@ -9,6 +9,7 @@ import { GITHUB_TOKEN } from '../settings.js';
 import { claudeTokenProblem } from '../claude-setup.js';
 import { registerSecret } from '../log.js';
 import { ApiError } from '../web.js';
+import { msg } from '../i18n.js';
 import { randomCode, randomToken, sha256hex } from './crypto.js';
 import { ROLES, hasMfa } from './service.js';
 import { newTotpSecret, otpauthUri, verifyTotp } from './totp.js';
@@ -36,7 +37,7 @@ export function registerAuthRoutes(
 
   const notDisabled = () => {
     if (auth.disabled) {
-      throw new ApiError(409, 'Comptes désactivés : NO_PASSWORD=true (le reverse proxy authentifie).');
+      throw new ApiError(409, msg('Comptes désactivés : NO_PASSWORD=true (le reverse proxy authentifie).'));
     }
   };
 
@@ -46,16 +47,16 @@ export function registerAuthRoutes(
     try {
       url = new URL(config.publicUrl || `${client.proto}://${client.host}`);
     } catch {
-      throw new ApiError(400, 'Adresse de l’appli illisible.');
+      throw new ApiError(400, msg('Adresse de l’appli illisible.'));
     }
     if (IP_HOST.test(url.host.replace(/:\d+$/, '')) || url.hostname.includes(':')) {
       throw new ApiError(
         400,
-        'Les clés d’accès demandent un nom de domaine (ou localhost), pas une adresse IP : passez par votre reverse proxy.',
+        msg('Les clés d’accès demandent un nom de domaine (ou localhost), pas une adresse IP : passez par votre reverse proxy.'),
       );
     }
     if (url.protocol !== 'https:' && url.hostname !== 'localhost') {
-      throw new ApiError(400, 'Les clés d’accès demandent HTTPS (ou localhost).');
+      throw new ApiError(400, msg('Les clés d’accès demandent HTTPS (ou localhost).'));
     }
     return { origin: url.origin, rpId: url.hostname };
   }
@@ -73,7 +74,7 @@ export function registerAuthRoutes(
   async function confirmIdentity({ auth: a, body, client }) {
     if (Date.now() - Date.parse(a.session.createdAt) < FRESH_MS) return;
     if (!body?.password) {
-      throw new ApiError(403, 'Confirmez avec votre mot de passe.', { needPassword: true });
+      throw new ApiError(403, msg('Confirmez avec votre mot de passe.'), { needPassword: true });
     }
     await auth.requirePassword(a.user, body.password, client);
   }
@@ -111,7 +112,7 @@ export function registerAuthRoutes(
     async (ctx) => {
       notDisabled();
       const user = await auth.setup(ctx.body ?? {}, ctx.client);
-      return loggedIn(ctx, { user, method: 'installation' });
+      return loggedIn(ctx, { user, method: msg('installation') });
     },
     PUBLIC,
   );
@@ -179,17 +180,17 @@ export function registerAuthRoutes(
       if (auth.limiter.blocked(ipKey)) throw new ApiError(429, auth.blockedMessage(ipKey));
       const credential = body?.credential;
       const item = auth.challenges.take(challengeOf(credential));
-      if (!item || item.purpose !== 'login') throw new ApiError(400, 'Défi expiré : recommencez.');
+      if (!item || item.purpose !== 'login') throw new ApiError(400, msg('Défi expiré : recommencez.'));
       const id = String(credential?.id ?? '');
       const user = auth.users().find((u) => (u.passkeys ?? []).some((p) => p.id === id));
       const refuse = (message, who) => {
         auth.limiter.fail(ipKey);
-        auth.audit('Échec de connexion (clé d’accès)', { actor: who ?? null, ip: client.ip, ok: false });
+        auth.audit(msg('Échec de connexion ({method})', { method: msg('clé d’accès') }), { actor: who ?? null, ip: client.ip, ok: false });
         throw new ApiError(401, message);
       };
-      if (!user || user.disabled) refuse('Clé d’accès inconnue sur cette appli.');
+      if (!user || user.disabled) refuse(msg('Clé d’accès inconnue sur cette appli.'));
       if (item.ticket && auth.ticketUser(item.ticket).user.id !== user.id) {
-        refuse('Cette clé d’accès est celle d’un autre compte.', user.username);
+        refuse(msg('Cette clé d’accès est celle d’un autre compte.'), user.username);
       }
       const passkey = user.passkeys.find((p) => p.id === id);
       let signCount;
@@ -211,7 +212,7 @@ export function registerAuthRoutes(
         p.lastUsedAt = new Date().toISOString();
       });
       if (item.ticket) auth.tickets.delete(sha256hex(item.ticket));
-      return loggedIn(ctx, { user, method: item.ticket ? 'mot de passe + clé d’accès' : 'clé d’accès' });
+      return loggedIn(ctx, { user, method: item.ticket ? msg('mot de passe + clé d’accès') : msg('clé d’accès') });
     },
     PUBLIC,
   );
@@ -259,9 +260,9 @@ export function registerAuthRoutes(
     async ({ auth: a, body, client }) => {
       notDisabled();
       await auth.requirePassword(a.user, body?.current, client);
-      if (body?.current === body?.password) throw new ApiError(400, 'Le nouveau mot de passe doit être différent.');
+      if (body?.current === body?.password) throw new ApiError(400, msg('Le nouveau mot de passe doit être différent.'));
       await auth.setPassword(a.user.id, body?.password, { keepSession: a.session.id });
-      auth.audit('Mot de passe changé', { actor: a.user.username, ip: client.ip });
+      auth.audit(msg('Mot de passe changé'), { actor: a.user.username, ip: client.ip });
       return { ok: true, access: auth.access(auth.findUser(a.user.id)) };
     },
     SELF,
@@ -273,7 +274,7 @@ export function registerAuthRoutes(
     async (ctx) => {
       notDisabled();
       const user = ctx.auth.user;
-      if (user.totp?.enabledAt) throw new ApiError(409, 'L’application d’authentification est déjà activée.');
+      if (user.totp?.enabledAt) throw new ApiError(409, msg('L’application d’authentification est déjà activée.'));
       await confirmIdentity(ctx);
       const secret = newTotpSecret();
       auth.totpPending.set(user.id, { secret }, 10 * 60_000);
@@ -287,15 +288,15 @@ export function registerAuthRoutes(
     async ({ auth: a, body, client }) => {
       notDisabled();
       const pending = auth.totpPending.get(a.user.id);
-      if (!pending) throw new ApiError(409, 'Délai dépassé : recommencez l’activation.');
+      if (!pending) throw new ApiError(409, msg('Délai dépassé : recommencez l’activation.'));
       const counter = verifyTotp(pending.secret, body?.code);
-      if (counter === null) throw new ApiError(400, 'Code incorrect : vérifiez l’heure du téléphone et réessayez.');
+      if (counter === null) throw new ApiError(400, msg('Code incorrect : vérifiez l’heure du téléphone et réessayez.'));
       await auth.updateUser(a.user.id, (u) => {
         u.totp = { secret: pending.secret, enabledAt: new Date().toISOString(), lastCounter: counter };
       });
       registerSecret(pending.secret);
       auth.totpPending.delete(a.user.id);
-      auth.audit('Application d’authentification activée', { actor: a.user.username, ip: client.ip });
+      auth.audit(msg('Application d’authentification activée'), { actor: a.user.username, ip: client.ip });
       return { ok: true, recoveryCodes: await auth.recoveryIfFirst(a.user) };
     },
     SELF,
@@ -306,16 +307,16 @@ export function registerAuthRoutes(
     async (ctx) => {
       notDisabled();
       const { auth: a, client } = ctx;
-      if (!a.user.totp?.enabledAt) throw new ApiError(409, 'L’application d’authentification n’est pas activée.');
+      if (!a.user.totp?.enabledAt) throw new ApiError(409, msg('L’application d’authentification n’est pas activée.'));
       await confirmIdentity(ctx);
       if (auth.security().requireMfa && !a.user.passkeys?.length) {
-        throw new ApiError(409, 'La double authentification est obligatoire : ajoutez d’abord une clé d’accès.');
+        throw new ApiError(409, msg('La double authentification est obligatoire : ajoutez d’abord une clé d’accès.'));
       }
       await auth.updateUser(a.user.id, (u) => {
         u.totp = null;
         if (!u.passkeys?.length) u.recovery = [];
       });
-      auth.audit('Application d’authentification retirée', { actor: a.user.username, ip: client.ip });
+      auth.audit(msg('Application d’authentification retirée'), { actor: a.user.username, ip: client.ip });
       return { ok: true };
     },
     SELF,
@@ -348,18 +349,18 @@ export function registerAuthRoutes(
       const credential = body?.credential;
       const item = auth.challenges.take(challengeOf(credential));
       if (!item || item.purpose !== 'register' || item.userId !== a.user.id) {
-        throw new ApiError(400, 'Défi expiré : recommencez.');
+        throw new ApiError(400, msg('Défi expiré : recommencez.'));
       }
       const result = webauthnCall(() =>
         verifyRegistration({ credential, challenge: challengeOf(credential), origin: item.origin, rpId: item.rpId }),
       );
       if (auth.users().some((u) => (u.passkeys ?? []).some((p) => p.id === result.credentialId))) {
-        throw new ApiError(409, 'Cette clé d’accès est déjà enregistrée.');
+        throw new ApiError(409, msg('Cette clé d’accès est déjà enregistrée.'));
       }
       const count = a.user.passkeys?.length ?? 0;
-      const name = String(body?.name ?? '').trim().slice(0, 60) || `Clé d’accès ${count + 1}`;
+      const name = String(body?.name ?? '').trim().slice(0, 60) || msg('Clé d’accès {n}', { n: count + 1 });
       await auth.updateUser(a.user.id, (u) => {
-        if ((u.passkeys ?? []).length >= 20) throw new ApiError(409, '20 clés d’accès au plus par compte.');
+        if ((u.passkeys ?? []).length >= 20) throw new ApiError(409, msg('20 clés d’accès au plus par compte.'));
         u.passkeys = [
           ...(u.passkeys ?? []),
           {
@@ -376,7 +377,7 @@ export function registerAuthRoutes(
           },
         ];
       });
-      auth.audit(`Clé d’accès ajoutée (${name})`, { actor: a.user.username, ip: client.ip });
+      auth.audit(msg('Clé d’accès ajoutée ({name})', { name }), { actor: a.user.username, ip: client.ip });
       return { ok: true, recoveryCodes: await auth.recoveryIfFirst(a.user) };
     },
     SELF,
@@ -387,10 +388,10 @@ export function registerAuthRoutes(
     async ({ auth: a, params, body }) => {
       notDisabled();
       const name = String(body?.name ?? '').trim().slice(0, 60);
-      if (!name) throw new ApiError(400, 'Nom vide.');
+      if (!name) throw new ApiError(400, msg('Nom vide.'));
       await auth.updateUser(a.user.id, (u) => {
         const p = (u.passkeys ?? []).find((x) => x.id === params.id);
-        if (!p) throw new ApiError(404, 'Clé d’accès introuvable.');
+        if (!p) throw new ApiError(404, msg('Clé d’accès introuvable.'));
         p.name = name;
       });
       return { ok: true };
@@ -404,19 +405,19 @@ export function registerAuthRoutes(
       notDisabled();
       const { auth: a, params, client } = ctx;
       const passkey = (a.user.passkeys ?? []).find((p) => p.id === params.id);
-      if (!passkey) throw new ApiError(404, 'Clé d’accès introuvable.');
+      if (!passkey) throw new ApiError(404, msg('Clé d’accès introuvable.'));
       await confirmIdentity(ctx);
       if (auth.security().requireMfa && !a.user.totp?.enabledAt && a.user.passkeys.length === 1) {
         throw new ApiError(
           409,
-          'La double authentification est obligatoire : ajoutez d’abord une autre clé d’accès ou une application d’authentification.',
+          msg('La double authentification est obligatoire : ajoutez d’abord une autre clé d’accès ou une application d’authentification.'),
         );
       }
       await auth.updateUser(a.user.id, (u) => {
         u.passkeys = u.passkeys.filter((p) => p.id !== params.id);
         if (!hasMfa(u)) u.recovery = [];
       });
-      auth.audit(`Clé d’accès supprimée (${passkey.name})`, { actor: a.user.username, ip: client.ip });
+      auth.audit(msg('Clé d’accès supprimée ({name})', { name: passkey.name }), { actor: a.user.username, ip: client.ip });
       return { ok: true };
     },
     SELF,
@@ -426,10 +427,10 @@ export function registerAuthRoutes(
     '/api/account/recovery',
     async (ctx) => {
       notDisabled();
-      if (!hasMfa(ctx.auth.user)) throw new ApiError(409, 'Activez d’abord une double authentification.');
+      if (!hasMfa(ctx.auth.user)) throw new ApiError(409, msg('Activez d’abord une double authentification.'));
       await confirmIdentity(ctx);
       const codes = await auth.newRecovery(ctx.auth.user.id);
-      auth.audit('Nouveaux codes de secours', { actor: ctx.auth.user.username, ip: ctx.client.ip });
+      auth.audit(msg('Nouveaux codes de secours'), { actor: ctx.auth.user.username, ip: ctx.client.ip });
       return { recoveryCodes: codes };
     },
     SELF,
@@ -445,7 +446,7 @@ export function registerAuthRoutes(
       let token = null;
       if (value !== null && value !== '') {
         token = String(value ?? '').trim();
-        const problem = token.length > 500 ? 'Jeton Claude trop long.' : claudeTokenProblem(token);
+        const problem = token.length > 500 ? msg('Jeton Claude trop long.') : claudeTokenProblem(token);
         if (problem) throw new ApiError(400, problem);
       }
       await auth.updateUser(a.user.id, (u) => {
@@ -458,7 +459,7 @@ export function registerAuthRoutes(
         }
       });
       if (token) registerSecret(token);
-      auth.audit(token ? 'Jeton Claude personnel enregistré' : 'Jeton Claude personnel effacé', {
+      auth.audit(token ? msg('Jeton Claude personnel enregistré') : msg('Jeton Claude personnel effacé'), {
         actor: a.user.username,
         ip: client.ip,
       });
@@ -477,13 +478,13 @@ export function registerAuthRoutes(
       if (body?.token !== undefined) {
         const token = body.token === null ? '' : String(body.token).trim();
         if (token && !GITHUB_TOKEN.test(token)) {
-          throw new ApiError(400, 'Jeton GitHub invalide : il commence par github_pat_ (fine-grained) ou ghp_ (classique).');
+          throw new ApiError(400, msg('Jeton GitHub invalide : il commence par github_pat_ (fine-grained) ou ghp_ (classique).'));
         }
         changes.token = token;
       }
       if (body?.owner !== undefined) {
         const owner = String(body.owner ?? '').trim();
-        if (owner && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) throw new ApiError(400, 'Compte ou organisation GitHub invalide.');
+        if (owner && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) throw new ApiError(400, msg('Compte ou organisation GitHub invalide.'));
         changes.owner = owner;
       }
       await auth.updateUser(a.user.id, (u) => {
@@ -499,7 +500,7 @@ export function registerAuthRoutes(
       if (changes.token) registerSecret(changes.token);
       onGithubChange();
       if (changes.token !== undefined) {
-        auth.audit(changes.token ? 'Jeton GitHub personnel enregistré' : 'Jeton GitHub personnel effacé', { actor: a.user.username, ip: client.ip });
+        auth.audit(changes.token ? msg('Jeton GitHub personnel enregistré') : msg('Jeton GitHub personnel effacé'), { actor: a.user.username, ip: client.ip });
       }
       const user = auth.findUser(a.user.id);
       return { ...auth.publicUser(user), sharedGithubToken: hasSharedGithubToken() };
@@ -522,7 +523,7 @@ export function registerAuthRoutes(
     async ({ auth: a, client }) => {
       notDisabled();
       await auth.revokeSessions(a.user.id, { except: a.session.id });
-      auth.audit('Autres sessions fermées', { actor: a.user.username, ip: client.ip });
+      auth.audit(msg('Autres sessions fermées'), { actor: a.user.username, ip: client.ip });
       return { ok: true };
     },
     SELF,
@@ -564,7 +565,7 @@ export function registerAuthRoutes(
       const generated = !body?.password;
       const password = generated ? tempPassword() : String(body.password);
       const user = await auth.createUser({ username: body?.username, password, role: body?.role ?? 'member' });
-      auth.audit(`Compte créé (${ROLES[user.role].label})`, { actor: a.user.username, target: user.username, ip: client.ip });
+      auth.audit(msg('Compte créé ({role})', { role: ROLES[user.role].label }), { actor: a.user.username, target: user.username, ip: client.ip });
       return { user: auth.publicUser(user), password: generated ? password : undefined };
     },
     ADMIN,
@@ -588,7 +589,7 @@ export function registerAuthRoutes(
       const generated = !body?.password;
       const password = generated ? tempPassword() : String(body.password);
       await auth.setPassword(user.id, password, { temporary: true });
-      auth.audit('Mot de passe réinitialisé', { actor: a.user.username, target: user.username, ip: client.ip });
+      auth.audit(msg('Mot de passe réinitialisé'), { actor: a.user.username, target: user.username, ip: client.ip });
       return { password: generated ? password : undefined };
     },
     ADMIN,
@@ -610,7 +611,7 @@ export function registerAuthRoutes(
       notDisabled();
       const user = auth.mustFind(params.id);
       await auth.revokeSessions(user.id, { except: user.id === a.user.id ? a.session.id : undefined });
-      auth.audit('Sessions fermées', { actor: a.user.username, target: user.username, ip: client.ip });
+      auth.audit(msg('Sessions fermées'), { actor: a.user.username, target: user.username, ip: client.ip });
       return { ok: true };
     },
     ADMIN,
@@ -635,7 +636,7 @@ export function registerAuthRoutes(
         s.security = { ...s.security, requireMfa };
       });
       auth.audit(
-        requireMfa ? 'Double authentification rendue obligatoire' : 'Double authentification rendue facultative',
+        requireMfa ? msg('Double authentification rendue obligatoire') : msg('Double authentification rendue facultative'),
         { actor: a.user.username, ip: client.ip },
       );
       return auth.security();

@@ -11,6 +11,7 @@ import { claudeTokenHint, claudeTokenProblem } from '../claude-setup.js';
 import { randomBytes } from 'node:crypto';
 import { log, registerSecret } from '../log.js';
 import { ApiError } from '../web.js';
+import { msg } from '../i18n.js';
 import {
   MIN_PASSWORD_LENGTH,
   b64url,
@@ -134,7 +135,7 @@ export class AuthService {
 
   mustFind(id) {
     const user = this.findUser(id);
-    if (!user) throw new ApiError(404, 'Utilisateur introuvable.');
+    if (!user) throw new ApiError(404, msg('Utilisateur introuvable.'));
     return user;
   }
 
@@ -149,19 +150,19 @@ export class AuthService {
   async updateUser(id, mutator) {
     return this.db.update((s) => {
       const user = (s.users ?? []).find((u) => u.id === id);
-      if (!user) throw new ApiError(404, 'Utilisateur introuvable.');
+      if (!user) throw new ApiError(404, msg('Utilisateur introuvable.'));
       return mutator(user, s);
     });
   }
 
   audit(action, { actor, target, ip, ok = true } = {}) {
     const entry = { at: nowIso(), action, actor: actor ?? null, target: target ?? null, ip: ip ?? null, ok };
-    (ok ? log.info : log.warn)(`Compte : ${action}`, { actor: entry.actor, target: entry.target, ip: entry.ip });
+    (ok ? log.info : log.warn)(msg('Compte : {action}', { action }), { actor: entry.actor, target: entry.target, ip: entry.ip });
     return this.db
       .update((s) => {
         s.audit = [entry, ...(s.audit ?? [])].slice(0, AUDIT_MAX);
       })
-      .catch((err) => log.error(`Journal non écrit : ${err.message}`));
+      .catch((err) => log.error(msg('Journal non écrit : {error}', { error: err.message })));
   }
 
   // --- first start --------------------------------------------------------------
@@ -181,7 +182,7 @@ export class AuthService {
     if (this.users().length) {
       await this.adoptLegacyForum();
       if (this.config.appPassword) {
-        log.info('APP_PASSWORD n’est plus utilisé (des comptes existent déjà) : vous pouvez le retirer de .env.');
+        log.info(msg('APP_PASSWORD n’est plus utilisé (des comptes existent déjà) : vous pouvez le retirer de .env.'));
       }
       return;
     }
@@ -195,19 +196,20 @@ export class AuthService {
         );
         await this.adoptLegacyForum();
         log.info(
-          `Compte administrateur « ${this.config.appUser} » créé avec APP_PASSWORD. ` +
-            'Connectez-vous, puis retirez APP_PASSWORD de .env.',
+          msg('Compte administrateur « {username} » créé avec APP_PASSWORD. Connectez-vous, puis retirez APP_PASSWORD de .env.', {
+            username: this.config.appUser,
+          }),
         );
         return;
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
         // A refused APP_USER / APP_PASSWORD must not stop the app: setup code instead.
-        log.warn(`APP_USER / APP_PASSWORD refusés (${err.message}) : code d’installation à la place.`);
+        log.warn(msg('APP_USER / APP_PASSWORD refusés ({error}) : code d’installation à la place.', { error: err.message }));
       }
     }
     this.setupCode = `${randomCode(4)}-${randomCode(4)}-${randomCode(4)}`.toUpperCase();
     log.warn(
-      `Première installation : ouvrez l’appli et entrez ce code pour créer le compte administrateur : ${this.setupCode}`,
+      msg('Première installation : ouvrez l’appli et entrez ce code pour créer le compte administrateur : {code}', { code: this.setupCode }),
     );
   }
 
@@ -228,7 +230,7 @@ export class AuthService {
       delete s.secrets.forumPending;
       if (s.settings) delete s.settings.forumUsername;
     });
-    log.info(`Compte du forum de l’appli rattaché à ${admin.username} (il est maintenant personnel).`);
+    log.info(msg('Compte du forum de l’appli rattaché à {username} (il est maintenant personnel).', { username: admin.username }));
   }
 
   needsSetup() {
@@ -236,12 +238,12 @@ export class AuthService {
   }
 
   async setup({ code, username, password }, client) {
-    if (!this.needsSetup()) throw new ApiError(409, 'Le compte administrateur existe déjà.');
+    if (!this.needsSetup()) throw new ApiError(409, msg('Le compte administrateur existe déjà.'));
     const key = `ip:${client.ip}`;
-    if (this.limiter.blocked(key)) throw new ApiError(429, 'Trop de tentatives, réessayez plus tard.');
+    if (this.limiter.blocked(key)) throw new ApiError(429, msg('Trop de tentatives, réessayez plus tard.'));
     if (!this.setupCode || !safeEqual(String(code ?? '').trim().toUpperCase(), this.setupCode)) {
       this.limiter.fail(key);
-      throw new ApiError(400, 'Code d’installation incorrect : il est affiché dans les journaux (docker compose logs).');
+      throw new ApiError(400, msg('Code d’installation incorrect : il est affiché dans les journaux (docker compose logs).'));
     }
     // Used up right away: two requests at once cannot both create an administrator.
     const setupCode = this.setupCode;
@@ -254,7 +256,7 @@ export class AuthService {
       throw err;
     }
     await this.adoptLegacyForum();
-    this.audit('Compte administrateur créé (installation)', { actor: user.username, ip: client.ip });
+    this.audit(msg('Compte administrateur créé (installation)'), { actor: user.username, ip: client.ip });
     return user;
   }
 
@@ -263,10 +265,10 @@ export class AuthService {
   checkUsername(username, exceptId) {
     const name = String(username ?? '').trim();
     if (!USERNAME.test(name)) {
-      throw new ApiError(400, 'Nom d’utilisateur : 2 à 40 caractères, lettres, chiffres, point, tiret ou soulignement.');
+      throw new ApiError(400, msg('Nom d’utilisateur : 2 à 40 caractères, lettres, chiffres, point, tiret ou soulignement.'));
     }
     const other = this.findByName(name);
-    if (other && other.id !== exceptId) throw new ApiError(409, `Le nom « ${name} » est déjà pris.`);
+    if (other && other.id !== exceptId) throw new ApiError(409, msg('Le nom « {name} » est déjà pris.', { name }));
     return name;
   }
 
@@ -277,9 +279,9 @@ export class AuthService {
 
   async createUser({ username, password, role }, { temporary = true, lengthOnly = false } = {}) {
     const name = this.checkUsername(username);
-    if (!isRole(role)) throw new ApiError(400, 'Rôle inconnu.');
+    if (!isRole(role)) throw new ApiError(400, msg('Rôle inconnu.'));
     if (lengthOnly) {
-      if (String(password ?? '').length < MIN_PASSWORD_LENGTH) throw new ApiError(400, 'Mot de passe trop court.');
+      if (String(password ?? '').length < MIN_PASSWORD_LENGTH) throw new ApiError(400, msg('Mot de passe trop court.'));
     } else this.checkPassword(password, name);
     const user = {
       id: randomToken(9),
@@ -297,7 +299,7 @@ export class AuthService {
     };
     await this.db.update((s) => {
       if ((s.users ?? []).some((u) => u.username.toLowerCase() === name.toLowerCase())) {
-        throw new ApiError(409, `Le nom « ${name} » est déjà pris.`);
+        throw new ApiError(409, msg('Le nom « {name} » est déjà pris.', { name }));
       }
       s.users = [...(s.users ?? []), user];
     });
@@ -311,44 +313,44 @@ export class AuthService {
   checkLastAdmin(id, change, state = this.state) {
     const admins = (state.users ?? []).filter((u) => u.role === 'admin' && !u.disabled);
     if (admins.length === 1 && admins[0].id === id) {
-      throw new ApiError(409, `Impossible : c’est le dernier administrateur actif (${change}).`);
+      throw new ApiError(409, msg('Impossible : c’est le dernier administrateur actif ({change}).', { change }));
     }
   }
 
   async updateRoleOrStatus(id, { role, disabled: rawDisabled }, actor) {
     const user = this.mustFind(id);
-    if (role !== undefined && !isRole(role)) throw new ApiError(400, 'Rôle inconnu.');
-    if (rawDisabled !== undefined && typeof rawDisabled !== 'boolean') throw new ApiError(400, 'Valeur « disabled » invalide.');
+    if (role !== undefined && !isRole(role)) throw new ApiError(400, msg('Rôle inconnu.'));
+    if (rawDisabled !== undefined && typeof rawDisabled !== 'boolean') throw new ApiError(400, msg('Valeur « disabled » invalide.'));
     const disabled = rawDisabled;
     if ((role !== undefined && role !== 'admin' && user.role === 'admin') || disabled === true) {
-      this.checkLastAdmin(id, role !== undefined && role !== 'admin' ? 'changement de rôle' : 'désactivation');
+      this.checkLastAdmin(id, role !== undefined && role !== 'admin' ? msg('changement de rôle') : msg('désactivation'));
     }
     await this.updateUser(id, (u, s) => {
       if ((role !== undefined && role !== 'admin' && u.role === 'admin') || disabled === true) {
-        this.checkLastAdmin(id, role !== undefined && role !== 'admin' ? 'changement de rôle' : 'désactivation', s);
+        this.checkLastAdmin(id, role !== undefined && role !== 'admin' ? msg('changement de rôle') : msg('désactivation'), s);
       }
       if (role !== undefined) u.role = role;
       if (disabled !== undefined) u.disabled = Boolean(disabled);
     });
     if (disabled === true) await this.revokeSessions(id);
     if (role !== undefined && role !== user.role) {
-      this.audit(`Rôle changé : ${ROLES[role].label}`, { actor: actor.username, target: user.username });
+      this.audit(msg('Rôle changé : {role}', { role: ROLES[role].label }), { actor: actor.username, target: user.username });
     }
     if (disabled !== undefined && Boolean(disabled) !== Boolean(user.disabled)) {
-      this.audit(disabled ? 'Compte désactivé' : 'Compte réactivé', { actor: actor.username, target: user.username });
+      this.audit(disabled ? msg('Compte désactivé') : msg('Compte réactivé'), { actor: actor.username, target: user.username });
     }
   }
 
   async deleteUser(id, actor) {
     const user = this.mustFind(id);
-    if (id === actor.id) throw new ApiError(409, 'Vous ne pouvez pas supprimer votre propre compte.');
-    if (user.role === 'admin') this.checkLastAdmin(id, 'suppression');
+    if (id === actor.id) throw new ApiError(409, msg('Vous ne pouvez pas supprimer votre propre compte.'));
+    if (user.role === 'admin') this.checkLastAdmin(id, msg('suppression'));
     await this.db.update((s) => {
-      if (s.users.find((u) => u.id === id)?.role === 'admin') this.checkLastAdmin(id, 'suppression', s);
+      if (s.users.find((u) => u.id === id)?.role === 'admin') this.checkLastAdmin(id, msg('suppression'), s);
       s.users = s.users.filter((u) => u.id !== id);
       s.sessions = (s.sessions ?? []).filter((x) => x.userId !== id);
     });
-    this.audit('Compte supprimé', { actor: actor.username, target: user.username });
+    this.audit(msg('Compte supprimé'), { actor: actor.username, target: user.username });
   }
 
   async setPassword(id, password, { temporary, keepSession } = {}) {
@@ -370,19 +372,19 @@ export class AuthService {
       u.recovery = [];
     });
     await this.revokeSessions(id);
-    this.audit('Double authentification réinitialisée', { actor: actor.username, target: user.username });
+    this.audit(msg('Double authentification réinitialisée'), { actor: actor.username, target: user.username });
   }
 
   async requirePassword(user, password, client) {
     const key = `user:${user.id}`;
     if (this.limiter.blocked(key)) {
-      throw new ApiError(429, `Trop d’essais : réessayez dans ${this.limiter.waitMinutes(key)} min.`);
+      throw new ApiError(429, msg('Trop d’essais : réessayez dans {minutes} min.', { minutes: this.limiter.waitMinutes(key) }));
     }
     // Counted before the check (taken back when right): requests sent at once cannot all get through.
     this.limiter.fail(key, { useGlobal: false });
     if (!(await verifyPassword(password, user.passwordHash))) {
-      this.audit('Mot de passe incorrect (confirmation)', { actor: user.username, ip: client?.ip, ok: false });
-      throw new ApiError(403, 'Mot de passe actuel incorrect.');
+      this.audit(msg('Mot de passe incorrect (confirmation)'), { actor: user.username, ip: client?.ip, ok: false });
+      throw new ApiError(403, msg('Mot de passe actuel incorrect.'));
     }
     this.limiter.undo(key, { useGlobal: false });
   }
@@ -407,7 +409,7 @@ export class AuthService {
   // --- login --------------------------------------------------------------------------
 
   blockedMessage(key) {
-    return `Trop de tentatives : réessayez dans ${this.limiter.waitMinutes(key)} min.`;
+    return msg('Trop de tentatives : réessayez dans {minutes} min.', { minutes: this.limiter.waitMinutes(key) });
   }
 
   /**
@@ -427,7 +429,7 @@ export class AuthService {
     const ipKey = `ip:${client.ip}`;
     if (this.limiter.blocked(ipKey)) throw new ApiError(429, this.blockedMessage(ipKey));
     if (this.limiter.blocked(`user:${user.id}`, { perKey: USER_MAX_FAILURES })) {
-      throw new ApiError(429, 'Compte bloqué temporairement après trop d’échecs : réessayez plus tard.');
+      throw new ApiError(429, msg('Compte bloqué temporairement après trop d’échecs : réessayez plus tard.'));
     }
   }
 
@@ -441,7 +443,7 @@ export class AuthService {
     // whether the account exists or not, no hint about which names exist.
     const userKey = user ? `user:${user.id}` : `name:${String(username ?? '').trim().toLowerCase().slice(0, 40)}`;
     if (this.limiter.blocked(userKey, { perKey: USER_MAX_FAILURES })) {
-      throw new ApiError(429, 'Compte bloqué temporairement après trop d’échecs : réessayez plus tard.');
+      throw new ApiError(429, msg('Compte bloqué temporairement après trop d’échecs : réessayez plus tard.'));
     }
     // Counted before the password is checked (taken back when right): 40 requests sent at
     // once are not all checked, only as many as the limit allows.
@@ -449,18 +451,18 @@ export class AuthService {
     this.limiter.fail(userKey, { useGlobal: false });
     const ok = await verifyPassword(password, user?.passwordHash);
     if (!ok || !user || user.disabled) {
-      this.audit('Échec de connexion', {
+      this.audit(msg('Échec de connexion'), {
         actor: String(username ?? '').slice(0, 40) || null,
         ip: client.ip,
         ok: false,
       });
       // Same message whatever went wrong: no hint about which accounts exist.
-      throw new ApiError(401, 'Nom d’utilisateur ou mot de passe incorrect.');
+      throw new ApiError(401, msg('Nom d’utilisateur ou mot de passe incorrect.'));
     }
     this.limiter.undo(ipKey);
     this.limiter.success(ipKey);
     this.limiter.undo(userKey, { useGlobal: false });
-    if (!hasMfa(user)) return { user, method: 'mot de passe' };
+    if (!hasMfa(user)) return { user, method: msg('mot de passe') };
     const ticket = randomToken();
     // One ticket at a time per account: a known password cannot mint many tickets
     // (5 second-factor guesses each) to get around the limit of the account.
@@ -475,9 +477,9 @@ export class AuthService {
 
   ticketUser(ticket) {
     const item = this.tickets.get(sha256hex(String(ticket ?? '')));
-    if (!item) throw new ApiError(401, 'Connexion expirée : entrez à nouveau votre mot de passe.');
+    if (!item) throw new ApiError(401, msg('Connexion expirée : entrez à nouveau votre mot de passe.'));
     const user = this.findUser(item.userId);
-    if (!user || user.disabled) throw new ApiError(401, 'Connexion expirée : entrez à nouveau votre mot de passe.');
+    if (!user || user.disabled) throw new ApiError(401, msg('Connexion expirée : entrez à nouveau votre mot de passe.'));
     return { item, user };
   }
 
@@ -485,32 +487,32 @@ export class AuthService {
     item.attempts += 1;
     this.limiter.fail(`ip:${client.ip}`);
     this.limiter.fail(`user:${user.id}`, { useGlobal: false });
-    this.audit(`Échec de connexion (${what})`, { actor: user.username, ip: client.ip, ok: false });
+    this.audit(msg('Échec de connexion ({method})', { method: what }), { actor: user.username, ip: client.ip, ok: false });
     if (item.attempts >= 5) {
       this.tickets.delete(sha256hex(ticket));
-      throw new ApiError(401, 'Trop d’essais : entrez à nouveau votre mot de passe.');
+      throw new ApiError(401, msg('Trop d’essais : entrez à nouveau votre mot de passe.'));
     }
   }
 
   async totpLogin({ ticket, code }, client) {
     const { item, user } = this.ticketUser(ticket);
     this.checkNotBlocked(user, client);
-    if (!user.totp?.enabledAt) throw new ApiError(400, 'Pas d’application d’authentification sur ce compte.');
+    if (!user.totp?.enabledAt) throw new ApiError(400, msg('Pas d’application d’authentification sur ce compte.'));
     const counter = verifyTotp(user.totp.secret, code, { lastCounter: user.totp.lastCounter ?? -1 });
     if (counter === null) {
-      this.ticketFailed(ticket, item, user, client, 'code TOTP');
-      throw new ApiError(401, 'Code incorrect ou déjà utilisé.');
+      this.ticketFailed(ticket, item, user, client, msg('code TOTP'));
+      throw new ApiError(401, msg('Code incorrect ou déjà utilisé.'));
     }
     // Used up before the write: the same ticket sent twice at once is refused the second time.
     this.tickets.delete(sha256hex(ticket));
     await this.updateUser(user.id, (u) => {
       // Checked again in the write: the same code is never accepted twice.
       if (!u.totp?.enabledAt || (u.totp.lastCounter ?? -1) >= counter) {
-        throw new ApiError(401, 'Code incorrect ou déjà utilisé.');
+        throw new ApiError(401, msg('Code incorrect ou déjà utilisé.'));
       }
       u.totp.lastCounter = counter;
     });
-    return { user, method: 'mot de passe + application' };
+    return { user, method: msg('mot de passe + application') };
   }
 
   async recoveryLogin({ ticket, code }, client) {
@@ -520,20 +522,20 @@ export class AuthService {
     const hash = clean ? sha256hex(clean) : null;
     const found = hash && (user.recovery ?? []).find((h) => safeEqual(h, hash));
     if (!found) {
-      this.ticketFailed(ticket, item, user, client, 'code de secours');
-      throw new ApiError(401, 'Code de secours incorrect ou déjà utilisé.');
+      this.ticketFailed(ticket, item, user, client, msg('code de secours'));
+      throw new ApiError(401, msg('Code de secours incorrect ou déjà utilisé.'));
     }
     // Used up before the write: the same ticket sent twice at once is refused the second time.
     this.tickets.delete(sha256hex(ticket));
     let left = 0;
     await this.updateUser(user.id, (u) => {
       // Checked again in the write: a recovery code is never accepted twice.
-      if (!(u.recovery ?? []).includes(found)) throw new ApiError(401, 'Code de secours incorrect ou déjà utilisé.');
+      if (!(u.recovery ?? []).includes(found)) throw new ApiError(401, msg('Code de secours incorrect ou déjà utilisé.'));
       u.recovery = u.recovery.filter((h) => h !== found);
       left = u.recovery.length;
     });
-    this.audit(`Code de secours utilisé (${left} restants)`, { actor: user.username, ip: client.ip });
-    return { user, method: 'mot de passe + code de secours', recoveryLeft: left };
+    this.audit(msg('Code de secours utilisé ({n} restants)', { n: left }), { actor: user.username, ip: client.ip });
+    return { user, method: msg('mot de passe + code de secours'), recoveryLeft: left };
   }
 
   // --- sessions -----------------------------------------------------------------------
@@ -575,7 +577,7 @@ export class AuthService {
     for (const id of this.seen.keys()) if (!kept.has(id)) this.seen.delete(id);
     this.seen.set(session.id, t);
     this.limiter.success(`user:${user.id}`);
-    this.audit(`Connexion réussie (${method})`, { actor: user.username, ip: client.ip });
+    this.audit(msg('Connexion réussie ({method})', { method }), { actor: user.username, ip: client.ip });
     return this.cookieHeader(token, Math.floor(this.sessionMs / 1000), client);
   }
 
@@ -652,7 +654,7 @@ export class AuthService {
       s.sessions = (s.sessions ?? []).filter((x) => !(x.userId === userId && x.sid === sid));
       found = s.sessions.length !== before;
     });
-    if (!found) throw new ApiError(404, 'Session introuvable.');
+    if (!found) throw new ApiError(404, msg('Session introuvable.'));
   }
 
   // --- views ----------------------------------------------------------------------------

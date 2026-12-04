@@ -8,6 +8,7 @@ import { log, registerSecret } from '../log.js';
 import { currentUser, finishUserApiKey, revokeUserApiKey, startUserApiKey } from '../sources/forum.js';
 import { releaseBatchMessage, reserveBatchMessage } from '../launch/texts.js';
 import { ApiError } from '../web.js';
+import { msg } from '../i18n.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installForum(app) {
@@ -79,7 +80,7 @@ export function installForum(app) {
 
   router.post('/api/forum/complete', async ({ body, auth: who, client }) => {
     const pending = forumPendingOf(who);
-    if (!pending) throw new ApiError(409, 'Aucune connexion en cours : cliquez d’abord sur « Ouvrir le forum ».');
+    if (!pending) throw new ApiError(409, msg('Aucune connexion en cours : cliquez d’abord sur « Ouvrir le forum ».'));
     let key;
     try {
       key = finishUserApiKey(pending, body?.payload);
@@ -89,7 +90,7 @@ export function installForum(app) {
     registerSecret(key);
     const username = await currentUser(config, { key, clientId: pending.clientId });
     await saveForum(who, { forum: { key, clientId: pending.clientId, username: username ?? '' }, pending: null });
-    if (!who.virtual) auth.audit(`Compte du forum connecté (${username ?? '?'})`, { actor: who.user.username, ip: client.ip });
+    if (!who.virtual) auth.audit(msg('Compte du forum connecté ({username})', { username: username ?? '?' }), { actor: who.user.username, ip: client.ip });
     return forumView(who);
   });
 
@@ -97,11 +98,11 @@ export function installForum(app) {
     const forum = forumOf(who);
     if (forum) {
       await revokeUserApiKey(config, { key: forum.key, clientId: forum.clientId }).catch((err) =>
-        log.warn(`Révocation de la clé du forum impossible : ${err.message}`),
+        log.warn(msg('Révocation de la clé du forum impossible : {error}', { error: err.message })),
       );
     }
     await saveForum(who, { forum: null, pending: null });
-    if (!who.virtual) auth.audit('Compte du forum déconnecté', { actor: who.user.username, ip: client.ip });
+    if (!who.virtual) auth.audit(msg('Compte du forum déconnecté'), { actor: who.user.username, ip: client.ip });
     return forumView(who);
   });
 
@@ -154,13 +155,13 @@ export function installForum(app) {
   router.post('/api/forum/batch', async ({ body, auth: who }) => {
     const kind = body?.kind ?? 'reserve';
     const batch = BATCHES[kind];
-    if (!batch) throw new ApiError(400, 'Type de message inconnu.');
+    if (!batch) throw new ApiError(400, msg('Type de message inconnu.'));
     const state = db.read();
     const ids = Array.isArray(body?.ids) ? body.ids : [];
     const chosen = batch.pending(state).filter((i) => ids.includes(i.id));
-    if (!chosen.length) throw new ApiError(400, 'Aucune intégration à annoncer.');
+    if (!chosen.length) throw new ApiError(400, msg('Aucune intégration à annoncer.'));
     const raw = String(body?.raw ?? '').trim();
-    if (raw.length < 10 || raw.length > 20_000) throw new ApiError(400, 'Message vide ou trop long.');
+    if (raw.length < 10 || raw.length > 20_000) throw new ApiError(400, msg('Message vide ou trop long.'));
     return postAnnouncement(who, kind, chosen, raw);
   });
 

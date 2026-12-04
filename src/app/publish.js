@@ -7,6 +7,7 @@
 import { updateClaudeArgs } from '../launch/texts.js';
 import { loadRepoSettings } from '../settings.js';
 import { ApiError } from '../web.js';
+import { inLang, inLangN, msg } from '../i18n.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installPublish(app) {
@@ -38,9 +39,9 @@ export function installPublish(app) {
         default_workflow_permissions: current?.default_workflow_permissions ?? 'read',
         can_approve_pull_request_reviews: true,
       });
-      return { repo, status: 'updated', message: 'les Actions peuvent maintenant ouvrir les pull requests de Claude' };
+      return { repo, status: 'updated', message: msg('les Actions peuvent maintenant ouvrir les pull requests de Claude') };
     } catch (err) {
-      return { repo, status: 'error', message: `pull requests de Claude toujours bloquées : ${err.message}` };
+      return { repo, status: 'error', message: msg('pull requests de Claude toujours bloquées : {error}', { error: err.message }) };
     }
   }
 
@@ -49,8 +50,15 @@ export function installPublish(app) {
   router.post(
     '/api/settings/claude/apply',
     async () => {
-      if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : rien n’est modifié sur GitHub.');
+      if (config.dryRun) throw new ApiError(409, msg('Mode simulation (DRY_RUN) : rien n’est modifié sur GitHub.'));
       const options = claudeOptions();
+      // Commit message in the language of the texts written on GitHub (Réglages).
+      const lang = db.state.settings?.githubLang === 'en' ? 'en' : 'fr';
+      const commitMessage = [
+        inLangN(lang, options.maxTurns, 'chore(claude): {n} tour', 'chore(claude): {n} tours'),
+        options.claudeModel ? inLang(lang, ', modèle {model}', { model: options.claudeModel }) : '',
+        options.claudeEffort ? `, effort ${options.claudeEffort}` : '',
+      ].join('');
       const path = '.github/workflows/claude.yml';
       const results = [];
       for (const integ of db.read().integrations.filter((i) => !i.simulate && i.repoCreated && i.claude)) {
@@ -68,21 +76,21 @@ export function installPublish(app) {
             { allow: [404] },
           );
           if (status === 404) {
-            results.push({ repo, status: 'skipped', message: 'pas de claude.yml' });
+            results.push({ repo, status: 'skipped', message: msg('pas de claude.yml') });
             continue;
           }
           const current = Buffer.from(data.content ?? '', 'base64').toString('utf8');
           const next = updateClaudeArgs(current, { maxTurns: options.maxTurns, model: options.claudeModel, effort: options.claudeEffort });
           if (next === null) {
-            results.push({ repo, status: 'skipped', message: 'claude.yml modifié à la main (pas de --max-turns)' });
+            results.push({ repo, status: 'skipped', message: msg('claude.yml modifié à la main (pas de --max-turns)') });
             continue;
           }
           if (next === current) {
-            results.push({ repo, status: 'unchanged', message: 'déjà à jour' });
+            results.push({ repo, status: 'unchanged', message: msg('déjà à jour') });
             continue;
           }
           await gh.put(`/repos/${repo}/contents/${path}`, {
-            message: `chore(claude): ${options.maxTurns} tours${options.claudeModel ? `, modèle ${options.claudeModel}` : ''}${options.claudeEffort ? `, effort ${options.claudeEffort}` : ''}`,
+            message: commitMessage,
             content: Buffer.from(next).toString('base64'),
             sha: data.sha,
             branch,
@@ -91,7 +99,7 @@ export function installPublish(app) {
             const target = s.integrations.find((i) => i.id === integ.id);
             if (target) Object.assign(target, options);
           });
-          results.push({ repo, status: 'updated', message: 'claude.yml mis à jour' });
+          results.push({ repo, status: 'updated', message: msg('claude.yml mis à jour') });
         } catch (err) {
           results.push({ repo, status: 'error', message: err.message });
         }
@@ -107,8 +115,8 @@ export function installPublish(app) {
 
   /** « Publier » (button, or automatic once the pull request is merged). */
   async function startPublication(integ) {
-    if (runner.active.has(integ.id)) throw new ApiError(409, 'Le lancement est encore en cours.');
-    if (publisher.active.has(integ.id) || starting.has(integ.id)) throw new ApiError(409, 'La publication est déjà en cours.');
+    if (runner.active.has(integ.id)) throw new ApiError(409, msg('Le lancement est encore en cours.'));
+    if (publisher.active.has(integ.id) || starting.has(integ.id)) throw new ApiError(409, msg('La publication est déjà en cours.'));
     starting.add(integ.id);
     try {
       await startPublicationChecked(integ);
@@ -120,10 +128,10 @@ export function installPublish(app) {
   async function startPublicationChecked(integ) {
     const launch = runner.summary(integ).status;
     if (!['done', 'warning'].includes(launch)) {
-      throw new ApiError(409, 'Le lancement doit être terminé avant de publier (voir les étapes en erreur).');
+      throw new ApiError(409, msg('Le lancement doit être terminé avant de publier (voir les étapes en erreur).'));
     }
-    if (!githubTokenFor(integ.launchedBy?.id)) throw new ApiError(400, 'Aucun jeton GitHub réglé (Mon compte de la personne qui a lancé, ou Réglages).');
-    if (config.dryRun) throw new ApiError(409, 'Mode simulation (DRY_RUN) : la publication est désactivée.');
+    if (!githubTokenFor(integ.launchedBy?.id)) throw new ApiError(400, msg('Aucun jeton GitHub réglé (Mon compte de la personne qui a lancé, ou Réglages).'));
+    if (config.dryRun) throw new ApiError(409, msg('Mode simulation (DRY_RUN) : la publication est désactivée.'));
     // How the previous publication ended: a new version without any new commit is refused after a success only.
     const summary = publisher.summary(integ);
     // Stopped at the first step (nothing published, e.g. « rien de nouveau »): the state before it still counts.

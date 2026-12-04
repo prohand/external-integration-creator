@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { defaultRepoName } from '../names.js';
+import { inLang } from '../i18n.js';
 
 /** "A long sentence…" cut at a word boundary to fit `max` characters. */
 export function shorten(text, max = 100) {
@@ -43,21 +44,26 @@ export function genericDescriptions(name) {
   };
 }
 
-export function autoSpec(idea) {
+/**
+ * Specification of a launch from the tracker: written in the tracking issue and
+ * in CLAUDE.md, so in the language of the texts published on GitHub (`lang`).
+ * The Home Assistant line is read back by the forum messages (haDoc() in texts.js).
+ */
+export function autoSpec(idea, lang = 'fr') {
   const lines = [
-    `Reproduire dans Gladys l'intégration Home Assistant « ${idea.name} ».`,
-    idea.description ? `Ce qu'elle fait : ${idea.description}` : null,
-    idea.docUrl ? `Documentation Home Assistant : ${idea.docUrl}` : null,
-    idea.access ? `Accès : ${idea.access}.` : null,
+    inLang(lang, "Reproduire dans Gladys l'intégration Home Assistant « {name} ».", { name: idea.name }),
+    idea.description ? inLang(lang, "Ce qu'elle fait : {description}", { description: idea.description }) : null,
+    idea.docUrl ? inLang(lang, 'Documentation Home Assistant : {url}', { url: idea.docUrl }) : null,
+    idea.access ? inLang(lang, 'Accès : {access}.', { access: idea.access }) : null,
     '',
-    'Commencer par les fonctions principales, en local quand c’est possible, avec des tests.',
-    'Rédiger aussi de vraies descriptions fr, de et es dans le manifeste (10 à 100 caractères) : celles du lancement sont génériques.',
+    inLang(lang, 'Commencer par les fonctions principales, en local quand c’est possible, avec des tests.'),
+    inLang(lang, 'Rédiger aussi de vraies descriptions fr, de et es dans le manifeste (10 à 100 caractères) : celles du lancement sont génériques.'),
   ];
   return lines.filter((l) => l !== null).join('\n');
 }
 
 /** Launch request built from a tracker idea (same shape as the form). */
-export function autofillFromIdea(idea) {
+export function autofillFromIdea(idea, lang = 'fr') {
   const generic = genericDescriptions(idea.name);
   const en = shorten(idea.description, 100);
   return {
@@ -67,7 +73,7 @@ export function autofillFromIdea(idea) {
     description: { ...generic, ...(en.length >= 10 ? { en } : {}) },
     categories: idea.categories?.length ? idea.categories : ['services'],
     keywords: [],
-    spec: autoSpec(idea),
+    spec: autoSpec(idea, lang),
     autoFilled: true,
   };
 }

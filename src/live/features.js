@@ -5,6 +5,7 @@
 // not usable in scenes or dashboards.
 // -----------------------------------------------------------------------------
 
+import { inLang, msg } from '../i18n.js';
 import { FEATURE_SECTIONS } from '../launch/texts.js';
 import { MISS_MS, claudeRunsOf, claudeStop, pullsPath } from './dev.js';
 
@@ -135,7 +136,7 @@ export async function readFeatures(gh, integ, { baseManifest } = {}) {
   const where = work && text !== null ? work.kind : 'main';
   if (where === 'main') text = baseManifest !== undefined ? baseManifest : await gh.readFile(owner, repoName, MANIFEST, base, { missFor: MISS_MS });
   const features = manifestFeatures(text);
-  if (!features) throw new Error(`${MANIFEST} absent ou illisible.`);
+  if (!features) throw new Error(msg('{file} absent ou illisible.', { file: MANIFEST }));
   return {
     ...features,
     where,
@@ -159,24 +160,24 @@ function stopMemo(id) {
   return stopMemos.get(id);
 }
 export const FINISH_TEXT = {
-  'not-asked': 'Rien n’a été demandé à Claude pour cette intégration.',
-  'already-published': 'Déjà publiée depuis la demande.',
-  publishing: 'Publication en cours.',
-  'publish-error': 'La dernière publication a échoué : voyez la page de suivi.',
-  'claude-working': 'Claude travaille encore.',
-  'claude-resumed': 'Claude s’était arrêté avant la fin : relancé.',
-  'claude-limit': 'Limite d’abonnement Claude atteinte : relancé automatiquement quand elle est passée.',
-  'claude-stopped': 'Claude s’est arrêté sur une erreur : voyez la page de suivi (« Relancer Claude »).',
-  nothing: 'Claude n’a encore rien poussé.',
-  'pr-opened': 'Pull request ouverte, CI lancée.',
-  'pr-draft': 'Pull request en brouillon : à passer en « Ready for review ».',
-  'ci-requested': 'CI lancée sur la pull request.',
-  'ci-running': 'CI en cours.',
-  'fix-asked': 'CI en échec : correction demandée à Claude.',
-  'ci-failed': 'CI en échec : déjà signalé à Claude, voyez la pull request.',
-  'wait-merge': 'CI verte : en attente de votre fusion de la pull request.',
-  merged: 'CI verte : pull request fusionnée, publication lancée.',
-  publish: 'Pull request fusionnée : publication de la nouvelle version lancée.',
+  'not-asked': msg('Rien n’a été demandé à Claude pour cette intégration.'),
+  'already-published': msg('Déjà publiée depuis la demande.'),
+  publishing: msg('Publication en cours.'),
+  'publish-error': msg('La dernière publication a échoué : voyez la page de suivi.'),
+  'claude-working': msg('Claude travaille encore.'),
+  'claude-resumed': msg('Claude s’était arrêté avant la fin : relancé.'),
+  'claude-limit': msg('Limite d’abonnement Claude atteinte : relancé automatiquement quand elle est passée.'),
+  'claude-stopped': msg('Claude s’est arrêté sur une erreur : voyez la page de suivi (« Relancer Claude »).'),
+  nothing: msg('Claude n’a encore rien poussé.'),
+  'pr-opened': msg('Pull request ouverte, CI lancée.'),
+  'pr-draft': msg('Pull request en brouillon : à passer en « Ready for review ».'),
+  'ci-requested': msg('CI lancée sur la pull request.'),
+  'ci-running': msg('CI en cours.'),
+  'fix-asked': msg('CI en échec : correction demandée à Claude.'),
+  'ci-failed': msg('CI en échec : déjà signalé à Claude, voyez la pull request.'),
+  'wait-merge': msg('CI verte : en attente de votre fusion de la pull request.'),
+  merged: msg('CI verte : pull request fusionnée, publication lancée.'),
+  publish: msg('Pull request fusionnée : publication de la nouvelle version lancée.'),
 };
 
 /** Claude may have work in progress on `integ` (pull request, branch). */
@@ -201,8 +202,9 @@ export function featuresPending(integ) {
  * @param {boolean} o.merge - merge the pull request when its CI is green
  * @param {boolean} o.publishing - a publication is running
  * @param {object} o.actions - { openPr(integ, branch), askClaude(integ, text, { on }), startPublication(integ), cleanBranches(integ) }
+ * @param {'fr'|'en'} [o.lang] - language of the messages to Claude (Réglages → « Langue des textes publiés sur GitHub »)
  */
-export async function finishFeatures(gh, integ, { merge, publishing, actions }) {
+export async function finishFeatures(gh, integ, { merge, publishing, actions, lang = 'fr' }) {
   const since = integ.featuresRequest?.at;
   // Memory of this request only (a new request starts again: resumes, CI fixes…).
   const kept = integ.featuresFinish ?? {};
@@ -232,7 +234,10 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
     const open = await claudeWork(gh, integ).catch(() => null);
     await actions.askClaude(
       integ,
-      'Reprends le travail là où tu t’es arrêté. Termine ce qui manque (déclencheurs, actions de scène, widgets, traductions), relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.',
+      inLang(
+        lang,
+        'Reprends le travail là où tu t’es arrêté. Termine ce qui manque (déclencheurs, actions de scène, widgets, traductions), relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.',
+      ),
       open?.kind === 'pr' ? { on: open.pr.number } : undefined,
     );
     return done('claude-resumed', { resumedRun: run.id, resumes: resumes + 1 });
@@ -271,7 +276,8 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
     if (memo.fixAskedFor === sha) return done('ci-failed');
     await actions.askClaude(
       integ,
-      `La CI échoue sur la pull request #${work.pr.number} (${ci.html_url}). Corrige le problème sur la même branche, relance npm test, npm run lint et npm run format:check, puis pousse.`,
+      `${inLang(lang, 'La CI échoue sur la pull request #{number} ({url}).', { number: work.pr.number, url: ci.html_url })} ` +
+        inLang(lang, 'Corrige le problème sur la même branche, relance npm test, npm run lint et npm run format:check, puis pousse.'),
       { on: work.pr.number }, // on the pull request: the fix goes on its branch, not a new one
     );
     return done('fix-asked', { fixAskedFor: sha });

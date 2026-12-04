@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { fetchJson } from '../http.js';
+import { msg } from '../i18n.js';
 
 /** Components the app relies on, by service (names as on the status pages). */
 export const RELEVANT = {
@@ -23,7 +24,7 @@ const ORDER = ['major_outage', 'partial_outage', 'degraded_performance', 'incide
  */
 export async function fetchServiceStatus(baseUrl, patterns, { timeoutMs } = {}) {
   const data = await fetchJson(`${baseUrl}/api/v2/summary.json`, { timeoutMs });
-  if (!Array.isArray(data?.components)) throw new Error('Format inattendu de la page d’état (summary.json sans "components").');
+  if (!Array.isArray(data?.components)) throw new Error(msg('Format inattendu de la page d’état (summary.json sans "components").'));
   const used = (c) => !c.group && patterns.some((p) => p.test(String(c.name ?? '')));
   const components = data.components.filter(used).map((c) => ({ name: c.name, status: c.status }));
   const touching = (list) => (list ?? []).filter(used).map((c) => c.name);
