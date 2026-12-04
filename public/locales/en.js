@@ -21,6 +21,7 @@ import serverCore from './en/server-core.js';
 import serverLogs from './en/server-logs.js';
 // Texts written on GitHub when Réglages → « Langue des textes publiés sur GitHub » is English (inLang()).
 import github from './en/github.js';
+import githubApp from './en/github-app.js';
 
 /** The texts of the server only: the ones ts() looks for by their shape (see i18n-core.js). */
 export const SERVER = {
@@ -47,4 +48,5 @@ export default {
   ...serverCore,
   ...serverLogs,
   ...github,
+  ...githubApp,
 };
