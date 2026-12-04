@@ -9,10 +9,12 @@ import core from './en/core.js';
 import auth from './en/auth.js';
 import dashboard from './en/dashboard.js';
 import mine from './en/mine.js';
+import mineList from './en/mine-list.js';
 
 export default {
   ...core,
   ...auth,
   ...dashboard,
   ...mine,
+  ...mineList,
 };

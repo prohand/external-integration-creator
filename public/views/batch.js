@@ -3,6 +3,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, ask, errorBox, extLink, formatDate, h, icon, loading, navId, notifyError, pageHead, setView } from '../ui.js';
+import { t, tn, tParts } from '../i18n.js';
 import { OVERALL_LABELS, phaseBadge, statusBadge } from './shared.js';
 import { claudeStopped } from './mine-list.js';
 import { closeStream } from './dev.js';
@@ -11,31 +12,32 @@ import { closeStream } from './dev.js';
 
 /** Where the batch stands after its launches: development, publications, release message. */
 function stageAlert(batch, progress) {
-  if (batch.status === 'cancelled') return h('div', { class: 'alert alert-warn' }, 'Lot annulé avant son démarrage : rien n’a été créé sur GitHub.');
+  if (batch.status === 'cancelled') return h('div', { class: 'alert alert-warn' }, t('Lot annulé avant son démarrage : rien n’a été créé sur GitHub.'));
   if (batch.status === 'scheduled') return null; // said above the list, with its buttons
-  if (batch.status !== 'done') return h('div', { class: 'alert alert-info' }, 'Lancements en cours…');
-  if (batch.simulate) return h('div', { class: 'alert alert-ok' }, 'Simulation terminée : rien n’a été créé ni posté.');
-  if (!progress?.total) return h('div', { class: 'alert alert-warn' }, 'Aucun lancement réussi dans ce lot.');
-  const mine = h('a', { href: '#/mes-integrations' }, 'Mes intégrations');
+  if (batch.status !== 'done') return h('div', { class: 'alert alert-info' }, t('Lancements en cours…'));
+  if (batch.simulate) return h('div', { class: 'alert alert-ok' }, t('Simulation terminée : rien n’a été créé ni posté.'));
+  if (!progress?.total) return h('div', { class: 'alert alert-warn' }, t('Aucun lancement réussi dans ce lot.'));
+  const mine = h('a', { href: '#/mes-integrations' }, t('Mes intégrations'));
   if (progress.releaseMessage === 'waiting') {
     return h('div', { class: 'alert alert-info' },
-      h('strong', {}, `${progress.published} sur ${progress.total} publiée${progress.published > 1 ? 's' : ''}. `),
-      `Reste : ${progress.left.join(', ')}. `,
+      h('strong', {}, tn(progress.published, '{n} sur {total} publiée.', '{n} sur {total} publiées.', { total: progress.total })), ' ',
+      t('Reste : {names}.', { names: progress.left.join(', ') }), ' ',
       progress.stopped?.length
-        ? [h('strong', {}, `Claude s’est arrêté sur ${progress.stopped.join(', ')}`), ' : à relancer depuis ', mine, '. ']
-        : 'Claude y travaille. ',
-      'Le message de sortie sur le forum attend tout le lot : un seul message quand la dernière sera publiée.');
+        ? tParts('{stopped} : à relancer depuis {link}.', { stopped: h('strong', {}, t('Claude s’est arrêté sur {names}', { names: progress.stopped.join(', ') })), link: mine })
+        : t('Claude y travaille.'),
+      ' ',
+      t('Le message de sortie sur le forum attend tout le lot : un seul message quand la dernière sera publiée.'));
   }
   if (progress.releaseMessage === 'posted') {
     return h('div', { class: 'alert alert-ok' },
-      h('strong', {}, 'Tout le lot est publié. '),
-      'Sorties annoncées sur le forum',
-      progress.releaseUrl ? [' : ', extLink(progress.releaseUrl, 'voir le message')] : '',
-      '.');
+      h('strong', {}, t('Tout le lot est publié.')), ' ',
+      progress.releaseUrl
+        ? tParts('Sorties annoncées sur le forum : {link}.', { link: extLink(progress.releaseUrl, t('voir le message')) })
+        : t('Sorties annoncées sur le forum.'));
   }
   return h('div', { class: 'alert alert-ok' },
-    h('strong', {}, 'Tout le lot est publié. '),
-    'Le message de sortie sur le forum est prêt : il part tout seul en mode automatique, sinon depuis ', mine, '.');
+    h('strong', {}, t('Tout le lot est publié.')), ' ',
+    tParts('Le message de sortie sur le forum est prêt : il part tout seul en mode automatique, sinon depuis {link}.', { link: mine }));
 }
 
 let batchTimer = null; // the one reading planned of the batch page
@@ -50,14 +52,14 @@ export async function showBatch(id) {
   const refresh = h('button', {
     class: 'button',
     type: 'button',
-    title: 'Relit le lot (lancements, publications, message du forum)',
+    title: t('Relit le lot (lancements, publications, message du forum)'),
     onclick: () => { clearTimeout(batchTimer); tick(); },
-  }, icon('refresh'), 'Actualiser');
-  const head = pageHead({ back: { href: '#/mes-integrations', label: 'Mes intégrations' }, title: 'Lot de lancements', actions: [refresh] });
+  }, icon('refresh'), t('Actualiser'));
+  const head = pageHead({ back: { href: '#/mes-integrations', label: t('Mes intégrations') }, title: t('Lot de lancements'), actions: [refresh] });
   // A reading failed (server restarting, network): the page stays, read again a bit later.
   const notice = h('p', { class: 'alert alert-warn small', role: 'status', hidden: true });
   setView(head, notice, loading());
-  const labels = { waiting: 'En attente', gone: 'Oubliée', ...OVERALL_LABELS };
+  const labels = { waiting: t('En attente'), gone: t('Oubliée'), ...OVERALL_LABELS };
   const settled = (batch) => ['done', 'cancelled'].includes(batch.status);
   // A planned batch: « Lancer maintenant » or « Annuler » while it waits for its time.
   const act = (path, question, options) => async (e) => {
@@ -74,12 +76,12 @@ export async function showBatch(id) {
   };
   const plannedBox = (batch) =>
     h('div', { class: 'alert alert-info batch-planned' },
-      h('p', {}, h('strong', {}, `Programmé pour le ${formatDate(batch.startAt)}. `),
-        'Tout est vérifié, rien n’est encore créé sur GitHub. Les lancements démarreront tout seuls à cette heure, même si cette page est fermée.',
-        batch.forum?.status === 'posted' ? ' Le message « Je prends : » est déjà sur le forum : en cas d’annulation, modifiez-le à la main.' : ''),
+      h('p', {}, h('strong', {}, t('Programmé pour le {date}.', { date: formatDate(batch.startAt) })), ' ',
+        t('Tout est vérifié, rien n’est encore créé sur GitHub. Les lancements démarreront tout seuls à cette heure, même si cette page est fermée.'),
+        batch.forum?.status === 'posted' ? ` ${t('Le message « Je prends : » est déjà sur le forum : en cas d’annulation, modifiez-le à la main.')}` : ''),
       h('div', { class: 'row' },
-        h('button', { class: 'button button-primary small', type: 'button', onclick: act('start', 'Lancer ce lot tout de suite, sans attendre son heure ?', { ok: 'Lancer maintenant' }) }, 'Lancer maintenant'),
-        h('button', { class: 'button small', type: 'button', onclick: act('cancel', 'Annuler ce lot ? Ses lancements sont oubliés : rien n’a été créé sur GitHub.', { ok: 'Annuler le lot', cancel: 'Garder', danger: true }) }, 'Annuler le lot')));
+        h('button', { class: 'button button-primary small', type: 'button', onclick: act('start', t('Lancer ce lot tout de suite, sans attendre son heure ?'), { ok: t('Lancer maintenant') }) }, t('Lancer maintenant')),
+        h('button', { class: 'button small', type: 'button', onclick: act('cancel', t('Annuler ce lot ? Ses lancements sont oubliés : rien n’a été créé sur GitHub.'), { ok: t('Annuler le lot'), cancel: t('Garder'), danger: true }) }, t('Annuler le lot'))));
   const render = (batch) => {
     const finished = batch.launches.filter((l) => !['waiting', 'running'].includes(l.status)).length;
     const forum = batch.forum;
@@ -87,19 +89,21 @@ export async function showBatch(id) {
     const watchLeft = batch.status === 'done' && !batch.simulate ? batch.launches.filter((l) => l.watchPending).length : 0;
     setView(
       pageHead({
-        back: { href: '#/mes-integrations', label: 'Mes intégrations' },
-        title: `Lot de ${batch.launches.length} lancements${batch.simulate ? ' (simulation)' : ''}`,
-        intro: `Créé le ${formatDate(batch.createdAt)}${batch.launchedBy && !batch.launchedBy.virtual ? ` par ${batch.launchedBy.username}` : ''}. Les lancements se font l’un après l’autre.`,
+        back: { href: '#/mes-integrations', label: t('Mes intégrations') },
+        title: batch.simulate ? t('Lot de {n} lancements (simulation)', { n: batch.launches.length }) : t('Lot de {n} lancements', { n: batch.launches.length }),
+        intro: `${batch.launchedBy && !batch.launchedBy.virtual
+          ? t('Créé le {date} par {user}.', { date: formatDate(batch.createdAt), user: batch.launchedBy.username })
+          : t('Créé le {date}.', { date: formatDate(batch.createdAt) })} ${t('Les lancements se font l’un après l’autre.')}`,
         actions: [refresh],
       }),
       batch.status === 'scheduled' ? plannedBox(batch) : null,
       h('div', { class: 'step-progress' },
-        h('progress', { max: batch.launches.length, value: finished, 'aria-label': 'Lancements du lot' }),
-        h('span', { class: 'muted small' }, `${finished} / ${batch.launches.length} lancements terminés`)),
+        h('progress', { max: batch.launches.length, value: finished, 'aria-label': t('Lancements du lot') }),
+        h('span', { class: 'muted small' }, t('{done} / {total} lancements terminés', { done: finished, total: batch.launches.length }))),
       batch.status === 'done' && progress?.total
         ? h('div', { class: 'step-progress' },
-            h('progress', { max: progress.total, value: progress.published, 'aria-label': 'Publications du lot' }),
-            h('span', { class: 'muted small' }, `${progress.published} / ${progress.total} publiée${progress.published > 1 ? 's' : ''}`))
+            h('progress', { max: progress.total, value: progress.published, 'aria-label': t('Publications du lot') }),
+            h('span', { class: 'muted small' }, tn(progress.published, '{n} / {total} publiée', '{n} / {total} publiées', { total: progress.total })))
         : null,
       h('ul', { class: 'mine' }, batch.launches.map((l) =>
         h('li', { class: 'mine-item' },
@@ -109,17 +113,23 @@ export async function showBatch(id) {
             h('span', { class: 'muted small' }, l.message ?? l.repo ?? '')),
           h('div', { class: 'mine-state' },
             ['waiting', 'gone'].includes(l.status) ? statusBadge(l.status, labels) : phaseBadge(l),
-            claudeStopped(l) ? h('span', { class: 'badge st st-error', title: 'Claude s’est arrêté : « Relancer Claude » sur sa page de suivi ou dans Mes intégrations.' }, 'Claude arrêté') : null)))),
+            claudeStopped(l) ? h('span', { class: 'badge st st-error', title: t('Claude s’est arrêté : « Relancer Claude » sur sa page de suivi ou dans Mes intégrations.') }, t('Claude arrêté')) : null)))),
       forum?.status === 'posted'
-        ? h('div', { class: 'alert alert-ok' }, `Message « Je prends : » posté sur le forum avant les lancements, pour ${forum.count} intégration${forum.count > 1 ? 's' : ''} : `, extLink(forum.url, `message n° ${forum.postNumber}`))
+        ? h('div', { class: 'alert alert-ok' },
+            tParts('Message « Je prends : » posté sur le forum avant les lancements, pour {integrations} : {link}', {
+              integrations: tn(forum.count, '{n} intégration', '{n} intégrations'),
+              link: extLink(forum.url, t('message n° {number}', { number: forum.postNumber })),
+            }))
         : forum
-          ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, forum.message, ' ', h('a', { href: '#/mes-integrations' }, 'Mes intégrations'))
+          ? h('div', { class: `alert ${forum.status === 'error' ? 'alert-error' : 'alert-warn'}` }, forum.message, ' ', h('a', { href: '#/mes-integrations' }, t('Mes intégrations')))
           : null,
       stageAlert(batch, progress),
       watchLeft
         ? h('div', { class: 'alert alert-info' },
-            `Alertes de sécurité à activer à la main (Watch → Custom → Security alerts) sur ${watchLeft} dépôt${watchLeft > 1 ? 's' : ''} du lot : la liste est dans `,
-            h('a', { href: '#/mes-integrations' }, 'Mes intégrations'), '.')
+            tParts('Alertes de sécurité à activer à la main (Watch → Custom → Security alerts) sur {repos} du lot : la liste est dans {link}.', {
+              repos: tn(watchLeft, '{n} dépôt', '{n} dépôts'),
+              link: h('a', { href: '#/mes-integrations' }, t('Mes intégrations')),
+            }))
         : null,
       notice,
     );
@@ -140,7 +150,7 @@ export async function showBatch(id) {
         setView(head, errorBox(err.message));
         return;
       }
-      notice.textContent = `Lecture du lot impossible (${err.status ? err.message : 'serveur injoignable'}) : nouvel essai dans quelques secondes…`;
+      notice.textContent = t('Lecture du lot impossible ({reason}) : nouvel essai dans quelques secondes…', { reason: err.status ? err.message : t('serveur injoignable') });
       notice.hidden = false;
       batchTimer = setTimeout(tick, 5000);
       return;

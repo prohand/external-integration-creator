@@ -7,7 +7,7 @@ import { api, ask, errorBox, extLink, formatDate, h, icon, isLoggedOut, loading,
 import { authDisabled } from '../auth.js';
 import { OVERALL_LABELS, readPref, state, statusBadge, writePref } from './shared.js';
 import { closeStream } from './dev.js';
-import { canAskFeatures, canFinish, claudeRepos, claudeStopped, claudeTarget, finishMany, mine, mineMatches, renderMineList, runBatch, toComplete, TYPE_LABELS } from './mine-list.js';
+import { canAskFeatures, canFinish, claudeRepos, claudeStopped, claudeTarget, finishMany, mine, mineMatches, renderMineList, runBatch, toComplete, TYPE_LABELS_PLURAL } from './mine-list.js';
 import { closeImport, showImport } from './import.js';
 import { branchesReading, branchesSummary, branchesToSort, deleteBranches, deletionProgress, followDeletion, loadBranches, renderBranches, safeBranches } from './branches.js';
 import { onServices, serviceProblem } from './services.js';
@@ -167,7 +167,7 @@ export async function showMine() {
     'select',
     { 'aria-label': t('Type'), onchange: (e) => { mine.type = e.target.value; refilter(); } },
     h('option', { value: '' }, t('Type : tous')),
-    Object.entries(TYPE_LABELS).map(([key, label]) => h('option', { value: key, selected: mine.type === key }, key === 'ai' ? label : `${label}s`)),
+    Object.entries(TYPE_LABELS_PLURAL).map(([key, label]) => h('option', { value: key, selected: mine.type === key }, label)),
   );
   const scopeSelect = h(
     'select',

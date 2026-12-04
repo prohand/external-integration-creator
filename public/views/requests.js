@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, extLink, formatDate, h, isLoggedOut } from '../ui.js';
+import { locale, t, tn } from '../i18n.js';
 import { readPref, writePref } from './shared.js';
 import { claudeStopped, mine, renderMineList, retryClaude } from './mine-list.js';
 
@@ -21,44 +22,51 @@ const recent = (iso) => iso && Date.now() - new Date(iso).getTime() < DONE_SHOWN
 export function requestStage(integ, queuePos) {
   const req = integ.featuresRequest;
   if (integ.featuresQueued) {
-    return { key: 'queued', label: 'En file d’attente', tone: 'wait', detail: queuePos ? `${queuePos.pos}ᵉ sur ${queuePos.total} : part quand Claude a fini la précédente` : 'part quand Claude a fini la précédente' };
+    return {
+      key: 'queued',
+      label: t('En file d’attente'),
+      tone: 'wait',
+      detail: queuePos ? t('{pos}ᵉ sur {total} : part quand Claude a fini la précédente', { pos: queuePos.pos, total: queuePos.total }) : t('part quand Claude a fini la précédente'),
+    };
   }
-  if (integ.featuresQueueError) return { key: 'error', label: 'Non envoyée', tone: 'error', detail: integ.featuresQueueError.message };
-  if (req?.at && integ.release?.at && integ.release.at > req.at) return { key: 'done', label: `Publiée v${integ.release.version ?? ''}`, tone: 'done', detail: `le ${formatDate(integ.release.at)}` };
+  if (integ.featuresQueueError) return { key: 'error', label: t('Non envoyée'), tone: 'error', detail: integ.featuresQueueError.message };
+  if (req?.at && integ.release?.at && integ.release.at > req.at) {
+    return { key: 'done', label: t('Publiée v{version}', { version: integ.release.version ?? '' }), tone: 'done', detail: t('le {date}', { date: formatDate(integ.release.at) }) };
+  }
   const last = integ.featuresFinish?.last;
-  const at = last?.at ? ` (vu à ${new Date(last.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })})` : '';
+  const at = last?.at ? ` ${t('(vu à {time})', { time: new Date(last.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) })}` : '';
   switch (last?.outcome) {
     case 'claude-working':
     case 'claude-resumed':
     case 'claude-resume-sent':
-      return { key: 'working', label: 'Claude travaille', tone: 'running', detail: `${last.outcome === 'claude-working' ? '' : 'relancé après un arrêt'}${at}` };
+      return { key: 'working', label: t('Claude travaille'), tone: 'running', detail: `${last.outcome === 'claude-working' ? '' : t('relancé après un arrêt')}${at}` };
     case 'nothing':
-      return { key: 'working', label: 'Envoyée', tone: 'running', detail: `Claude n’a encore rien poussé${at}` };
+      return { key: 'working', label: t('Envoyée'), tone: 'running', detail: `${t('Claude n’a encore rien poussé')}${at}` };
     case 'claude-stopped':
-      return { key: 'stopped', label: 'Claude arrêté', tone: 'error', detail: `sur une erreur, ou après 3 relances : à relancer${at}` };
+      return { key: 'stopped', label: t('Claude arrêté'), tone: 'error', detail: `${t('sur une erreur, ou après 3 relances : à relancer')}${at}` };
     case 'claude-limit':
-      return { key: 'stopped', label: 'Limite d’abonnement', tone: 'warning', detail: `relancé tout seul après la remise à zéro${at}` };
+      return { key: 'stopped', label: t('Limite d’abonnement'), tone: 'warning', detail: `${t('relancé tout seul après la remise à zéro')}${at}` };
     case 'pr-opened':
     case 'ci-requested':
     case 'ci-running':
     case 'fix-asked':
-      return { key: 'pr', label: 'Pull request, CI', tone: 'running', detail: `${last.outcome === 'fix-asked' ? 'CI en échec : correction demandée à Claude' : 'CI en cours'}${at}` };
+      return { key: 'pr', label: t('Pull request, CI'), tone: 'running', detail: `${last.outcome === 'fix-asked' ? t('CI en échec : correction demandée à Claude') : t('CI en cours')}${at}` };
     case 'pr-draft':
-      return { key: 'stopped', label: 'PR en brouillon', tone: 'warning', detail: `à passer en « Ready for review »${at}` };
+      return { key: 'stopped', label: t('PR en brouillon'), tone: 'warning', detail: `${t('à passer en « Ready for review »')}${at}` };
     case 'ci-failed':
-      return { key: 'stopped', label: 'CI en échec', tone: 'error', detail: `corrections déjà demandées : à vous de voir${at}` };
+      return { key: 'stopped', label: t('CI en échec'), tone: 'error', detail: `${t('corrections déjà demandées : à vous de voir')}${at}` };
     case 'wait-merge':
-      return { key: 'ready', label: 'À fusionner', tone: 'warning', detail: `CI verte : « Terminer » fusionne et publie${at}` };
+      return { key: 'ready', label: t('À fusionner'), tone: 'warning', detail: `${t('CI verte : « Terminer » fusionne et publie')}${at}` };
     case 'merged':
     case 'publish':
     case 'publishing':
-      return { key: 'publishing', label: 'Publication en cours', tone: 'running', detail: at.trim() };
+      return { key: 'publishing', label: t('Publication en cours'), tone: 'running', detail: at.trim() };
     case 'publish-error':
-      return { key: 'error', label: 'Publication en échec', tone: 'error', detail: 'voir la page de suivi' };
+      return { key: 'error', label: t('Publication en échec'), tone: 'error', detail: t('voir la page de suivi') };
     case 'error':
-      return { key: 'error', label: 'Erreur', tone: 'error', detail: last.message ?? '' };
+      return { key: 'error', label: t('Erreur'), tone: 'error', detail: last.message ?? '' };
     default:
-      return { key: 'sent', label: 'Envoyée', tone: 'running', detail: 'en attente du premier passage de la fin automatique' };
+      return { key: 'sent', label: t('Envoyée'), tone: 'running', detail: t('en attente du premier passage de la fin automatique') };
   }
 }
 
@@ -111,14 +119,14 @@ export function markSeen(items) {
 export function requestsSummary(items) {
   const n = (keys) => items.filter((r) => keys.includes(r.stage.key)).length;
   return [
-    [n(['queued']), 'en file'],
-    [n(['working', 'sent']), 'envoyée', 'envoyées'],
-    [n(['pr']), 'en PR / CI'],
-    [n(['ready']), 'à fusionner'],
-    [n(['publishing']), 'en publication'],
-    [n(['stopped', 'error']), 'à regarder'],
-    [n(['done']), 'publiée', 'publiées'],
-  ].filter(([count]) => count).map(([count, one, many]) => `${count} ${count > 1 && many ? many : one}`).join(' · ');
+    [n(['queued']), (count) => t('{n} en file', { n: count })],
+    [n(['working', 'sent']), (count) => tn(count, '{n} envoyée', '{n} envoyées')],
+    [n(['pr']), (count) => t('{n} en PR / CI', { n: count })],
+    [n(['ready']), (count) => t('{n} à fusionner', { n: count })],
+    [n(['publishing']), (count) => t('{n} en publication', { n: count })],
+    [n(['stopped', 'error']), (count) => t('{n} à regarder', { n: count })],
+    [n(['done']), (count) => tn(count, '{n} publiée', '{n} publiées')],
+  ].filter(([count]) => count).map(([count, text]) => text(count)).join(' · ');
 }
 
 /** Detail of the « À faire » line: one row per request. */
@@ -132,24 +140,24 @@ export function renderRequests(list) {
   }
   host.replaceChildren(
     h('section', { class: 'batch requests' },
-      h('h2', {}, `Demandes à Claude (${items.length})`),
+      h('h2', {}, t('Demandes à Claude ({n})', { n: items.length })),
       h('p', { class: 'muted small' },
-        'Une demande à la fois par abonnement Claude : la suivante part quand Claude a fini la précédente (vérifié chaque minute). ',
-        'Ensuite, la fin automatique (Réglages → Automatisation) suit chaque demande toutes les 10 minutes : pull request, CI, fusion, nouvelle version ; si elle est désactivée, « Terminer » fait avancer. Cette liste se met à jour toute seule.'),
+        t('Une demande à la fois par abonnement Claude : la suivante part quand Claude a fini la précédente (vérifié chaque minute).'), ' ',
+        t('Ensuite, la fin automatique (Réglages → Automatisation) suit chaque demande toutes les 10 minutes : pull request, CI, fusion, nouvelle version ; si elle est désactivée, « Terminer » fait avancer. Cette liste se met à jour toute seule.')),
       h('div', { class: 'table-wrap' },
         h('table', { class: 'table table-compact' },
           h('tbody', {}, items.map(({ integ, stage }) => {
             const req = integ.featuresRequest;
             const when = integ.featuresQueued
-              ? `en file depuis le ${formatDate(integ.featuresQueued.at)}`
-              : req?.at ? `envoyée le ${formatDate(req.at)}` : '';
+              ? t('en file depuis le {date}', { date: formatDate(integ.featuresQueued.at) })
+              : req?.at ? t('envoyée le {date}', { date: formatDate(req.at) }) : '';
             return h('tr', {},
               h('td', {}, h('a', { href: `#/suivi/${integ.id}`, class: 'mine-name' }, integ.displayName), h('div', { class: 'muted small' }, `${integ.owner}/${integ.repoName}`)),
               h('td', {}, h('span', { class: `badge st st-${stage.tone}` }, stage.label), stage.detail ? h('div', { class: 'muted small' }, stage.detail) : null),
-              h('td', { class: 'muted small' }, when, req?.url && !integ.featuresQueued ? h('div', {}, extLink(req.url, 'voir le message')) : null),
+              h('td', { class: 'muted small' }, when, req?.url && !integ.featuresQueued ? h('div', {}, extLink(req.url, t('voir le message'))) : null),
               h('td', { class: 'request-actions' },
                 claudeStopped(integ)
-                  ? h('button', { class: 'button small button-primary', type: 'button', onclick: (e) => retryClaude(integ, e.currentTarget) }, 'Relancer Claude')
+                  ? h('button', { class: 'button small button-primary', type: 'button', onclick: (e) => retryClaude(integ, e.currentTarget) }, t('Relancer Claude'))
                   : null));
           }))))),
   );

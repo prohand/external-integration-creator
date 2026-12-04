@@ -4,6 +4,7 @@
 // -----------------------------------------------------------------------------
 
 import { api, ask, emptyState, extLink, formatDate, h, notify, notifyError } from '../ui.js';
+import { locale, t, tn, tParts } from '../i18n.js';
 import { authDisabled } from '../auth.js';
 import { normalize, phaseBadge, state } from './shared.js';
 import { loadMineFeatures, showMine, updateTodo } from './mine.js';
@@ -21,11 +22,11 @@ export function resetMine() {
 }
 
 const PHASES = {
-  running: 'Lancement ou publication en cours',
-  dev: 'En développement',
-  published: 'Publiées',
-  error: 'En erreur',
-  simulation: 'Simulations',
+  running: t('Lancement ou publication en cours'),
+  dev: t('En développement'),
+  published: t('Publiées'),
+  error: t('En erreur'),
+  simulation: t('Simulations'),
 };
 
 /** Phase of an integration, for the filters and the counters (same logic as phaseBadge). */
@@ -40,10 +41,10 @@ function phaseOf(integ) {
 }
 
 const FEATURE_LABELS = {
-  scene_triggers: ['Déclencheurs', 'déclencheurs de scène'],
-  scene_actions: ['Actions', 'actions de scène'],
-  widgets: ['Widgets', 'widgets'],
-  translations: ['Langues DE/ES', 'traductions allemand et espagnol'],
+  scene_triggers: [t('Déclencheurs'), t('déclencheurs de scène')],
+  scene_actions: [t('Actions'), t('actions de scène')],
+  widgets: [t('Widgets'), t('widgets')],
+  translations: [t('Langues DE/ES'), t('traductions allemand et espagnol')],
 };
 
 /** Launched here and not published yet: first development (Claude still works in the repository). */
@@ -80,11 +81,11 @@ export function claudeStopped(integ) {
 
 /** « Relancer Claude » after a stop: a message on the tracking issue, asking it to go on. */
 export async function retryClaude(integ, button) {
-  if (!(await ask(`Relancer Claude sur « ${integ.displayName} » ? Il reprend là où il s’est arrêté (un message dans l’issue de suivi).`, { ok: 'Relancer' }))) return;
+  if (!(await ask(t('Relancer Claude sur « {name} » ? Il reprend là où il s’est arrêté (un message dans l’issue de suivi).', { name: integ.displayName }), { ok: t('Relancer') }))) return;
   if (button) button.disabled = true;
   try {
     const done = await api(`launches/${integ.id}/dev/retry`, { method: 'POST' });
-    notify(done.simulated ? 'Mode simulation : rien n’a été envoyé.' : 'Claude relancé : il reprend son travail.', { title: integ.displayName, tone: done.simulated ? 'warn' : 'ok' });
+    notify(done.simulated ? t('Mode simulation : rien n’a été envoyé.') : t('Claude relancé : il reprend son travail.'), { title: integ.displayName, tone: done.simulated ? 'warn' : 'ok' });
     if (!done.simulated) {
       mine.list = await api('launches');
       renderMineList();
@@ -103,18 +104,20 @@ export function claudeTarget(integ) {
 const CLAUDE_REPO_ACTIONS = {
   connect: {
     path: 'features/claude-connect',
-    title: 'Brancher Claude',
-    ok: 'Brancher Claude',
+    title: t('Brancher Claude'),
+    ok: t('Brancher Claude'),
     question: (what, token) =>
-      `Brancher Claude sur ${what} ?\n\nAjoute .github/workflows/claude.yml, autorise les Actions à ouvrir des pull requests, ` +
-      `enregistre ${token} comme secret CLAUDE_CODE_OAUTH_TOKEN et crée l’issue de suivi. Rien ne démarre : « Demander à Claude » ensuite.`,
+      t(
+        'Brancher Claude sur {what} ?\n\nAjoute .github/workflows/claude.yml, autorise les Actions à ouvrir des pull requests, enregistre {token} comme secret CLAUDE_CODE_OAUTH_TOKEN et crée l’issue de suivi. Rien ne démarre : « Demander à Claude » ensuite.',
+        { what, token },
+      ),
   },
   secret: {
     path: 'features/claude-secret',
-    title: 'Jeton Claude',
-    ok: 'Enregistrer',
+    title: t('Jeton Claude'),
+    ok: t('Enregistrer'),
     question: (what, token) =>
-      `Enregistrer ${token} comme secret CLAUDE_CODE_OAUTH_TOKEN de ${what} ?\n\nLe secret actuel est remplacé : Claude y travaillera sur cet abonnement.`,
+      t('Enregistrer {token} comme secret CLAUDE_CODE_OAUTH_TOKEN de {what} ?\n\nLe secret actuel est remplacé : Claude y travaillera sur cet abonnement.', { what, token }),
   },
 };
 const RESULT_MARKS = { updated: '✓', warning: '!', skipped: '–', error: '✗' };
@@ -129,11 +132,11 @@ export async function claudeRepos(kind, list, button) {
   if (!list.length) return;
   const s = state.status ?? {};
   if (!s.claudeTokenSet) {
-    notifyError(`Aucun jeton Claude réglé : ${authDisabled() ? 'Réglages' : 'Mon compte'} d’abord.`);
+    notifyError(t('Aucun jeton Claude réglé : {page} d’abord.', { page: authDisabled() ? t('Réglages') : t('Mon compte') }));
     return;
   }
-  const token = 'votre jeton Claude (votre abonnement)';
-  const what = list.length === 1 ? `« ${list[0].displayName} »` : `${list.length} intégrations`;
+  const token = t('votre jeton Claude (votre abonnement)');
+  const what = list.length === 1 ? t('« {name} »', { name: list[0].displayName }) : tn(list.length, '{n} intégration', '{n} intégrations');
   if (!(await ask(action.question(what, token), { ok: action.ok }))) return;
   const label = button?.textContent;
   if (button) button.disabled = true;
@@ -141,10 +144,10 @@ export async function claudeRepos(kind, list, button) {
   let stopped = null;
   try {
     for (let n = 0; n < list.length && !stopped; n += CLAUDE_REPO_PACK) {
-      if (button && list.length > 1) button.textContent = `En cours… ${n}/${list.length}`;
+      if (button && list.length > 1) button.textContent = t('En cours… {done}/{total}', { done: n, total: list.length });
       const done = await api(action.path, { method: 'POST', body: { ids: list.slice(n, n + CLAUDE_REPO_PACK).map((i) => i.id) } });
       if (done.simulated) {
-        notify('Mode simulation : rien n’a été modifié sur GitHub.', { tone: 'warn' });
+        notify(t('Mode simulation : rien n’a été modifié sur GitHub.'), { tone: 'warn' });
         return;
       }
       results.push(...done.results);
@@ -162,11 +165,16 @@ export async function claudeRepos(kind, list, button) {
   const bad = results.filter((r) => ['error', 'warning'].includes(r.status));
   const ok = results.filter((r) => r.status === 'updated').length;
   const skipped = results.filter((r) => r.status === 'skipped').length;
-  const line = (r) => `${RESULT_MARKS[r.status] ?? '•'} ${r.displayName} : ${r.message}`;
+  const line = (r) => t('{mark} {name} : {message}', { mark: RESULT_MARKS[r.status] ?? '•', name: r.displayName, message: r.message });
   // A long list: the counts, and only what went wrong.
+  const counts = [
+    tn(ok, '{n} fait', '{n} faits'),
+    skipped ? tn(skipped, '{n} sauté', '{n} sautés') : null,
+    bad.length ? t('{n} à regarder', { n: bad.length }) : null,
+  ].filter(Boolean).join(', ');
   const text = results.length <= 8
     ? results.map(line).join('\n')
-    : [`${ok} fait${ok > 1 ? 's' : ''}${skipped ? `, ${skipped} sauté${skipped > 1 ? 's' : ''}` : ''}${bad.length ? `, ${bad.length} à regarder` : ''}.`, ...bad.slice(0, 8).map(line)].join('\n');
+    : [`${counts}.`, ...bad.slice(0, 8).map(line)].join('\n');
   notify(text, { title: action.title, tone: bad.length || stopped ? 'warn' : 'ok', sticky: bad.length > 0 });
   // claude, issue and subscription changed: the list again, then what each repository has.
   mine.list = await api('launches').catch(() => mine.list);
@@ -193,18 +201,19 @@ export function canFinish(integ) {
 /** One « Terminer » step; returns the text of what was done (throws on error). */
 async function finishOne(integ) {
   const done = await api(`launches/${integ.id}/features/finish`, { method: 'POST' });
-  if (done.simulated) return 'mode simulation, rien n’a été fait';
+  if (done.simulated) return t('mode simulation, rien n’a été fait');
   mine.features[integ.id] = { ...mine.features[integ.id], finish: done, follow: done.follow };
-  return `${done.text}${done.follow ? ' Suivi automatique jusqu’à la publication (toutes les 10 minutes).' : ''}`;
+  return done.follow ? `${done.text} ${t('Suivi automatique jusqu’à la publication (toutes les 10 minutes).')}` : done.text;
 }
 
 /** « Terminer » for a whole batch (one forum message once they are all out): one line per integration. */
 export async function finishMany(item) {
   if (!item.batch) return finishOne(item);
   const done = await api('features/finish', { method: 'POST', body: { ids: item.batch.map((i) => i.id) } });
-  if (done.simulated) return 'mode simulation, rien n’a été fait';
+  if (done.simulated) return t('mode simulation, rien n’a été fait');
   for (const r of done.results) mine.features[r.id] = { ...mine.features[r.id], finish: r, follow: r.follow };
-  return `\n${done.results.map((r) => `   ${r.outcome === 'error' ? '✗' : '•'} ${r.displayName} : ${r.text}`).join('\n')}\nSuivi automatique jusqu’à la publication ; un seul message sur le forum pour le lot.`;
+  const lines = done.results.map((r) => `   ${t('{mark} {name} : {message}', { mark: r.outcome === 'error' ? '✗' : '•', name: r.displayName, message: r.text })}`);
+  return `\n${lines.join('\n')}\n${t('Suivi automatique jusqu’à la publication ; un seul message sur le forum pour le lot.')}`;
 }
 
 /** Runs `fn` on each integration, one by one; the button shows the progress. */
@@ -212,11 +221,11 @@ export async function runBatch(button, list, fn) {
   button.disabled = true;
   const lines = [];
   for (const [n, integ] of list.entries()) {
-    button.textContent = `En cours… ${n + 1}/${list.length}`;
+    button.textContent = t('En cours… {done}/{total}', { done: n + 1, total: list.length });
     try {
-      lines.push(`✓ ${integ.displayName} : ${await fn(integ)}`);
+      lines.push(t('{mark} {name} : {message}', { mark: '✓', name: integ.displayName, message: await fn(integ) }));
     } catch (err) {
-      lines.push(`✗ ${integ.displayName} : ${err.message}`);
+      lines.push(t('{mark} {name} : {message}', { mark: '✗', name: integ.displayName, message: err.message }));
     }
   }
   await loadMineFeatures({ force: true });
@@ -230,12 +239,14 @@ function isOwnRepo(integ) {
   return !mine.owner || String(integ.owner ?? '').toLowerCase() === mine.owner.toLowerCase();
 }
 
-export const TYPE_LABELS = { device: 'Appareil', calendar: 'Calendrier', ai: 'IA' };
+export const TYPE_LABELS = { device: t('Appareil'), calendar: t('Calendrier'), ai: t('IA') };
+/** The same, in the plural (type filter of « Mes intégrations »). */
+export const TYPE_LABELS_PLURAL = { device: t('Appareils'), calendar: t('Calendriers'), ai: t('IA') };
 
 /** 29/11/2026: the date alone, for the table (the time is in the tooltip of « Suivi »). */
 function shortDate(iso) {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-FR');
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(locale);
 }
 
 /** Manifest type (device when unknown). */
@@ -269,29 +280,30 @@ function featCell(integ) {
   if (integ.simulate || !integ.repoCreated) return h('span', { class: 'muted small' }, '—');
   const f = mine.features[integ.id];
   if (!f) {
-    if (mine.featuresUnread?.has(integ.id)) return h('span', { class: 'muted small', title: 'Pas de réponse pour ce dépôt : « Actualiser » le relit.' }, 'non lu');
-    return h('span', { class: 'muted small' }, mine.featuresError ? '?' : 'lecture…');
+    if (mine.featuresUnread?.has(integ.id)) return h('span', { class: 'muted small', title: t('Pas de réponse pour ce dépôt : « Actualiser » le relit.') }, t('non lu'));
+    return h('span', { class: 'muted small' }, mine.featuresError ? '?' : t('lecture…'));
   }
-  if (f.gone) return h('span', { class: 'feat feat-missing', title: f.error }, 'Dépôt supprimé');
-  if (f.error && /^Limite (d'appels|secondaire)|injoignable/.test(f.error)) return h('span', { class: 'muted small', title: f.error }, 'GitHub indisponible');
-  if (f.error) return h('span', { class: 'muted small', title: f.error }, 'Manifeste illisible');
+  if (f.gone) return h('span', { class: 'feat feat-missing', title: f.error }, t('Dépôt supprimé'));
+  if (f.error && /^Limite (d'appels|secondaire)|injoignable/.test(f.error)) return h('span', { class: 'muted small', title: f.error }, t('GitHub indisponible'));
+  if (f.error) return h('span', { class: 'muted small', title: f.error }, t('Manifeste illisible'));
   if (f.applies === false) {
-    return h('span', { class: 'muted small', title: `Intégration de type « ${f.type} » : Gladys n’a ni déclencheurs, ni actions de scène, ni widgets pour ce type` }, 'Sans objet');
+    return h('span', { class: 'muted small', title: t('Intégration de type « {type} » : Gladys n’a ni déclencheurs, ni actions de scène, ni widgets pour ce type', { type: f.type }) }, t('Sans objet'));
   }
   const keys = ['scene_triggers', 'scene_actions', 'widgets'];
   const lacking = keys.filter((k) => !(f[k]?.count > 0));
-  const detail = keys.map((k) => `${FEATURE_LABELS[k][0]} : ${f[k]?.count ? f[k].keys.join(', ') : 'aucun'}`).join('\n');
+  const detail = keys.map((k) => t('{label} : {list}', { label: FEATURE_LABELS[k][0], list: f[k]?.count ? f[k].keys.join(', ') : t('aucun') })).join('\n');
   // Not a device integration (communication, weather…): optional, never « missing ».
   if (f.required === false && lacking.length === keys.length) {
-    return h('span', { class: 'muted small', title: `Intégration de type « ${f.type} » : déclencheurs, actions de scène et widgets facultatifs` }, 'Facultatif');
+    return h('span', { class: 'muted small', title: t('Intégration de type « {type} » : déclencheurs, actions de scène et widgets facultatifs', { type: f.type }) }, t('Facultatif'));
   }
   if (lacking.length && f.required !== false) {
     const names = lacking.map((k) => FEATURE_LABELS[k][0].toLowerCase());
-    const text = lacking.length === 3 ? 'Aucun décl., action ni widget' : `${names.join(', ')} manquant${lacking.length > 1 ? 's' : ''}`;
+    const text = lacking.length === 3 ? t('Aucun décl., action ni widget') : tn(lacking.length, '{names} manquant', '{names} manquants', { names: names.join(', ') });
     return h('span', { class: 'feat feat-missing', title: detail }, text.charAt(0).toUpperCase() + text.slice(1));
   }
   const n = (k) => f[k].count;
-  return h('span', { class: 'feat feat-ok', title: detail }, `${n('scene_triggers')} décl. · ${n('scene_actions')} act. · ${n('widgets')} widget${n('widgets') > 1 ? 's' : ''}`);
+  return h('span', { class: 'feat feat-ok', title: detail },
+    tn(n('widgets'), '{triggers} décl. · {actions} act. · {n} widget', '{triggers} décl. · {actions} act. · {n} widgets', { triggers: n('scene_triggers'), actions: n('scene_actions') }));
 }
 
 /** « Langues » cell: texts of the manifest without German or Spanish. */
@@ -300,8 +312,8 @@ function langCell(integ) {
   if (!f || f.error) return h('span', { class: 'muted small' }, '—');
   const n = f.translations?.count ?? 0;
   return n
-    ? h('span', { class: 'feat feat-missing', title: `Sans allemand ou espagnol : ${f.translations.paths.join(', ')}` }, `${n} texte${n > 1 ? 's' : ''} manquant${n > 1 ? 's' : ''}`)
-    : h('span', { class: 'feat feat-ok', title: 'Tous les textes du manifeste en en, fr, de et es' }, h('span', { 'aria-hidden': 'true' }, '✓'), h('span', { class: 'visually-hidden' }, 'complètes'));
+    ? h('span', { class: 'feat feat-missing', title: t('Sans allemand ou espagnol : {paths}', { paths: f.translations.paths.join(', ') }) }, tn(n, '{n} texte manquant', '{n} textes manquants'))
+    : h('span', { class: 'feat feat-ok', title: t('Tous les textes du manifeste en en, fr, de et es') }, h('span', { 'aria-hidden': 'true' }, '✓'), h('span', { class: 'visually-hidden' }, t('complètes')));
 }
 
 /** « Transport · pays » cell. */
@@ -309,8 +321,8 @@ function transportCell(integ) {
   const f = mine.features[integ.id];
   if (!f || f.error) return h('span', { class: 'muted small' }, '—');
   const transports = f.transports?.length ? f.transports.join(' + ') : '—';
-  const countries = f.countries?.length ? f.countries.join(', ') : 'Tous pays';
-  return h('span', { class: 'small mine-transport', title: f.countries?.length ? 'countries du manifeste' : 'Pas de countries : visible dans tous les pays' }, `${transports} · ${countries}`);
+  const countries = f.countries?.length ? f.countries.join(', ') : t('Tous pays');
+  return h('span', { class: 'small mine-transport', title: f.countries?.length ? t('countries du manifeste') : t('Pas de countries : visible dans tous les pays') }, `${transports} · ${countries}`);
 }
 
 /** Claude's work on the integration: pull request, request, queue, « Terminer » state. */
@@ -318,12 +330,16 @@ function claudeLine(integ) {
   const f = mine.features[integ.id];
   if (!f || f.error) return null;
   const parts = [
-    f.where === 'pr' && f.pr ? extLink(f.pr.url, `PR #${f.pr.number} en cours`) : null,
-    f.where === 'branch' && f.branch ? h('span', { title: 'Travail de Claude pas encore sur la branche principale : « Terminer » ouvre la pull request' }, `branche ${f.branch}`) : null,
-    f.request ? (f.request.url ? extLink(f.request.url, `demandé à Claude le ${formatDate(f.request.at)}`) : `demandé à Claude le ${formatDate(f.request.at)}`) : null,
-    f.queued ? h('span', { title: 'Une demande à la fois par abonnement Claude : envoyée quand Claude a fini la précédente' }, `en file d’attente depuis ${formatDate(f.queued.at)}`) : null,
-    f.queueError ? h('span', { class: 'mine-error', title: formatDate(f.queueError.at) }, `demande non envoyée : ${f.queueError.message}`) : null,
-    f.finish && f.request?.pending ? h('span', { title: `vérifié le ${formatDate(f.finish.at)}` }, `${f.finish.text}${f.follow ? ' (suivi automatique)' : ''}`) : null,
+    f.where === 'pr' && f.pr ? extLink(f.pr.url, t('PR #{number} en cours', { number: f.pr.number })) : null,
+    f.where === 'branch' && f.branch ? h('span', { title: t('Travail de Claude pas encore sur la branche principale : « Terminer » ouvre la pull request') }, t('branche {branch}', { branch: f.branch })) : null,
+    f.request
+      ? (f.request.url ? extLink(f.request.url, t('demandé à Claude le {date}', { date: formatDate(f.request.at) })) : t('demandé à Claude le {date}', { date: formatDate(f.request.at) }))
+      : null,
+    f.queued ? h('span', { title: t('Une demande à la fois par abonnement Claude : envoyée quand Claude a fini la précédente') }, t('en file d’attente depuis {date}', { date: formatDate(f.queued.at) })) : null,
+    f.queueError ? h('span', { class: 'mine-error', title: formatDate(f.queueError.at) }, t('demande non envoyée : {message}', { message: f.queueError.message })) : null,
+    f.finish && f.request?.pending
+      ? h('span', { title: t('vérifié le {date}', { date: formatDate(f.finish.at) }) }, f.follow ? `${f.finish.text} ${t('(suivi automatique)')}` : f.finish.text)
+      : null,
   ].filter(Boolean);
   if (!parts.length) return null;
   return h('div', { class: 'mine-claude muted small' }, parts.flatMap((p, i) => (i ? [' · ', p] : [p])));
@@ -335,7 +351,7 @@ async function askFeatures(integ, button, { quiet = false } = {}) {
   try {
     const done = await api(`launches/${integ.id}/features/request`, { method: 'POST' });
     if (done.simulated) {
-      if (!quiet) notify('Mode simulation : rien n’a été envoyé.', { tone: 'warn' });
+      if (!quiet) notify(t('Mode simulation : rien n’a été envoyé.'), { tone: 'warn' });
       return false;
     }
     mine.features[integ.id] = { ...mine.features[integ.id], request: done.request };
@@ -354,7 +370,7 @@ function mineRow(integ) {
   const finishable = canFinish(integ);
   const stopped = claudeStopped(integ);
   const retryButton = stopped
-    ? h('button', { class: 'button small button-primary', type: 'button', onclick: (e) => retryClaude(integ, e.currentTarget) }, 'Relancer Claude')
+    ? h('button', { class: 'button small button-primary', type: 'button', onclick: (e) => retryClaude(integ, e.currentTarget) }, t('Relancer Claude'))
     : null;
   const askButton = !stopped && canAskFeatures(integ)
     ? h(
@@ -362,15 +378,15 @@ function mineRow(integ) {
         {
           class: `button small${mine.features[integ.id].request || finishable ? '' : ' button-primary'}`,
           type: 'button',
-          title: 'Met à jour CLAUDE.md et demande à Claude, dans l’issue de suivi, d’ajouter ce qui manque (et de vérifier transports et countries)',
+          title: t('Met à jour CLAUDE.md et demande à Claude, dans l’issue de suivi, d’ajouter ce qui manque (et de vérifier transports et countries)'),
           onclick: async (e) => {
             const missing = mine.features[integ.id].missing.map((k) => FEATURE_LABELS[k][1]).join(', ');
             const button = e.currentTarget;
-            if (!(await ask(`Demander à Claude d’ajouter à « ${integ.displayName} » : ${missing} ?`, { ok: 'Demander à Claude' }))) return;
+            if (!(await ask(t('Demander à Claude d’ajouter à « {name} » : {missing} ?', { name: integ.displayName, missing }), { ok: t('Demander à Claude') }))) return;
             if (await askFeatures(integ, button)) renderMineList();
           },
         },
-        mine.features[integ.id].request ? 'Redemander à Claude' : 'Demander à Claude',
+        mine.features[integ.id].request ? t('Redemander à Claude') : t('Demander à Claude'),
       )
     : null;
   // No claude.yml: « Brancher Claude » first (« Demander à Claude » needs it).
@@ -380,10 +396,10 @@ function mineRow(integ) {
         {
           class: `button small${toComplete(integ) && !finishable ? ' button-primary' : ''}`,
           type: 'button',
-          title: 'Ajoute claude.yml au dépôt, autorise les Actions à ouvrir des pull requests, enregistre votre jeton Claude comme secret et crée l’issue de suivi : « Demander à Claude » marche ensuite',
+          title: t('Ajoute claude.yml au dépôt, autorise les Actions à ouvrir des pull requests, enregistre votre jeton Claude comme secret et crée l’issue de suivi : « Demander à Claude » marche ensuite'),
           onclick: (e) => claudeRepos('connect', [integ], e.currentTarget),
         },
-        'Brancher Claude',
+        t('Brancher Claude'),
       )
     : null;
   const tokenButton = integ.claude && claudeTarget(integ)
@@ -392,10 +408,10 @@ function mineRow(integ) {
         {
           class: 'button small button-ghost',
           type: 'button',
-          title: 'Enregistre votre jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN du dépôt (remplace l’actuel : jeton expiré, autre abonnement)',
+          title: t('Enregistre votre jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN du dépôt (remplace l’actuel : jeton expiré, autre abonnement)'),
           onclick: (e) => claudeRepos('secret', [integ], e.currentTarget),
         },
-        'Jeton Claude',
+        t('Jeton Claude'),
       )
     : null;
   const finish = finishable
@@ -404,7 +420,7 @@ function mineRow(integ) {
         {
           class: 'button small button-primary',
           type: 'button',
-          title: 'Ouvre la pull request de Claude, lance sa CI, la fusionne quand elle est verte, puis publie la nouvelle version (suivi automatique toutes les 2 minutes)',
+          title: t('Ouvre la pull request de Claude, lance sa CI, la fusionne quand elle est verte, puis publie la nouvelle version (suivi automatique toutes les 2 minutes)'),
           onclick: async (e) => {
             const button = e.currentTarget;
             button.disabled = true;
@@ -417,7 +433,7 @@ function mineRow(integ) {
             }
           },
         },
-        'Terminer',
+        t('Terminer'),
       )
     : null;
   // Removed from the list only: nothing is done on GitHub (simulation, repository
@@ -428,15 +444,18 @@ function mineRow(integ) {
     {
       class: 'button small button-ghost',
       type: 'button',
-      title: integ.simulate || gone ? null : 'Retire l’intégration de cette liste. Le dépôt reste sur GitHub, rien n’y est changé.',
+      title: integ.simulate || gone ? null : t('Retire l’intégration de cette liste. Le dépôt reste sur GitHub, rien n’y est changé.'),
       onclick: async () => {
+        const vars = { name: integ.displayName, repo: `${integ.owner}/${integ.repoName}` };
         const question = integ.simulate
-          ? `Oublier la simulation « ${integ.displayName} » ?`
+          ? t('Oublier la simulation « {name} » ?', vars)
           : gone
-            ? `Le dépôt ${integ.owner}/${integ.repoName} n’existe plus sur GitHub. Retirer « ${integ.displayName} » de la liste ?`
-            : `Retirer « ${integ.displayName} » de la liste ?\n\nLe dépôt ${integ.owner}/${integ.repoName} reste sur GitHub : rien n’y est changé. ` +
-              'L’appli ne le suit plus (Claude, publication, issues et PR). Vous pourrez le reprendre avec « Importer » : il y sera décoché.';
-        if (!(await ask(question, { ok: integ.simulate ? 'Oublier' : 'Retirer', danger: true }))) return;
+            ? t('Le dépôt {repo} n’existe plus sur GitHub. Retirer « {name} » de la liste ?', vars)
+            : t(
+                'Retirer « {name} » de la liste ?\n\nLe dépôt {repo} reste sur GitHub : rien n’y est changé. L’appli ne le suit plus (Claude, publication, issues et PR). Vous pourrez le reprendre avec « Importer » : il y sera décoché.',
+                vars,
+              );
+        if (!(await ask(question, { ok: integ.simulate ? t('Oublier') : t('Retirer'), danger: true }))) return;
         try {
           await api(`launches/${integ.id}`, { method: 'DELETE' });
           showMine();
@@ -445,7 +464,7 @@ function mineRow(integ) {
         }
       },
     },
-    integ.simulate ? 'Oublier' : 'Retirer',
+    integ.simulate ? t('Oublier') : t('Retirer'),
   );
   const own = isOwnRepo(integ);
   const type = typeOf(integ);
@@ -467,12 +486,12 @@ function mineRow(integ) {
             { class: 'mine-title' },
             h('a', { href: `#/suivi/${integ.id}`, class: 'mine-name' }, integ.displayName),
             mine.features[integ.id] && !mine.features[integ.id].error ? h('span', { class: `tag tag-${type}` }, TYPE_LABELS[type]) : null,
-            own ? null : h('span', { class: 'tag tag-shared', title: `Dépôt de ${integ.owner} : vous y êtes collaborateur` }, `Collaborateur · ${integ.owner}`),
+            own ? null : h('span', { class: 'tag tag-shared', title: t('Dépôt de {owner} : vous y êtes collaborateur', { owner: integ.owner }) }, t('Collaborateur · {owner}', { owner: integ.owner })),
           ),
           h(
             'span',
             { class: 'muted small' },
-            `${integ.owner}/${integ.repoName} · ${shortDate(integ.createdAt)}${integ.launchedBy && !integ.launchedBy.virtual ? ` · par ${integ.launchedBy.username}` : ''}`,
+            `${integ.owner}/${integ.repoName} · ${shortDate(integ.createdAt)}${integ.launchedBy && !integ.launchedBy.virtual ? ` · ${t('par {user}', { user: integ.launchedBy.username })}` : ''}`,
           ),
         ),
       ),
@@ -484,16 +503,16 @@ function mineRow(integ) {
         'div',
         { class: 'mine-state' },
         phaseBadge(integ),
-        integ.simulate ? h('span', { class: 'badge badge-warn' }, 'Simulation') : null,
+        integ.simulate ? h('span', { class: 'badge badge-warn' }, t('Simulation')) : null,
         stopped
-          ? h('span', { class: 'badge st st-error', title: 'Claude s’est arrêté sur une erreur, ou après 3 relances automatiques : il n’avance plus tout seul. « Suivi » montre son exécution.' }, 'Claude arrêté')
+          ? h('span', { class: 'badge st st-error', title: t('Claude s’est arrêté sur une erreur, ou après 3 relances automatiques : il n’avance plus tout seul. « Suivi » montre son exécution.') }, t('Claude arrêté'))
           : null,
       ),
       claudeLine(integ),
     ),
-    h('td', { 'data-label': 'Scènes et widgets' }, featCell(integ)),
-    h('td', { 'data-label': 'Langues' }, langCell(integ)),
-    h('td', { 'data-label': 'Transport · pays' }, transportCell(integ)),
+    h('td', { 'data-label': t('Scènes et widgets') }, featCell(integ)),
+    h('td', { 'data-label': t('Langues') }, langCell(integ)),
+    h('td', { 'data-label': t('Transport · pays') }, transportCell(integ)),
     h(
       'td',
       { class: 'mine-actions-cell' },
@@ -506,8 +525,8 @@ function mineRow(integ) {
         connectButton,
         // Links kept together: below the button when the column is narrow.
         h('span', { class: 'mine-links' },
-          h('a', { href: `#/suivi/${integ.id}` }, 'Suivi'),
-          repoUrl && !integ.simulate ? h('a', { href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Dépôt ↗') : null,
+          h('a', { href: `#/suivi/${integ.id}` }, t('Suivi')),
+          repoUrl && !integ.simulate ? h('a', { href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, t('Dépôt ↗')) : null,
           tokenButton,
           forget),
       ),
@@ -552,35 +571,35 @@ export function renderMineList() {
   const featuresRead = Object.keys(mine.features).length > 0 || Boolean(mine.featuresError)
     || !list.some((i) => !i.simulate && i.repoCreated);
   const tabs = [
-    { key: '', label: 'Toutes', n: base.length },
+    { key: '', label: t('Toutes'), n: base.length },
     // While the repositories are read: the number so far, with « … ».
-    { key: 'missing', label: 'À compléter', n: featuresRead ? `${base.filter(toComplete).length}${mine.featuresProgress ? '…' : ''}` : '…' },
-    { key: 'pending', label: 'Mise à jour à publier', n: base.filter(canFinish).length, optional: true },
-    { key: 'stopped', label: 'Claude arrêté', n: base.filter(claudeStopped).length, optional: true },
-    { key: 'running', label: 'En cours', n: count('running'), optional: true },
-    { key: 'dev', label: 'En développement', n: count('dev') },
-    { key: 'published', label: 'Publiées', n: count('published') },
-    { key: 'error', label: 'En erreur', n: count('error') },
-    { key: 'simulation', label: 'Simulations', n: count('simulation'), optional: true },
-  ].filter((t) => !t.optional || t.n || mine.phase === t.key);
+    { key: 'missing', label: t('À compléter'), n: featuresRead ? `${base.filter(toComplete).length}${mine.featuresProgress ? '…' : ''}` : '…' },
+    { key: 'pending', label: t('Mise à jour à publier'), n: base.filter(canFinish).length, optional: true },
+    { key: 'stopped', label: t('Claude arrêté'), n: base.filter(claudeStopped).length, optional: true },
+    { key: 'running', label: t('En cours'), n: count('running'), optional: true },
+    { key: 'dev', label: t('En développement'), n: count('dev') },
+    { key: 'published', label: t('Publiées'), n: count('published') },
+    { key: 'error', label: t('En erreur'), n: count('error') },
+    { key: 'simulation', label: t('Simulations'), n: count('simulation'), optional: true },
+  ].filter((tab) => !tab.optional || tab.n || mine.phase === tab.key);
   const tabsHost = document.getElementById('mine-tabs');
   if (tabsHost) {
     tabsHost.replaceChildren(
-      ...tabs.map((t) =>
+      ...tabs.map((tab) =>
         h(
           'button',
           {
             type: 'button',
             class: 'seg-item',
-            'aria-pressed': String(mine.phase === t.key),
+            'aria-pressed': String(mine.phase === tab.key),
             onclick: () => {
-              mine.phase = t.key;
+              mine.phase = tab.key;
               mine.page = 0;
               renderMineList();
             },
           },
-          t.label,
-          h('span', { class: `seg-count${t.key === 'error' && t.n ? ' is-error' : ''}` }, String(t.n)),
+          tab.label,
+          h('span', { class: `seg-count${tab.key === 'error' && tab.n ? ' is-error' : ''}` }, String(tab.n)),
         ),
       ),
     );
@@ -589,16 +608,21 @@ export function renderMineList() {
   const scopeSelect = document.getElementById('mine-scope');
   if (scopeSelect) {
     const own = list.filter(isOwnRepo).length;
-    scopeSelect.options[0].textContent = `Dépôts : tous (${list.length})`;
-    scopeSelect.options[1].textContent = `Dépôts : les miens (${own})`;
-    scopeSelect.options[2].textContent = `Dépôts : en collaboration (${list.length - own})`;
+    scopeSelect.options[0].textContent = t('Dépôts : tous ({n})', { n: list.length });
+    scopeSelect.options[1].textContent = t('Dépôts : les miens ({n})', { n: own });
+    scopeSelect.options[2].textContent = t('Dépôts : en collaboration ({n})', { n: list.length - own });
   }
   const meta = document.getElementById('mine-meta');
   if (meta) {
     const shared = list.filter((i) => !isOwnRepo(i)).length;
     const reading = mine.featuresProgress;
-    meta.textContent = `${list.length} intégration${list.length > 1 ? 's' : ''}${shared ? ` · ${list.length - shared} à ${mine.owner ?? 'vous'} · ${shared} en collaboration` : ''}` +
-      (reading ? ` · lecture des dépôts sur GitHub : ${reading.done.toLocaleString('fr-FR')} / ${reading.total.toLocaleString('fr-FR')}` : '');
+    const ownCount = list.length - shared;
+    meta.textContent = [
+      tn(list.length, '{n} intégration', '{n} intégrations'),
+      shared ? (mine.owner ? t('{n} à {owner}', { n: ownCount, owner: mine.owner }) : t('{n} à vous', { n: ownCount })) : null,
+      shared ? t('{n} en collaboration', { n: shared }) : null,
+      reading ? t('lecture des dépôts sur GitHub : {done} / {total}', { done: reading.done.toLocaleString(locale), total: reading.total.toLocaleString(locale) }) : null,
+    ].filter(Boolean).join(' · ');
   }
   updateTodo();
 
@@ -612,11 +636,12 @@ export function renderMineList() {
     host.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
   if (!list.length) {
-    host.replaceChildren(emptyState('inbox', 'Aucune intégration pour l’instant', 'Choisissez une idée libre dans le ', h('a', { href: '#/' }, 'tableau de bord'), ', ou importez vos dépôts existants.'));
+    host.replaceChildren(emptyState('inbox', t('Aucune intégration pour l’instant'),
+      tParts('Choisissez une idée libre dans le {link}, ou importez vos dépôts existants.', { link: h('a', { href: '#/' }, t('tableau de bord')) })));
     return;
   }
   host.replaceChildren(
-    mine.featuresError ? h('div', { class: 'alert alert-warn' }, `Manifestes non lus : ${mine.featuresError}`) : '',
+    mine.featuresError ? h('div', { class: 'alert alert-warn' }, t('Manifestes non lus : {error}', { error: mine.featuresError })) : '',
     shown.length
       ? h(
           'div',
@@ -627,25 +652,25 @@ export function renderMineList() {
             h(
               'thead',
               {},
-              h('tr', {}, ['Intégration', 'État', 'Scènes et widgets', 'Langues', 'Transport · pays', ''].map((label, i) => h('th', { scope: 'col', class: i === 5 ? 'mine-actions-cell' : null }, label || h('span', { class: 'visually-hidden' }, 'Actions')))),
+              h('tr', {}, [t('Intégration'), t('État'), t('Scènes et widgets'), t('Langues'), t('Transport · pays'), ''].map((label, i) => h('th', { scope: 'col', class: i === 5 ? 'mine-actions-cell' : null }, label || h('span', { class: 'visually-hidden' }, t('Actions'))))),
             ),
             h('tbody', {}, slice.map(mineRow)),
           ),
           h(
             'div',
             { class: 'mine-pager' },
-            h('span', { class: 'muted small' }, `${mine.page * MINE_PAGE_SIZE + 1}–${mine.page * MINE_PAGE_SIZE + slice.length} sur ${shown.length}`),
+            h('span', { class: 'muted small' }, t('{from}–{to} sur {total}', { from: mine.page * MINE_PAGE_SIZE + 1, to: mine.page * MINE_PAGE_SIZE + slice.length, total: shown.length })),
             pages > 1
               ? h(
                   'span',
                   { class: 'row' },
-                  h('button', { class: 'button small', type: 'button', disabled: mine.page === 0, onclick: go(mine.page - 1) }, 'Précédent'),
-                  h('span', { class: 'muted small' }, `Page ${mine.page + 1} / ${pages}`),
-                  h('button', { class: 'button small', type: 'button', disabled: mine.page >= pages - 1, onclick: go(mine.page + 1) }, 'Suivant'),
+                  h('button', { class: 'button small', type: 'button', disabled: mine.page === 0, onclick: go(mine.page - 1) }, t('Précédent')),
+                  h('span', { class: 'muted small' }, t('Page {page} / {pages}', { page: mine.page + 1, pages })),
+                  h('button', { class: 'button small', type: 'button', disabled: mine.page >= pages - 1, onclick: go(mine.page + 1) }, t('Suivant')),
                 )
               : null,
           ),
         )
-      : emptyState('inbox', 'Aucune intégration ne correspond à ces filtres'),
+      : emptyState('inbox', t('Aucune intégration ne correspond à ces filtres')),
   );
 }
