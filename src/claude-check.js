@@ -19,6 +19,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DEFAULT_STEPS, childEnv, tail } from './claude-setup.js';
 import { log, redact } from './log.js';
+import { msg } from './i18n.js';
 
 const RUNNING = ['installing', 'running'];
 
@@ -39,11 +40,11 @@ export function parseResult(stdout) {
 /** Plain French message for the usual refusals. */
 function explain(text) {
   const t = String(text ?? '');
-  if (/expired/i.test(t)) return `Jeton expiré : générez-en un nouveau. (${t})`;
+  if (/expired/i.test(t)) return msg('Jeton expiré : générez-en un nouveau. ({details})', { details: t });
   if (/invalid|unauthori[sz]ed|401|authentication|\/login/i.test(t)) {
-    return `Jeton refusé par Claude (invalide ou révoqué) : générez-en un nouveau avec « claude setup-token » et collez la longue ligne qui commence par « sk-ant-oat01- » (pas le code affiché après la connexion). (${t})`;
+    return msg('Jeton refusé par Claude (invalide ou révoqué) : générez-en un nouveau avec « claude setup-token » et collez la longue ligne qui commence par « sk-ant-oat01- » (pas le code affiché après la connexion). ({details})', { details: t });
   }
-  if (/rate.?limit|usage limit|429/i.test(t)) return `Le jeton marche, mais la limite de l’abonnement est atteinte pour le moment. (${t})`;
+  if (/rate.?limit|usage limit|429/i.test(t)) return msg('Le jeton marche, mais la limite de l’abonnement est atteinte pour le moment. ({details})', { details: t });
   return t;
 }
 
@@ -90,7 +91,7 @@ export class ClaudeTokenTester {
   start({ ownerId, username, target, token, model = '' }) {
     const running = this.active();
     if (running && running.ownerId !== ownerId) {
-      throw Object.assign(new Error('Un autre test est en cours : réessayez dans quelques minutes.'), { status: 409 });
+      throw Object.assign(new Error(msg('Un autre test est en cours : réessayez dans quelques minutes.')), { status: 409 });
     }
     if (running) this.stop(running, 'cancelled');
     const job = {
@@ -107,7 +108,7 @@ export class ClaudeTokenTester {
       child: null,
     };
     job.dir = join(this.root, job.id);
-    job.timer = setTimeout(() => this.fail(job, 'Délai dépassé (5 minutes) : vérifiez l’accès du serveur à Internet.'), this.timeoutMs);
+    job.timer = setTimeout(() => this.fail(job, msg('Délai dépassé (5 minutes) : vérifiez l’accès du serveur à Internet.')), this.timeoutMs);
     job.timer.unref?.();
     this.job = job;
     // stop() waits for the folders before deleting them (cancel right after start).
@@ -124,7 +125,9 @@ export class ClaudeTokenTester {
     const installed = await this.runCommand(job, install.file, install.args, childEnv(job.dir));
     if (job.state !== 'installing') return;
     if (installed.code !== 0) {
-      this.fail(job, `Téléchargement de Claude Code impossible (npm, code ${installed.code}). ${tail(installed.output)}`.trim());
+      const output = tail(installed.output);
+      const vars = { code: installed.code, output };
+      this.fail(job, (output.trim() ? msg('Téléchargement de Claude Code impossible (npm, code {code}). {output}', vars) : msg('Téléchargement de Claude Code impossible (npm, code {code}).', vars)).trim());
       return;
     }
 
@@ -140,11 +143,19 @@ export class ClaudeTokenTester {
     const data = parseResult(result.stdout);
     if (data && !data.is_error) {
       const answer = String(data.result ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-      this.stop(job, 'done', null, `Le jeton fonctionne${job.model ? ` avec le modèle ${job.model}` : ''} : Claude a répondu${answer ? ` « ${answer} »` : ''}.`);
+      const vars = { model: job.model, answer };
+      const said = job.model
+        ? answer
+          ? msg('Le jeton fonctionne avec le modèle {model} : Claude a répondu « {answer} ».', vars)
+          : msg('Le jeton fonctionne avec le modèle {model} : Claude a répondu.', vars)
+        : answer
+          ? msg('Le jeton fonctionne : Claude a répondu « {answer} ».', vars)
+          : msg('Le jeton fonctionne : Claude a répondu.', vars);
+      this.stop(job, 'done', null, said);
       log.info(`Jeton Claude testé avec succès (${job.username}, ${job.target})`);
       return;
     }
-    const why = data ? explain(data.result || data.subtype) : explain(tail(result.output)) || `Claude Code s’est arrêté (code ${result.code}).`;
+    const why = data ? explain(data.result || data.subtype) : explain(tail(result.output)) || msg('Claude Code s’est arrêté (code {code}).', { code: result.code });
     this.fail(job, why);
   }
 
@@ -162,7 +173,7 @@ export class ClaudeTokenTester {
       child.stderr.on('data', (d) => {
         output = (output + d).slice(-20_000);
       });
-      child.on('error', (err) => reject(new Error(err.code === 'ENOENT' ? `Commande « ${file} » introuvable.` : err.message)));
+      child.on('error', (err) => reject(new Error(err.code === 'ENOENT' ? msg('Commande « {command} » introuvable.', { command: file }) : err.message)));
       child.on('exit', (code) => {
         job.child = null;
         resolve({ code, stdout, output });

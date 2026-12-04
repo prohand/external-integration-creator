@@ -9,6 +9,7 @@ import { parseCsv } from './csv.js';
 import { fetchText } from '../http.js';
 import { mapTrackerCategories } from '../categories.js';
 import { brandWord, nameKeys, normalizeName } from '../names.js';
+import { msg } from '../i18n.js';
 
 export const IDEAS_FILE = 'liste-ha-gladys.csv';
 export const INTEGRATIONS_FILE = 'integrations-gladys.csv';
@@ -16,9 +17,11 @@ export const INTEGRATIONS_FILE = 'integrations-gladys.csv';
 export class TrackerFormatError extends Error {
   constructor(file, missing, found) {
     super(
-      `Le format du tracker a changé : ${file} n'a plus la ou les colonnes ` +
-        `${missing.map((m) => `« ${m} »`).join(', ')}. ` +
-        `Colonnes trouvées : ${found.join(', ') || '(aucune)'}.`,
+      msg("Le format du tracker a changé : {file} n'a plus la ou les colonnes « {missing} ». Colonnes trouvées : {found}.", {
+        file,
+        missing: missing.join(' », « '),
+        found: found.join(', ') || msg('(aucune)'),
+      }),
     );
     this.name = 'TrackerFormatError';
     this.file = file;
@@ -214,7 +217,7 @@ export function buildBoard({ ideas, integrations }, reservations = []) {
       // The integrations list is more precise than the ideas list: never
       // show as free an idea that already has a repository.
       if (BUCKET_RANK[integ.bucket] > BUCKET_RANK[idea.bucket]) {
-        idea.notes.push(`Le tracker indique « ${idea.status} », mais l'intégration liée est « ${integ.status} »`);
+        idea.notes.push(msg("Le tracker indique « {status} », mais l'intégration liée est « {linkedStatus} »", { status: idea.status, linkedStatus: integ.status }));
         idea.bucket = integ.bucket;
         idea.status = integ.status;
       }
@@ -230,7 +233,7 @@ export function buildBoard({ ideas, integrations }, reservations = []) {
       .map((k) => takenByKey.get(k))
       .find(Boolean);
     if (hit) {
-      idea.notes.push(`Le tracker indique « ${idea.status} », mais le nom correspond à l'intégration « ${hit.name} »`);
+      idea.notes.push(msg("Le tracker indique « {status} », mais le nom correspond à l'intégration « {name} »", { status: idea.status, name: hit.name }));
       idea.bucket = hit.bucket === 'free' ? 'progress' : hit.bucket;
       idea.status = hit.status;
       idea.repo ||= hit.repo;
@@ -244,21 +247,21 @@ export function buildBoard({ ideas, integrations }, reservations = []) {
     if (idea) {
       if (idea.bucket === 'free') {
         idea.bucket = 'progress';
-        idea.status = 'Lancée depuis cette appli';
+        idea.status = msg('Lancée depuis cette appli');
         idea.reservedLocally = true;
         idea.repo ||= reservation.repo;
-        idea.notes.push('Lancée depuis cette appli (en attente du tracker)');
+        idea.notes.push(msg('Lancée depuis cette appli (en attente du tracker)'));
       }
     } else if (!items.some((i) => i.repo && i.repo.toLowerCase() === reservation.repo?.toLowerCase())) {
       items.push({
         key: `local:${reservation.repo}`,
         name: reservation.name,
-        status: 'Lancée depuis cette appli',
+        status: msg('Lancée depuis cette appli'),
         bucket: 'progress',
         reservedLocally: true,
         repo: reservation.repo,
         categories: reservation.categories ?? [],
-        notes: ['En attente de la prochaine mise à jour du tracker'],
+        notes: [msg('En attente de la prochaine mise à jour du tracker')],
         source: 'local',
       });
     }
@@ -286,7 +289,7 @@ export function buildBoard({ ideas, integrations }, reservations = []) {
     const close = brand && brands.get(brand) <= MAX_BRAND_NAMES ? takenByBrand.get(brand) : null;
     if (!close) continue;
     idea.similar = { name: close.name, status: close.status, repo: close.repo ?? null };
-    idea.notes.push(`Doublon possible : même marque que « ${close.name} » (${close.status}), vérifiez que ce n'est pas la même chose`);
+    idea.notes.push(msg("Doublon possible : même marque que « {name} » ({status}), vérifiez que ce n'est pas la même chose", { name: close.name, status: close.status }));
   }
 
   const columns = { exists: [], progress: [], free: [] };

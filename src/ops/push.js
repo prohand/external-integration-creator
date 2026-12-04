@@ -11,6 +11,7 @@
 
 import { createCipheriv, createECDH, createPrivateKey, generateKeyPairSync, hkdfSync, randomBytes, sign } from 'node:crypto';
 import { log } from '../log.js';
+import { translate } from '../i18n.js';
 
 const b64 = (buffer) => Buffer.from(buffer).toString('base64url');
 const unb64 = (text) => Buffer.from(String(text ?? ''), 'base64url');
@@ -132,8 +133,12 @@ export class Push {
     return (this.db.state.push?.subscriptions ?? []).some((s) => ids.has(s.userId));
   }
 
-  /** Adds (or refreshes) the device of a person; the oldest ones leave past MAX_SUBSCRIPTIONS. */
-  async subscribe(userId, subscription, device = '') {
+  /**
+   * Adds (or refreshes) the device of a person; the oldest ones leave past MAX_SUBSCRIPTIONS.
+   * `lang`: the language of the person ('fr' or 'en', langOf(req)): the notifications are
+   * shown by the device, outside the page, so they are translated here, when sent.
+   */
+  async subscribe(userId, subscription, device = '', lang = 'fr') {
     await this.keys();
     await this.db.update((state) => {
       const others = (state.push.subscriptions ?? []).filter((s) => s.endpoint !== subscription.endpoint);
@@ -141,7 +146,7 @@ export class Push {
       state.push.subscriptions = [
         ...others.filter((s) => s.userId !== userId),
         ...mine,
-        { ...subscription, userId, device: short(device).slice(0, 80), createdAt: new Date().toISOString() },
+        { ...subscription, userId, device: short(device).slice(0, 80), lang: lang === 'en' ? 'en' : 'fr', createdAt: new Date().toISOString() },
       ];
     });
   }
@@ -185,6 +190,8 @@ export class Push {
 
   /**
    * A notification to every device of `userIds`: { title, body, url (page of the app), tag }.
+   * Title and body are French texts of the server (msg()): each device gets them in the
+   * language of its subscription (French for the subscriptions made before it was kept).
    * Never throws; returns how many devices got it. The devices whose subscription is over are removed.
    */
   async notify(userIds, { title, body, url = '', tag = '' }) {
@@ -193,7 +200,13 @@ export class Push {
     let delivered = 0;
     for (const subscription of targets) {
       try {
-        const result = await this.send(subscription, { title: short(title), body: short(body), url: String(url).slice(0, 300), tag: String(tag).slice(0, 100) });
+        const lang = subscription.lang ?? 'fr';
+        const result = await this.send(subscription, {
+          title: short(translate(lang, String(title ?? ''))),
+          body: short(translate(lang, String(body ?? ''))),
+          url: String(url).slice(0, 300),
+          tag: String(tag).slice(0, 100),
+        });
         if (result === 'gone') await this.unsubscribe(null, subscription.endpoint);
         else {
           delivered += 1;

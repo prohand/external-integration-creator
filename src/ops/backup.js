@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { createGzip, gunzip } from 'node:zlib';
+import { msg } from '../i18n.js';
 
 const gunzipAsync = promisify(gunzip);
 
@@ -75,20 +76,20 @@ export class Backups {
 
   /** The state kept in the backup `name`. Throws (in French) when it is not a backup of the app. */
   async read(name) {
-    if (!NAME.test(String(name)) && !SAFETY.test(String(name))) throw new Error('Nom de sauvegarde inconnu.');
+    if (!NAME.test(String(name)) && !SAFETY.test(String(name))) throw new Error(msg('Nom de sauvegarde inconnu.'));
     let text;
     try {
       text = (await gunzipAsync(await readFile(join(this.dir, name)), { maxOutputLength: MAX_STATE_BYTES })).toString('utf8');
     } catch (err) {
-      throw new Error(err.code === 'ENOENT' ? `Sauvegarde ${name} introuvable.` : `Sauvegarde ${name} illisible (${err.message}).`);
+      throw new Error(err.code === 'ENOENT' ? msg('Sauvegarde {name} introuvable.', { name }) : msg('Sauvegarde {name} illisible ({error}).', { name, error: err.message }));
     }
     let state;
     try {
       state = JSON.parse(text);
     } catch {
-      throw new Error(`Sauvegarde ${name} illisible : ce n’est pas du JSON.`);
+      throw new Error(msg('Sauvegarde {name} illisible : ce n’est pas du JSON.', { name }));
     }
-    if (!isState(state)) throw new Error(`Sauvegarde ${name} refusée : ce n’est pas un état de l’appli.`);
+    if (!isState(state)) throw new Error(msg('Sauvegarde {name} refusée : ce n’est pas un état de l’appli.', { name }));
     return state;
   }
 

@@ -13,6 +13,7 @@
 
 import { USER_AGENT } from '../http.js';
 import { log } from '../log.js';
+import { msg } from '../i18n.js';
 
 const AGAIN_AFTER_MS = 24 * 3600_000;
 const KEPT_MS = 7 * 24 * 3600_000;
@@ -23,7 +24,7 @@ export function alertRequest(format, target, { title, message, link }) {
   if (format === 'ntfy') {
     const parts = url.pathname.split('/').filter(Boolean);
     const topic = parts.pop();
-    if (!topic) throw new Error('adresse ntfy sans sujet (ex. https://ntfy.sh/mon-sujet)');
+    if (!topic) throw new Error(msg('adresse ntfy sans sujet (ex. https://ntfy.sh/mon-sujet)'));
     url.pathname = `/${parts.join('/')}`;
     return { url: url.toString(), body: { topic: decodeURIComponent(topic), title, message, ...(link ? { click: link } : {}), tags: ['warning'] } };
   }
@@ -54,7 +55,7 @@ export class Alerts {
   /** Sends now; throws with the reason when the service refuses. */
   async send(alert) {
     const { url, format, token } = this.target();
-    if (!url) throw new Error('Aucune adresse d’alerte réglée.');
+    if (!url) throw new Error(msg('Aucune adresse d’alerte réglée.'));
     const request = alertRequest(format, url, alert);
     let response;
     try {
@@ -66,9 +67,9 @@ export class Alerts {
         redirect: 'error',
       });
     } catch (err) {
-      throw new Error(`service d’alerte injoignable (${err.name === 'TimeoutError' ? 'délai dépassé' : err.cause?.code || err.message})`);
+      throw new Error(msg('service d’alerte injoignable ({reason})', { reason: err.name === 'TimeoutError' ? msg('délai dépassé') : err.cause?.code || err.message }));
     }
-    if (!response.ok) throw new Error(`le service d’alerte a répondu ${response.status}`);
+    if (!response.ok) throw new Error(msg('le service d’alerte a répondu {status}', { status: response.status }));
   }
 
   /**

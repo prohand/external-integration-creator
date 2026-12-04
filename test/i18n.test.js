@@ -63,12 +63,15 @@ test('server texts: filled French texts are matched back to their English versio
     'Nom déjà pris': 'Name already taken',
     'Le tracker indique « {status} »': 'The tracker says “{status}”',
     Libre: 'Available',
+    '{what} effacé': '{what} cleared',
   });
   assert.equal(filled('Dépôt gladys-x créé'), 'Repository gladys-x created');
   assert.equal(filled('Création du dépôt : Nom déjà pris'), 'Creating the repository: Name already taken'); // parts translated too
   assert.equal(filled('Le tracker indique « Libre »'), 'The tracker says “Available”');
   assert.equal(filled('✓ Dépôt gladys-a créé\n✗ Nom déjà pris'), '✓ Repository gladys-a created\n✗ Name already taken'); // line by line, marks kept
   assert.equal(filled('Texte inconnu'), 'Texte inconnu');
+  assert.equal(filled('Libre effacé'), 'Available cleared');
+  assert.equal(filled('Le tracker indique « Tout est effacé »'), 'The tracker says “Tout est effacé”'); // a loose shape, not inside a message
   // a part of a message is not cut again on « : » (content from GitHub)
   assert.equal(filled('Le tracker indique « a : b »'), 'The tracker says “a : b”');
   assert.equal(filled('  Libre '), '  Available ');

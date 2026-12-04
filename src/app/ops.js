@@ -13,7 +13,7 @@ import { claudeTokenEnd, expiryText, expiryView } from '../ops/token-expiry.js';
 import { tokenFingerprint } from '../github-cache.js';
 import { log, registerSecret } from '../log.js';
 import { ApiError } from '../web.js';
-import { msg } from '../i18n.js';
+import { langOf, msg } from '../i18n.js';
 import { MAX_FIX_REQUESTS } from '../live/autopilot.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
 import { APP_VERSION } from './shared.js';
@@ -146,7 +146,7 @@ export function installOps(app) {
     async ({ body, auth: who, req }) => {
       const subscription = cleanSubscription(body);
       if (!subscription) throw new ApiError(400, msg('Abonnement refusé : ce navigateur n’utilise pas un service de notification connu.'));
-      await push.subscribe(who.user.id, subscription, deviceName(req.headers['user-agent']));
+      await push.subscribe(who.user.id, subscription, deviceName(req.headers['user-agent']), langOf(req)); // notifications in the language of the page
       return { ok: true };
     },
     SELF,

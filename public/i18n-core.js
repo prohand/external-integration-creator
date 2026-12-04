@@ -64,7 +64,9 @@ export function makeTranslator(dict, shapes = dict) {
       if (rest !== s.slice(mark.length)) return mark + rest;
     }
     for (const p of patterns) {
-      if (p.generic && depth > 0) continue;
+      // Inside another message (depth > 0), the part may be content (a forum excerpt,
+      // a comment): only the shapes precise enough, not « {what} effacé ».
+      if (depth > 0 && (p.generic || p.weight < 5 || (!p.prefix && p.weight < 8))) continue;
       if (p.prefix && !s.startsWith(p.prefix)) continue;
       const m = p.re.exec(s);
       if (!m) continue;

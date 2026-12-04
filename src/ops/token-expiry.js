@@ -7,6 +7,8 @@
 //     taken here as the day it was saved in the app.
 // -----------------------------------------------------------------------------
 
+import { msg, msgn } from '../i18n.js';
+
 export const WARN_DAYS = 7;
 export const CLAUDE_TOKEN_DAYS = 365;
 const DAY_MS = 24 * 3600_000;
@@ -27,7 +29,8 @@ export function expiryView(endMs, now = Date.now()) {
 /** « expire dans 3 jours (le 05/12/2026) », « expire aujourd’hui », « a expiré le … ». */
 export function expiryText(view) {
   const day = new Date(view.expiresAt).toLocaleDateString('fr-FR');
-  if (new Date(view.expiresAt).getTime() <= Date.now()) return `a expiré le ${day}`;
-  if (view.days < 1) return `expire aujourd’hui (${new Date(view.expiresAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })})`;
-  return `expire dans ${view.days} jour${view.days > 1 ? 's' : ''} (le ${day})`;
+  if (new Date(view.expiresAt).getTime() <= Date.now()) return msg('a expiré le {day}', { day });
+  if (view.days < 1) return msg('expire aujourd’hui ({time})', { time: new Date(view.expiresAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) });
+  // days >= 1 here: 1 singular, more plural (as msgn).
+  return msgn(view.days, 'expire dans {n} jour (le {day})', 'expire dans {n} jours (le {day})', { day });
 }

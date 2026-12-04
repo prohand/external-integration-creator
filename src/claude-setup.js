@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { log, redact } from './log.js';
+import { msg } from './i18n.js';
 
 export const CLAUDE_PACKAGE = '@anthropic-ai/claude-code@latest';
 // Only a complete token: followed by something else (the output can arrive in pieces).
@@ -43,10 +44,14 @@ const TOKEN_FORMAT = /^sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}$/;
 export function claudeTokenProblem(value) {
   const text = String(value ?? '').trim();
   if (TOKEN_FORMAT.test(text)) return null;
-  const base = 'Ce n’est pas un jeton Claude : un jeton commence par « sk-ant-oat01- » et c’est la longue ligne affichée à la fin de « claude setup-token ».';
-  if (text.includes('#')) return `${base} Ce que vous avez collé ressemble au code affiché après la connexion (avec un « # ») : ce code n’est pas le jeton.`;
-  if (/\s/.test(text)) return `${base} Il contient un espace ou un retour à la ligne : copiez-le en entier, sur une seule ligne.`;
-  return base;
+  // Whole sentences (each one a text of its own for the translation).
+  if (text.includes('#')) {
+    return msg('Ce n’est pas un jeton Claude : un jeton commence par « sk-ant-oat01- » et c’est la longue ligne affichée à la fin de « claude setup-token ». Ce que vous avez collé ressemble au code affiché après la connexion (avec un « # ») : ce code n’est pas le jeton.');
+  }
+  if (/\s/.test(text)) {
+    return msg('Ce n’est pas un jeton Claude : un jeton commence par « sk-ant-oat01- » et c’est la longue ligne affichée à la fin de « claude setup-token ». Il contient un espace ou un retour à la ligne : copiez-le en entier, sur une seule ligne.');
+  }
+  return msg('Ce n’est pas un jeton Claude : un jeton commence par « sk-ant-oat01- » et c’est la longue ligne affichée à la fin de « claude setup-token ».');
 }
 
 /** "sk-ant-oat01-…AbCd": enough to recognize a token, never enough to use it. */
@@ -54,7 +59,7 @@ export function claudeTokenHint(token) {
   const text = String(token ?? '');
   if (!text) return null;
   const prefix = /^sk-ant-[a-z0-9]+-/.exec(text)?.[0];
-  return prefix ? `${prefix}…${text.slice(-4)}` : `(format inconnu, ${text.length} caractères)`;
+  return prefix ? `${prefix}…${text.slice(-4)}` : msg('(format inconnu, {count} caractères)', { count: text.length });
 }
 
 /** Terminal output -> plain text (colors, cursor moves, links removed). */
@@ -180,7 +185,7 @@ export class ClaudeTokenGenerator {
   start({ ownerId, username, target }) {
     const running = this.active();
     if (running && running.ownerId !== ownerId) {
-      const err = new Error('Une autre génération est en cours : réessayez dans quelques minutes.');
+      const err = new Error(msg('Une autre génération est en cours : réessayez dans quelques minutes.'));
       err.status = 409;
       throw err;
     }
@@ -198,7 +203,7 @@ export class ClaudeTokenGenerator {
       child: null,
     };
     job.dir = join(this.root, job.id);
-    job.timer = setTimeout(() => this.fail(job, 'Délai dépassé (10 minutes) : recommencez.'), this.timeoutMs);
+    job.timer = setTimeout(() => this.fail(job, msg('Délai dépassé (10 minutes) : recommencez.')), this.timeoutMs);
     job.timer.unref?.();
     this.job = job;
     this.run(job).catch((err) => this.fail(job, err.message));
@@ -235,7 +240,7 @@ export class ClaudeTokenGenerator {
     child.stderr.on('data', onData);
     child.stdin.on('error', () => {});
     child.on('error', (err) =>
-      this.fail(job, err.code === 'ENOENT' ? `Commande « ${command.file} » introuvable dans l’image.` : err.message),
+      this.fail(job, err.code === 'ENOENT' ? msg('Commande « {command} » introuvable dans l’image.', { command: command.file }) : err.message),
     );
     child.on('exit', () => {
       job.child = null;
@@ -246,7 +251,9 @@ export class ClaudeTokenGenerator {
         return;
       }
       if (this.active() === job) {
-        this.fail(job, `La commande s’est arrêtée sans donner de jeton. ${tail(job.output)}`.trim());
+        const output = tail(job.output);
+        const said = output.trim() ? msg('La commande s’est arrêtée sans donner de jeton. {output}', { output }) : msg('La commande s’est arrêtée sans donner de jeton.');
+        this.fail(job, said.trim());
       }
     });
   }
@@ -263,13 +270,15 @@ export class ClaudeTokenGenerator {
       child.stdout.on('data', keep);
       child.stderr.on('data', keep);
       child.on('error', (err) =>
-        reject(new Error(err.code === 'ENOENT' ? `Commande « ${file} » introuvable.` : err.message)),
+        reject(new Error(err.code === 'ENOENT' ? msg('Commande « {command} » introuvable.', { command: file }) : err.message)),
       );
       child.on('exit', (code) => {
         job.child = null;
         if (code === 0) resolve();
         else if (job.state === 'installing') {
-          reject(new Error(`Téléchargement de Claude Code impossible (npm, code ${code}). ${tail(output)}`.trim()));
+          const out = tail(output);
+          const said = out.trim() ? msg('Téléchargement de Claude Code impossible (npm, code {code}). {output}', { code, output: out }) : msg('Téléchargement de Claude Code impossible (npm, code {code}).', { code });
+          reject(new Error(said.trim()));
         } else resolve();
       });
     });
@@ -295,18 +304,18 @@ export class ClaudeTokenGenerator {
       const refused = /OAuth error:\s*([\s\S]+?)\s*(?:Press Enter|Sign in again)/i.exec(plainText(job.output));
       if (refused) {
         const reason = refused[1].replace(/\s+/g, ' ').trim().slice(0, 200);
-        this.fail(job, `Code refusé par Claude (${reason}). Recommencez la génération : nouveau lien, nouvelle connexion, puis collez le nouveau code (bouton « Copier le code »).`);
+        this.fail(job, msg('Code refusé par Claude ({reason}). Recommencez la génération : nouveau lien, nouvelle connexion, puis collez le nouveau code (bouton « Copier le code »).', { reason }));
       }
     }
   }
 
   submitCode(ownerId, code) {
     const job = this.active();
-    if (!job || job.ownerId !== ownerId) throw Object.assign(new Error('Aucune génération en cours.'), { status: 409 });
-    if (job.state !== 'waiting_code') throw Object.assign(new Error('Pas encore prêt : attendez le lien de connexion.'), { status: 409 });
+    if (!job || job.ownerId !== ownerId) throw Object.assign(new Error(msg('Aucune génération en cours.')), { status: 409 });
+    if (job.state !== 'waiting_code') throw Object.assign(new Error(msg('Pas encore prêt : attendez le lien de connexion.')), { status: 409 });
     const clean = String(code ?? '').trim();
     if (!/^[\x21-\x7e]{8,500}$/.test(clean)) {
-      throw Object.assign(new Error('Code invalide : copiez le code entier affiché après la connexion.'), { status: 400 });
+      throw Object.assign(new Error(msg('Code invalide : copiez le code entier affiché après la connexion.')), { status: 400 });
     }
     job.state = 'checking';
     job.output = '';
@@ -319,7 +328,11 @@ export class ClaudeTokenGenerator {
     job.enterTimer.unref?.();
     clearTimeout(job.codeTimer);
     job.codeTimer = setTimeout(
-      () => this.fail(job, `Pas de jeton reçu après le code. ${tail(job.output)}`.trim()),
+      () => {
+        const output = tail(job.output);
+        const said = output.trim() ? msg('Pas de jeton reçu après le code. {output}', { output }) : msg('Pas de jeton reçu après le code.');
+        this.fail(job, said.trim());
+      },
       this.codeTimeoutMs,
     );
     job.codeTimer.unref?.();
@@ -343,7 +356,7 @@ export class ClaudeTokenGenerator {
       this.stop(job, 'done');
       log.info(`Jeton Claude généré pour ${job.username}`);
     } catch (err) {
-      this.stop(job, 'error', `Jeton reçu mais non enregistré : ${err.message}`);
+      this.stop(job, 'error', msg('Jeton reçu mais non enregistré : {error}', { error: err.message }));
     }
   }
 
