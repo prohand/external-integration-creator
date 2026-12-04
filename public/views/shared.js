@@ -69,6 +69,24 @@ export function categoryLabel(key) {
   return CATEGORY_LABELS[key] ?? state.status?.categories.find((c) => c.key === key)?.label ?? key;
 }
 
+// Statuses of the community tracker (written in French there), and the one of the app.
+const STATUS_LABELS = {
+  Libre: t('Libre'),
+  'En cours (dépôt GitHub)': t('En cours (dépôt GitHub)'),
+  'Annoncée sur le forum': t('Annoncée sur le forum'),
+  'Publiée (store)': t('Publiée (store)'),
+  'Native Gladys': t('Native Gladys'),
+  'Hors store, inactive': t('Hors store, inactive'),
+  'Topic store posé, pas encore indexée': t('Topic store posé, pas encore indexée'),
+  'Archivée, dépréciée ou supprimée': t('Archivée, dépréciée ou supprimée'),
+  'Lancée depuis cette appli': t('Lancée depuis cette appli'),
+};
+
+/** A tracker status in the language of the page (an unknown one as it is). */
+export function statusLabel(status) {
+  return STATUS_LABELS[status] ?? status;
+}
+
 // --- shared bits for the next screens ---------------------------------------------
 
 function slugify(value) {

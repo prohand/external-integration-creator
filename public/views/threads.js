@@ -5,13 +5,14 @@
 import { api, ask, emptyState, errorBox, extLink, h, icon, loading, navId, notify, notifyError, pageHead, setView, statTiles } from '../ui.js';
 import { currentUser } from '../auth.js';
 import { fmtTime, normalize } from './shared.js';
+import { locale, t, tn } from '../i18n.js';
 
 // « Issues et PR »: open issues and pull requests of the integrations (GitHub search, kept 5 minutes on the server).
 // scope 'own' by default: my repositories, those in collaboration one choice away.
 const threads = { data: null, kind: 'all', search: '', bots: false, scope: 'own' };
 
 /** Waiting for an answer: a person's issue or pull request without any comment yet. */
-const threadUnanswered = (t) => !t.bot && t.comments === 0;
+const threadUnanswered = (th) => !th.bot && th.comments === 0;
 
 export async function loadThreads({ refresh = false } = {}) {
   threads.data = await api(`threads${refresh ? '?refresh=1' : ''}`);
@@ -27,9 +28,9 @@ export function resetThreads() {
 }
 
 /** In the chosen repositories (Les miens / En collaboration / Tous). */
-function threadInScope(t, scope = threads.scope) {
+function threadInScope(th, scope = threads.scope) {
   if (scope === 'all') return true;
-  const own = !threads.data?.owner || t.repo.split('/')[0].toLowerCase() === threads.data.owner.toLowerCase();
+  const own = !threads.data?.owner || th.repo.split('/')[0].toLowerCase() === threads.data.owner.toLowerCase();
   return scope === 'own' ? own : !own;
 }
 
@@ -37,56 +38,60 @@ function threadInScope(t, scope = threads.scope) {
 function renderThreadsBadge() {
   const badge = document.getElementById('threads-badge');
   if (!badge) return;
-  const n = threads.data ? threads.data.items.filter((t) => threadInScope(t) && threadUnanswered(t)).length : 0;
+  const n = threads.data ? threads.data.items.filter((th) => threadInScope(th) && threadUnanswered(th)).length : 0;
   badge.hidden = !n;
   badge.textContent = n > 99 ? '99+' : String(n);
-  badge.title = `${n} sans réponse`;
+  badge.title = t('{n} sans réponse', { n });
 }
 
 /** « il y a 3 j » */
 function timeAgo(iso) {
   if (!iso) return '';
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 3600) return `il y a ${Math.max(1, Math.round(s / 60))} min`;
-  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
-  if (s < 86400 * 60) return `il y a ${Math.round(s / 86400)} j`;
-  return `il y a ${Math.round(s / (86400 * 30))} mois`;
+  if (s < 3600) return t('il y a {n} min', { n: Math.max(1, Math.round(s / 60)) });
+  if (s < 86400) return t('il y a {n} h', { n: Math.round(s / 3600) });
+  if (s < 86400 * 60) return t('il y a {n} j', { n: Math.round(s / 86400) });
+  return t('il y a {n} mois', { n: Math.round(s / (86400 * 30)) });
 }
 
-function threadMatches(t, { ignoreKind = false } = {}) {
-  if (!threads.bots && t.bot) return false;
-  if (!threadInScope(t)) return false;
+function threadMatches(th, { ignoreKind = false } = {}) {
+  if (!threads.bots && th.bot) return false;
+  if (!threadInScope(th)) return false;
   if (!ignoreKind) {
-    if (threads.kind === 'issue' && t.kind !== 'issue') return false;
-    if (threads.kind === 'pr' && t.kind !== 'pr') return false;
-    if (threads.kind === 'unanswered' && !threadUnanswered(t)) return false;
+    if (threads.kind === 'issue' && th.kind !== 'issue') return false;
+    if (threads.kind === 'pr' && th.kind !== 'pr') return false;
+    if (threads.kind === 'unanswered' && !threadUnanswered(th)) return false;
   }
   const q = normalize(threads.search.trim());
-  return !q || [t.title, t.repo, t.displayName, t.author, ...t.labels.map((l) => l.name)].some((v) => normalize(v).includes(q));
+  return !q || [th.title, th.repo, th.displayName, th.author, ...th.labels.map((l) => l.name)].some((v) => normalize(v).includes(q));
 }
 
 /** « Demander à Claude »: an @claude comment on the issue or pull request (repositories with claude.yml). */
-function askCell(t) {
-  if (t.bot || !t.claude) return null;
-  if (t.asked) return h('span', { class: 'badge thread-asked', title: `Demandé à Claude le ${new Date(t.asked).toLocaleString('fr-FR')}` }, 'Demandé à Claude');
+function askCell(th) {
+  if (th.bot || !th.claude) return null;
+  if (th.asked) return h('span', { class: 'badge thread-asked', title: t('Demandé à Claude le {when}', { when: new Date(th.asked).toLocaleString(locale) }) }, t('Demandé à Claude'));
   if (currentUser()?.role === 'viewer') return null;
   return h('button', {
     class: 'button small thread-ask',
     type: 'button',
-    title: t.kind === 'pr'
-      ? 'Claude relit cette pull request et dit ce qui va et ce qui ne va pas (il ne la fusionne pas)'
-      : 'Claude répond à l’auteur ; pour un bug qu’il retrouve, il ouvre une pull request',
+    title: th.kind === 'pr'
+      ? t('Claude relit cette pull request et dit ce qui va et ce qui ne va pas (il ne la fusionne pas)')
+      : t('Claude répond à l’auteur ; pour un bug qu’il retrouve, il ouvre une pull request'),
     onclick: async (e) => {
       const button = e.currentTarget;
-      const what = t.kind === 'pr' ? 'relire cette pull request' : 'répondre à cette issue (et corriger si c’est un bug)';
-      if (!(await ask(`Demander à Claude de ${what} ?\n${t.repo}#${t.number} : ${t.title}\nUn commentaire « @claude … » y est posté avec votre jeton GitHub ; Claude travaille sur l’abonnement du dépôt.`, { ok: 'Demander à Claude' }))) return;
+      const question = th.kind === 'pr'
+        ? t('Demander à Claude de relire cette pull request ?')
+        : t('Demander à Claude de répondre à cette issue (et corriger si c’est un bug) ?');
+      const ref = t('{ref} : {title}', { ref: `${th.repo}#${th.number}`, title: th.title });
+      const how = t('Un commentaire « @claude … » y est posté avec votre jeton GitHub ; Claude travaille sur l’abonnement du dépôt.');
+      if (!(await ask(`${question}\n${ref}\n${how}`, { ok: t('Demander à Claude') }))) return;
       button.disabled = true;
       try {
-        const done = await api('threads/ask', { method: 'POST', body: { integrationId: t.integrationId, number: t.number } });
-        if (done.simulated) notify('Mode simulation : rien n’a été posté.', { tone: 'warn' });
+        const done = await api('threads/ask', { method: 'POST', body: { integrationId: th.integrationId, number: th.number } });
+        if (done.simulated) notify(t('Mode simulation : rien n’a été posté.'), { tone: 'warn' });
         else {
-          t.asked = done.at;
-          notify('Demande envoyée à Claude : sa réponse arrivera sur GitHub.', { tone: 'ok' });
+          th.asked = done.at;
+          notify(t('Demande envoyée à Claude : sa réponse arrivera sur GitHub.'), { tone: 'ok' });
         }
         renderThreadsList();
       } catch (err) {
@@ -94,49 +99,49 @@ function askCell(t) {
         button.disabled = false;
       }
     },
-  }, 'Demander à Claude');
+  }, t('Demander à Claude'));
 }
 
-function threadRow(t) {
-  const kindLabel = t.kind === 'pr' ? (t.draft ? 'PR brouillon' : 'Pull request') : 'Issue';
+function threadRow(th) {
+  const kindLabel = th.kind === 'pr' ? (th.draft ? t('PR brouillon') : t('Pull request')) : t('Issue');
   return h(
     'li',
-    { class: `thread${threadUnanswered(t) ? ' is-unanswered' : ''}` },
-    h('span', { class: `thread-kind thread-${t.kind}${t.draft ? ' is-draft' : ''}`, title: kindLabel }, t.kind === 'pr' ? 'PR' : 'Issue'),
+    { class: `thread${threadUnanswered(th) ? ' is-unanswered' : ''}` },
+    h('span', { class: `thread-kind thread-${th.kind}${th.draft ? ' is-draft' : ''}`, title: kindLabel }, th.kind === 'pr' ? 'PR' : t('Issue')),
     h(
       'div',
       { class: 'thread-main' },
       h('div', { class: 'thread-title' },
-        extLink(t.url, t.title),
-        ...t.labels.map((l) => {
+        extLink(th.url, th.title),
+        ...th.labels.map((l) => {
           const badge = h('span', { class: 'badge thread-label' }, l.name);
           if (l.color) badge.style.setProperty('--label', `#${l.color}`); // CSSOM: allowed by the CSP (no style attribute)
           return badge;
         })),
       h('div', { class: 'thread-meta muted small' },
-        h('a', { href: `#/suivi/${t.integrationId}` }, t.displayName),
-        ` · ${t.repo}#${t.number} · ${t.author}${t.bot ? ' (robot)' : ''} · ${timeAgo(t.updatedAt)}`),
+        h('a', { href: `#/suivi/${th.integrationId}` }, th.displayName),
+        ` · ${th.repo}#${th.number} · ${th.author}${th.bot ? ` ${t('(robot)')}` : ''} · ${timeAgo(th.updatedAt)}`),
     ),
-    askCell(t),
-    h('span', { class: `thread-comments${t.comments ? '' : ' is-zero'}`, title: `${t.comments} commentaire${t.comments > 1 ? 's' : ''}` },
-      icon('message', 14), String(t.comments)),
+    askCell(th),
+    h('span', { class: `thread-comments${th.comments ? '' : ' is-zero'}`, title: tn(th.comments, '{n} commentaire', '{n} commentaires') },
+      icon('message', 14), String(th.comments)),
   );
 }
 
 function renderThreadsList() {
   const host = document.getElementById('threads-list');
   if (!host || !threads.data) return;
-  const base = threads.data.items.filter((t) => threadMatches(t, { ignoreKind: true }));
+  const base = threads.data.items.filter((th) => threadMatches(th, { ignoreKind: true }));
   const counts = {
     all: base.length,
-    issue: base.filter((t) => t.kind === 'issue').length,
-    pr: base.filter((t) => t.kind === 'pr').length,
+    issue: base.filter((th) => th.kind === 'issue').length,
+    pr: base.filter((th) => th.kind === 'pr').length,
     unanswered: base.filter(threadUnanswered).length,
   };
   const tabs = document.getElementById('threads-tabs');
   if (tabs) {
     tabs.replaceChildren(
-      ...[['all', 'Tout'], ['issue', 'Issues'], ['pr', 'Pull requests'], ['unanswered', 'Sans réponse']].map(([key, label]) =>
+      ...[['all', t('Tout')], ['issue', t('Issues')], ['pr', t('Pull requests')], ['unanswered', t('Sans réponse')]].map(([key, label]) =>
         h('button', {
           type: 'button',
           class: 'seg-item',
@@ -149,11 +154,11 @@ function renderThreadsList() {
       ),
     );
   }
-  const shown = threads.data.items.filter((t) => threadMatches(t));
+  const shown = threads.data.items.filter((th) => threadMatches(th));
   host.replaceChildren(
     shown.length
       ? h('ul', { class: 'threads' }, shown.map(threadRow))
-      : emptyState('inbox', 'Rien à afficher', threads.data.items.length ? 'Aucune issue ni pull request avec ces filtres.' : 'Aucune issue ni pull request ouverte sur vos intégrations.'),
+      : emptyState('inbox', t('Rien à afficher'), threads.data.items.length ? t('Aucune issue ni pull request avec ces filtres.') : t('Aucune issue ni pull request ouverte sur vos intégrations.')),
   );
 }
 
@@ -177,16 +182,16 @@ export async function showThreads() {
       },
     },
     icon('refresh'),
-    'Actualiser',
+    t('Actualiser'),
   );
   const head = () =>
     pageHead({
-      title: 'Issues et pull requests',
-      intro: 'Les issues et pull requests ouvertes de vos intégrations (vos dépôts et ceux en collaboration). Lues avec la recherche GitHub, qui a son propre quota : la limite de 5 000 appels par heure n’est pas entamée.',
+      title: t('Issues et pull requests'),
+      intro: t('Les issues et pull requests ouvertes de vos intégrations (vos dépôts et ceux en collaboration). Lues avec la recherche GitHub, qui a son propre quota : la limite de 5 000 appels par heure n’est pas entamée.'),
       actions: [refresh],
     });
   if (!threads.data) {
-    setView(head(), loading('Lecture des issues et pull requests…'));
+    setView(head(), loading(t('Lecture des issues et pull requests…')));
     try {
       await loadThreads();
     } catch (err) {
@@ -196,12 +201,12 @@ export async function showThreads() {
     if (nav !== navId()) return; // another page opened meanwhile
   }
   const d = threads.data;
-  const scoped = d.items.filter((t) => threadInScope(t));
-  const people = scoped.filter((t) => !t.bot);
+  const scoped = d.items.filter((th) => threadInScope(th));
+  const people = scoped.filter((th) => !th.bot);
   const search = h('input', {
     type: 'search',
-    placeholder: 'Rechercher (titre, dépôt, auteur, étiquette…)',
-    'aria-label': 'Rechercher',
+    placeholder: t('Rechercher (titre, dépôt, auteur, étiquette…)'),
+    'aria-label': t('Rechercher'),
     value: threads.search,
     oninput: (e) => {
       threads.search = e.target.value;
@@ -215,30 +220,32 @@ export async function showThreads() {
     head(),
     d.warning ? h('div', { class: 'alert alert-warn' }, d.warning) : null,
     statTiles([
-      { label: 'Issues ouvertes', value: String(people.filter((t) => t.kind === 'issue').length) },
-      { label: 'Pull requests ouvertes', value: String(people.filter((t) => t.kind === 'pr').length) },
-      { label: 'Sans réponse', value: String(scoped.filter(threadUnanswered).length), tone: scoped.some(threadUnanswered) ? 'warn' : 'ok' },
-      { label: 'Robots (Dependabot…)', value: String(scoped.length - people.length) },
+      { label: t('Issues ouvertes'), value: String(people.filter((th) => th.kind === 'issue').length) },
+      { label: t('Pull requests ouvertes'), value: String(people.filter((th) => th.kind === 'pr').length) },
+      { label: t('Sans réponse'), value: String(scoped.filter(threadUnanswered).length), tone: scoped.some(threadUnanswered) ? 'warn' : 'ok' },
+      { label: t('Robots (Dependabot…)'), value: String(scoped.length - people.length) },
     ]),
     h('div', { class: 'toolbar threads-toolbar' },
-      h('div', { id: 'threads-tabs', class: 'seg', role: 'group', 'aria-label': 'Type' }),
+      h('div', { id: 'threads-tabs', class: 'seg', role: 'group', 'aria-label': t('Type') }),
       search,
       h('select', {
-        'aria-label': 'Dépôts',
+        'aria-label': t('Dépôts'),
         onchange: (e) => {
           threads.scope = e.target.value;
           renderThreadsBadge();
           showThreads(); // the tiles follow the chosen repositories too
         },
-      }, [['own', 'Les miens'], ['shared', 'En collaboration'], ['all', 'Tous les dépôts']].map(([v, text]) =>
+      }, [['own', t('Les miens')], ['shared', t('En collaboration')], ['all', t('Tous les dépôts')]].map(([v, text]) =>
         h('option', { value: v, selected: v === threads.scope }, text))),
-      select(threads.bots ? 'show' : 'hide', [['hide', 'Robots masqués'], ['show', 'Robots affichés']], (v) => { threads.bots = v === 'show'; }, 'Robots'),
+      select(threads.bots ? 'show' : 'hide', [['hide', t('Robots masqués')], ['show', t('Robots affichés')]], (v) => { threads.bots = v === 'show'; }, t('Robots')),
     ),
     h('div', { id: 'threads-list', class: 'threads-box' }),
     h('p', { class: 'muted small' },
-      `Lu à ${fmtTime(d.fetchedAt)} (gardé 5 minutes).`,
-      d.partial ? ' Liste partielle : GitHub limite la recherche à 300 résultats par compte.' : '',
-      d.hiddenTracking ? ` ${d.hiddenTracking} issue${d.hiddenTracking > 1 ? 's' : ''} de suivi de l’appli (demandes à Claude) non affichée${d.hiddenTracking > 1 ? 's' : ''}.` : ''),
+      t('Lu à {time} (gardé 5 minutes).', { time: fmtTime(d.fetchedAt) }),
+      d.partial ? ` ${t('Liste partielle : GitHub limite la recherche à 300 résultats par compte.')}` : '',
+      d.hiddenTracking
+        ? ` ${tn(d.hiddenTracking, '{n} issue de suivi de l’appli (demandes à Claude) non affichée.', '{n} issues de suivi de l’appli (demandes à Claude) non affichées.')}`
+        : ''),
   );
   renderThreadsList();
 }

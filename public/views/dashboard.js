@@ -4,7 +4,7 @@
 
 import { locale, t, tn } from '../i18n.js';
 import { api, ask, errorBox, extLink, formatDate, h, navId, notify, notifyError, pageHead, setView } from '../ui.js';
-import { BATCH_MAX, categoryLabel, defaultRepoName, normalize, state, writePref } from './shared.js';
+import { BATCH_MAX, categoryLabel, defaultRepoName, normalize, state, statusLabel, writePref } from './shared.js';
 
 // --- dashboard -----------------------------------------------------------------
 
@@ -101,12 +101,12 @@ function renderCard(item, column) {
       h(
         'span',
         { class: `badge status${item.unknownStatus ? ' badge-warn' : ''}`, title: item.unknownStatus ? t('Statut inconnu de l’appli') : null },
-        item.status,
+        statusLabel(item.status),
       ),
       hidden ? h('span', { class: 'badge badge-warn' }, t('Masquée')) : null,
       item.reservedLocally ? h('span', { class: 'badge badge-info' }, t('Réservée ici')) : null,
       item.similar
-        ? h('span', { class: 'badge badge-warn', title: t('Même marque que « {name} » ({status})', { name: item.similar.name, status: item.similar.status }) }, t('Doublon possible'))
+        ? h('span', { class: 'badge badge-warn', title: t('Même marque que « {name} » ({status})', { name: item.similar.name, status: statusLabel(item.similar.status) }) }, t('Doublon possible'))
         : null,
       (item.categories ?? []).map((c) => h('span', { class: 'badge badge-cat' }, categoryLabel(c))),
       item.noHardware ? h('span', { class: 'badge' }, t('Sans matériel')) : null,

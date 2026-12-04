@@ -244,4 +244,12 @@ export default {
   'Ce que l’appli a vu, sans appel en plus. Le pourcentage utilisé (5 h, semaine) n’est pas lisible avec un jeton « claude setup-token ».':
     'What the app has seen, with no extra call. The percentage used (5 h, week) cannot be read with a “claude setup-token” token.',
   'Quotas GitHub et abonnements Claude': 'GitHub quotas and Claude subscriptions',
+  'En cours (dépôt GitHub)': 'In progress (GitHub repository)',
+  'Annoncée sur le forum': 'Announced on the forum',
+  'Publiée (store)': 'Published (store)',
+  'Native Gladys': 'Built into Gladys',
+  'Hors store, inactive': 'Outside the store, inactive',
+  'Topic store posé, pas encore indexée': 'Store topic set, not indexed yet',
+  'Archivée, dépréciée ou supprimée': 'Archived, deprecated or deleted',
+  'Lancée depuis cette appli': 'Launched from this app',
 };

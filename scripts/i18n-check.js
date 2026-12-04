@@ -51,9 +51,9 @@ export function tokenize(src) {
   const tokens = [];
   let i = 0;
   let line = 1;
-  const last = () => tokens.findLast((tk) => !tk.inner) ?? null;
-  const regexAllowed = () => {
-    const prev = last();
+  // `out`: the tokens of the code being read (the file, or one ${…} of a template)
+  const regexAllowed = (out) => {
+    const prev = out.findLast((tk) => !tk.inner) ?? null;
     if (!prev) return true;
     if (prev.type === 'punct') return !/^[)\]]$/.test(prev.value);
     if (prev.type === 'word') return REGEX_AFTER_WORDS.has(prev.value);
@@ -115,7 +115,7 @@ export function tokenize(src) {
         out.push({ type: 'str', value: unescape(src.slice(i + 1, j)), line: startLine });
         i = j + 1;
       } else if (c === '`') readTemplate(out);
-      else if (c === '/' && regexAllowed()) {
+      else if (c === '/' && regexAllowed(out)) {
         let j = i + 1;
         let inClass = false;
         while (j < src.length && (inClass || src[j] !== '/')) {

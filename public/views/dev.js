@@ -6,6 +6,7 @@
 import { api, emptyState, errorBox, extLink, formatDate, h, keepFocus, loading, navId, notify, notifyError, setView } from '../ui.js';
 import { fmtTime } from './shared.js';
 import { serviceProblem } from './services.js';
+import { locale, t, tn, tParts } from '../i18n.js';
 import { follow, renderFollow } from './follow.js';
 
 // --- "Développement" tab ---------------------------------------------------------------
@@ -29,8 +30,8 @@ function showLost() {
   if (!lostStreams.size) return;
   lostClosed = closed;
   lostNotice = closed
-    ? notify('Connexion en direct perdue.', { tone: 'warn', sticky: true, action: { label: 'Actualiser', onclick: () => refreshFollow() } })
-    : notify('Connexion en direct perdue, reconnexion…', { tone: 'warn', sticky: true });
+    ? notify(t('Connexion en direct perdue.'), { tone: 'warn', sticky: true, action: { label: t('Actualiser'), onclick: () => refreshFollow() } })
+    : notify(t('Connexion en direct perdue, reconnexion…'), { tone: 'warn', sticky: true });
 }
 
 function watchStream(source) {
@@ -68,42 +69,44 @@ export function closeStream() {
 }
 
 const QUICK_MESSAGES = [
-  'Explique ce que tu fais',
-  'Ajoute des tests',
-  'Fais plus simple',
-  'Arrête-toi là et ouvre la PR',
+  // Posted to the issue for Claude, in the language of the person (Claude reads both).
+  t('Explique ce que tu fais'),
+  t('Ajoute des tests'),
+  t('Fais plus simple'),
+  t('Arrête-toi là et ouvre la PR'),
 ];
 
 const RUN_LABELS = {
-  queued: 'En attente',
-  in_progress: 'En cours',
-  completed: 'Terminée',
-  requested: 'Demandée',
-  waiting: 'En attente',
-  none: 'Pas encore lancée',
+  queued: t('En attente'),
+  in_progress: t('En cours'),
+  completed: t('Terminée'),
+  requested: t('Demandée'),
+  waiting: t('En attente'),
+  none: t('Pas encore lancée'),
 };
 
 const CONCLUSIONS = {
-  failure: 'Échec',
-  cancelled: 'Annulée',
-  timed_out: 'Délai dépassé',
-  action_required: 'Action requise',
-  startup_failure: 'Échec au démarrage',
-  skipped: 'Sautée',
-  neutral: 'Neutre',
+  failure: t('Échec'),
+  cancelled: t('Annulée'),
+  timed_out: t('Délai dépassé'),
+  action_required: t('Action requise'),
+  startup_failure: t('Échec au démarrage'),
+  skipped: t('Sautée'),
+  neutral: t('Neutre'),
 };
 
 function fmtDuration(ms) {
   if (ms === null || ms === undefined) return '';
   const s = Math.round(ms / 1000);
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+  const min = Math.floor(s / 60);
+  return s < 60 ? `${s} s` : `${min} min ${String(s % 60).padStart(2, '0')} s`;
 }
 
 function runBadge(run) {
-  if (!run) return h('span', { class: 'badge' }, 'Aucune');
+  if (!run) return h('span', { class: 'badge' }, t('Aucune'));
   if (run.status !== 'completed') return h('span', { class: 'badge st st-running' }, RUN_LABELS[run.status] ?? run.status);
   const ok = run.conclusion === 'success';
-  return h('span', { class: `badge st ${ok ? 'st-done' : 'st-error'}` }, ok ? 'Réussie' : (CONCLUSIONS[run.conclusion] ?? run.conclusion));
+  return h('span', { class: `badge st ${ok ? 'st-done' : 'st-error'}` }, ok ? t('Réussie') : (CONCLUSIONS[run.conclusion] ?? run.conclusion));
 }
 
 function card(title, ...children) {
@@ -114,7 +117,7 @@ async function devAction(path, body, button) {
   if (button) button.disabled = true;
   try {
     const res = await api(`launches/${follow.integ.id}/dev/${path}`, { method: 'POST', body });
-    if (res.simulated) notify('Mode simulation (DRY_RUN) : rien n’a été envoyé.', { tone: 'warn' });
+    if (res.simulated) notify(t('Mode simulation (DRY_RUN) : rien n’a été envoyé.'), { tone: 'warn' });
     return res;
   } catch (err) {
     notifyError(err.message);
@@ -127,7 +130,7 @@ async function devAction(path, body, button) {
 /** Message box: created once, so a draft survives the live refreshes. */
 function composeCard() {
   if (follow.compose) return follow.compose;
-  const text = h('textarea', { rows: 3, placeholder: 'Votre message à Claude (posté dans l’issue avec @claude)', 'aria-label': 'Message à Claude' });
+  const text = h('textarea', { rows: 3, placeholder: t('Votre message à Claude (posté dans l’issue avec @claude)'), 'aria-label': t('Message à Claude') });
   const send = h(
     'button',
     {
@@ -138,15 +141,15 @@ function composeCard() {
         const res = await devAction('message', { text: text.value }, e.currentTarget);
         if (res && !res.simulated) {
           text.value = '';
-          sent.textContent = 'Message posté. Claude démarre dans quelques secondes.';
+          sent.textContent = t('Message posté. Claude démarre dans quelques secondes.');
         }
       },
     },
-    'Envoyer',
+    t('Envoyer'),
   );
   const sent = h('p', { class: 'small muted' });
   follow.compose = card(
-    'Écrire à Claude',
+    t('Écrire à Claude'),
     h(
       'div',
       { class: 'quick' },
@@ -174,29 +177,29 @@ function composeCard() {
 
 // What the automatic end of development did last, and why it waits (Réglages → « Fin du développement »).
 const AUTOPILOT_TEXT = {
-  'claude-working': 'Claude travaille : la pull request sera ouverte, puis fusionnée, quand il aura fini.',
-  'claude-resumed': 'Claude s’était arrêté avant la fin : il a été relancé.',
-  'claude-resume-sent': 'Claude a été relancé : en attente de sa nouvelle exécution.',
-  'claude-stopped': 'Claude s’est arrêté sur une erreur, ou après 3 relances automatiques : il n’est plus relancé tout seul. Voyez son exécution, puis « Relancer Claude » (ou plus de tours dans Réglages). Rien n’est fusionné.',
-  'claude-limit': 'Limite de l’abonnement Claude : relance automatique après la remise à zéro.',
-  'pr-opened': 'Pull request de Claude ouverte, la CI va tourner.',
-  'ci-requested': 'CI lancée sur la pull request de Claude.',
-  'ci-running': 'CI en cours : la pull request sera fusionnée dès qu’elle sera verte.',
-  'fix-asked': 'CI en échec : correction demandée à Claude.',
-  'ci-failed': 'CI en échec, corrections déjà demandées à Claude : à vous de voir. Rien n’est fusionné.',
-  merged: 'CI verte : pull request fusionnée, publication lancée.',
-  publish: 'Pull request fusionnée : publication lancée.',
-  'already-published': 'Publication déjà lancée pour cette pull request.',
-  'wait-merge': 'En attente de votre fusion de la pull request (mode « publication dès la fusion »).',
-  nothing: 'Rien à faire pour l’instant : pas encore de branche ni de pull request de Claude.',
-  off: 'Fin du développement manuelle (Réglages).',
+  'claude-working': t('Claude travaille : la pull request sera ouverte, puis fusionnée, quand il aura fini.'),
+  'claude-resumed': t('Claude s’était arrêté avant la fin : il a été relancé.'),
+  'claude-resume-sent': t('Claude a été relancé : en attente de sa nouvelle exécution.'),
+  'claude-stopped': t('Claude s’est arrêté sur une erreur, ou après 3 relances automatiques : il n’est plus relancé tout seul. Voyez son exécution, puis « Relancer Claude » (ou plus de tours dans Réglages). Rien n’est fusionné.'),
+  'claude-limit': t('Limite de l’abonnement Claude : relance automatique après la remise à zéro.'),
+  'pr-opened': t('Pull request de Claude ouverte, la CI va tourner.'),
+  'ci-requested': t('CI lancée sur la pull request de Claude.'),
+  'ci-running': t('CI en cours : la pull request sera fusionnée dès qu’elle sera verte.'),
+  'fix-asked': t('CI en échec : correction demandée à Claude.'),
+  'ci-failed': t('CI en échec, corrections déjà demandées à Claude : à vous de voir. Rien n’est fusionné.'),
+  merged: t('CI verte : pull request fusionnée, publication lancée.'),
+  publish: t('Pull request fusionnée : publication lancée.'),
+  'already-published': t('Publication déjà lancée pour cette pull request.'),
+  'wait-merge': t('En attente de votre fusion de la pull request (mode « publication dès la fusion »).'),
+  nothing: t('Rien à faire pour l’instant : pas encore de branche ni de pull request de Claude.'),
+  off: t('Fin du développement manuelle (Réglages).'),
 };
 
 const REQUEST_NAMES = {
-  scene_triggers: 'déclencheurs',
-  scene_actions: 'actions de scène',
-  widgets: 'widgets',
-  translations: 'langues DE/ES',
+  scene_triggers: t('déclencheurs'),
+  scene_actions: t('actions de scène'),
+  widgets: t('widgets'),
+  translations: t('langues DE/ES'),
 };
 
 /** « Demander à Claude » sent from « Mes intégrations »: where it stands (Développement tab). */
@@ -205,30 +208,32 @@ function featuresRequestLine(integ) {
   const queued = integ?.featuresQueued;
   if (!request && !queued) return '';
   if (queued) {
-    return h('p', { class: 'alert alert-info small' }, h('strong', {}, 'Demande à Claude : '),
-      `en file d’attente depuis ${formatDate(queued.at)} (une à la fois par abonnement Claude).`);
+    return h('p', { class: 'alert alert-info small' }, h('strong', {}, `${t('Demande à Claude :')} `),
+      t('en file d’attente depuis {date} (une à la fois par abonnement Claude).', { date: formatDate(queued.at) }));
   }
   const published = integ.release?.at && integ.release.at > request.at;
   const what = (request.missing ?? []).map((k) => REQUEST_NAMES[k] ?? k).join(', ');
   const last = integ.featuresFinish?.last;
   const state = published
-    ? `nouvelle version v${integ.release.version} publiée.`
+    ? t('nouvelle version v{version} publiée.', { version: integ.release.version })
     : last
-      ? `${last.text ?? last.outcome}${integ.featuresFinish.follow ? ' Suivi automatique toutes les 10 minutes.' : ''} (vérifié à ${fmtTime(last.at)})`
+      ? `${last.text ?? last.outcome}${integ.featuresFinish.follow ? ` ${t('Suivi automatique toutes les 10 minutes.')}` : ''} ${t('(vérifié à {time})', { time: fmtTime(last.at) })}`
       : integ.release
-        ? 'en attente de Claude. « Terminer » dans « Mes intégrations » ouvre sa pull request, fusionne et publie.'
-        : 'en attente de Claude.';
+        ? t('en attente de Claude. « Terminer » dans « Mes intégrations » ouvre sa pull request, fusionne et publie.')
+        : t('en attente de Claude.');
   return h('p', { class: `alert ${last?.outcome === 'error' || last?.outcome === 'claude-stopped' ? 'alert-warn' : 'alert-info'} small` },
-    h('strong', {}, `Demande à Claude du ${formatDate(request.at)}${what ? ` (${what})` : ''} : `),
+    h('strong', {}, `${what
+      ? t('Demande à Claude du {date} ({what}) :', { date: formatDate(request.at), what })
+      : t('Demande à Claude du {date} :', { date: formatDate(request.at) })} `),
     state,
-    request.url ? h('span', {}, ' ', extLink(request.url, 'voir le message')) : null);
+    request.url ? h('span', {}, ' ', extLink(request.url, t('voir le message'))) : null);
 }
 
 function autopilotLine(last) {
   if (!last) return '';
-  const text = last.outcome === 'error' ? `Erreur : ${last.message}` : AUTOPILOT_TEXT[last.outcome] ?? last.outcome;
+  const text = last.outcome === 'error' ? t('Erreur : {message}', { message: last.message }) : AUTOPILOT_TEXT[last.outcome] ?? last.outcome;
   return h('p', { class: `alert ${last.outcome === 'error' ? 'alert-error' : 'alert-info'} small` },
-    h('strong', {}, 'Fin automatique : '), text, h('span', { class: 'muted' }, ` (vérifié à ${fmtTime(last.at)}, toutes les 5 minutes)`));
+    h('strong', {}, `${t('Fin automatique :')} `), text, h('span', { class: 'muted' }, ` ${t('(vérifié à {time}, toutes les 5 minutes)', { time: fmtTime(last.at) })}`));
 }
 
 export function renderDev() {
@@ -236,12 +241,12 @@ export function renderDev() {
   const el = follow.devEl;
   const snap = follow.dev;
   if (!snap) {
-    el.replaceChildren(follow.devError ? errorBox(follow.devError) : loading('Lecture de GitHub…'));
+    el.replaceChildren(follow.devError ? errorBox(follow.devError) : loading(t('Lecture de GitHub…')));
     return el;
   }
   if (snap.simulated) {
     el.replaceChildren(
-      emptyState('flask', 'Rien à suivre en simulation', 'Aucun dépôt n’a été créé : il n’y a pas de développement réel. Faites un vrai lancement pour suivre Claude ici.'),
+      emptyState('flask', t('Rien à suivre en simulation'), t('Aucun dépôt n’a été créé : il n’y a pas de développement réel. Faites un vrai lancement pour suivre Claude ici.')),
     );
     return el;
   }
@@ -250,14 +255,15 @@ export function renderDev() {
     h(
       'div',
       { class: `alert ${a.kind === 'limit' || a.kind === 'max-turns' ? 'alert-warn' : 'alert-error'} dev-alert` },
-      h('strong', {}, a.kind === 'limit' ? 'Limite d’abonnement' : a.kind === 'tests' ? 'Tests en échec' : a.kind === 'max-turns' ? 'Limite de tours atteinte' : 'Claude s’est arrêté'),
+      h('strong', {}, a.kind === 'limit' ? t('Limite d’abonnement') : a.kind === 'tests' ? t('Tests en échec') : a.kind === 'max-turns' ? t('Limite de tours atteinte') : t('Claude s’est arrêté')),
       ' ',
       a.message,
       ' ',
-      a.url ? extLink(a.url, 'Voir l’exécution') : null,
+      a.url ? extLink(a.url, t('Voir l’exécution')) : null,
       // An incident on Claude (or GitHub Actions) can be the cause: relaunching now may stop again.
       ...[serviceProblem('claude'), serviceProblem('github')].filter(Boolean).map((p) =>
-        h('p', { class: 'small' }, h('strong', {}, `Incident ${p.name} en cours`), ` (${p.details || p.text}) : c’est peut-être la cause, attendez sa fin avant de relancer. `, extLink(p.url, 'Page d’état'))),
+        h('p', { class: 'small' }, h('strong', {}, t('Incident {name} en cours', { name: p.name })),
+          ` ${t('({details}) : c’est peut-être la cause, attendez sa fin avant de relancer.', { details: p.details || p.text })} `, extLink(p.url, t('Page d’état')))),
       snap.claudeEnabled && snap.issue
         ? h(
             'div',
@@ -267,10 +273,10 @@ export function renderDev() {
               {
                 class: 'button button-primary small',
                 type: 'button',
-                title: a.kind === 'limit' ? 'À utiliser une fois la limite levée' : null,
+                title: a.kind === 'limit' ? t('À utiliser une fois la limite levée') : null,
                 onclick: (e) => devAction('retry', {}, e.currentTarget),
               },
-              'Relancer Claude',
+              t('Relancer Claude'),
             ),
           )
         : null,
@@ -279,18 +285,18 @@ export function renderDev() {
 
   const plan = snap.plan
     ? card(
-        'Plan de Claude',
+        t('Plan de Claude'),
         h(
           'p',
           {},
           h('span', { class: `badge st ${snap.plan.state === 'finished' ? 'st-done' : snap.plan.state === 'error' ? 'st-error' : 'st-running'}` },
-            snap.plan.state === 'finished' ? 'Terminé' : snap.plan.state === 'error' ? 'Erreur' : 'En cours'),
-          snap.plan.total ? ` ${snap.plan.done} / ${snap.plan.total} fait` : '',
+            snap.plan.state === 'finished' ? t('Terminé') : snap.plan.state === 'error' ? t('Erreur') : t('En cours')),
+          snap.plan.total ? ` ${t('{done} / {total} fait', { done: snap.plan.done, total: snap.plan.total })}` : '',
           ' · ',
-          extLink(snap.plan.url, 'voir le commentaire'),
+          extLink(snap.plan.url, t('voir le commentaire')),
         ),
         snap.plan.total
-          ? h('progress', { max: snap.plan.total, value: snap.plan.done, 'aria-label': 'Avancement du plan' })
+          ? h('progress', { max: snap.plan.total, value: snap.plan.done, 'aria-label': t('Avancement du plan') })
           : null,
         h(
           'ul',
@@ -301,22 +307,22 @@ export function renderDev() {
         ),
       )
     : card(
-        'Plan de Claude',
+        t('Plan de Claude'),
         h(
           'p',
           { class: 'muted' },
           snap.claudeEnabled
-            ? 'Pas encore de plan : Claude publie son commentaire de suivi dans l’issue au démarrage.'
-            : 'Claude n’est pas activé pour cette intégration (pas de jeton Claude au lancement).',
+            ? t('Pas encore de plan : Claude publie son commentaire de suivi dans l’issue au démarrage.')
+            : t('Claude n’est pas activé pour cette intégration (pas de jeton Claude au lancement).'),
         ),
       );
 
   const run = snap.claudeRun;
   const runCard = card(
-    'Exécution de Claude',
+    t('Exécution de Claude'),
     run
       ? [
-          h('p', {}, runBadge(run), ` ${fmtDuration(run.durationMs)} · `, extLink(run.url, 'voir sur GitHub')),
+          h('p', {}, runBadge(run), ` ${fmtDuration(run.durationMs)} · `, extLink(run.url, t('voir sur GitHub'))),
           h(
             'ul',
             { class: 'checks' },
@@ -330,7 +336,7 @@ export function renderDev() {
             ),
           ),
         ]
-      : h('p', { class: 'muted' }, 'Aucune exécution de claude.yml pour l’instant.'),
+      : h('p', { class: 'muted' }, t('Aucune exécution de claude.yml pour l’instant.')),
   );
 
   const pr = snap.pr;
@@ -339,35 +345,35 @@ export function renderDev() {
     ? h(
         'p',
         {},
-        'CI : ',
+        `${t('CI :')} `,
         ci.status === 'none'
-          ? h('span', { class: 'badge' }, 'pas encore lancée')
+          ? h('span', { class: 'badge' }, t('pas encore lancée'))
           : ci.status === 'requested'
-            ? h('span', { class: 'badge st st-running' }, 'demandée')
+            ? h('span', { class: 'badge st st-running' }, t('demandée'))
             : runBadge(ci),
-        ci.url ? [' ', extLink(ci.url, 'détail')] : null,
+        ci.url ? [' ', extLink(ci.url, t('détail'))] : null,
       )
     : null;
   const prCard = card(
-    'Pull request',
+    t('Pull request'),
     pr
       ? [
-          h('p', {}, h('strong', {}, `#${pr.number} `), pr.title, ' ', h('span', { class: `badge st ${pr.state === 'merged' ? 'st-done' : pr.state === 'open' ? 'st-running' : ''}` }, pr.state === 'merged' ? 'fusionnée' : pr.state === 'open' ? (pr.draft ? 'brouillon' : 'ouverte') : 'fermée')),
+          h('p', {}, h('strong', {}, `#${pr.number} `), pr.title, ' ', h('span', { class: `badge st ${pr.state === 'merged' ? 'st-done' : pr.state === 'open' ? 'st-running' : ''}` }, pr.state === 'merged' ? t('fusionnée') : pr.state === 'open' ? (pr.draft ? t('brouillon') : t('ouverte')) : t('fermée'))),
           ciLine,
-          h('p', { class: 'links' }, extLink(pr.url, 'Ouvrir la PR'), extLink(pr.diffUrl, 'Voir le diff')),
+          h('p', { class: 'links' }, extLink(pr.url, t('Ouvrir la PR')), extLink(pr.diffUrl, t('Voir le diff'))),
         ]
       : [
-          h('p', { class: 'muted' }, snap.branch ? 'Pas encore de pull request pour cette branche.' : 'Pas encore de branche de travail.'),
+          h('p', { class: 'muted' }, snap.branch ? t('Pas encore de pull request pour cette branche.') : t('Pas encore de branche de travail.')),
           ciLine,
           snap.branch
-            ? h('button', { class: 'button small', type: 'button', onclick: (e) => devAction('pr', {}, e.currentTarget) }, 'Ouvrir la PR')
+            ? h('button', { class: 'button small', type: 'button', onclick: (e) => devAction('pr', {}, e.currentTarget) }, t('Ouvrir la PR'))
             : null,
         ],
   );
 
   const commitsCard = card(
-    'Commits et fichiers',
-    snap.branch ? h('p', { class: 'small' }, 'Branche ', h('code', {}, snap.branch)) : null,
+    t('Commits et fichiers'),
+    snap.branch ? h('p', { class: 'small' }, tParts('Branche {branch}', { branch: h('code', {}, snap.branch) })) : null,
     snap.commits.length
       ? h(
           'ul',
@@ -376,10 +382,10 @@ export function renderDev() {
             h('li', {}, extLink(c.url, h('code', {}, c.short)), ` ${c.message} `, h('span', { class: 'muted small' }, c.date ? formatDate(c.date) : '')),
           ),
         )
-      : h('p', { class: 'muted' }, 'Aucun commit sur une branche de travail.'),
+      : h('p', { class: 'muted' }, t('Aucun commit sur une branche de travail.')),
     snap.files.length
       ? [
-          h('p', { class: 'small' }, `${snap.files.length} fichier${snap.files.length > 1 ? 's' : ''} · `, h('span', { class: 'plus' }, `+${snap.totals.additions}`), ' ', h('span', { class: 'minus' }, `−${snap.totals.deletions}`)),
+          h('p', { class: 'small' }, `${tn(snap.files.length, '{n} fichier', '{n} fichiers')} · `, h('span', { class: 'plus' }, `+${snap.totals.additions}`), ' ', h('span', { class: 'minus' }, `−${snap.totals.deletions}`)),
           h(
             'ul',
             { class: 'files-list' },
@@ -392,7 +398,7 @@ export function renderDev() {
   );
 
   const activityCard = card(
-    'Fil d’activité',
+    t('Fil d’activité'),
     snap.activity.length
       ? h(
           'ul',
@@ -407,7 +413,7 @@ export function renderDev() {
             ),
           ),
         )
-      : h('p', { class: 'muted' }, 'Rien pour l’instant.'),
+      : h('p', { class: 'muted' }, t('Rien pour l’instant.')),
   );
 
   // The message box is moved, not rebuilt: a message being typed keeps its focus and caret.
@@ -415,16 +421,20 @@ export function renderDev() {
     ...alerts,
     autopilotLine(follow.integ?.autopilot?.last),
     featuresRequestLine(follow.integ),
-    ...(follow.devError ? [h('p', { class: 'alert alert-warn' }, `GitHub n’a pas répondu : ${follow.devError}`)] : []),
+    ...(follow.devError ? [h('p', { class: 'alert alert-warn' }, t('GitHub n’a pas répondu : {error}', { error: follow.devError }))] : []),
     h(
       'div',
       { class: 'dev-grid' },
       h('div', { class: 'dev-col' }, plan, runCard, snap.claudeEnabled && snap.issue ? composeCard() : null),
       h('div', { class: 'dev-col' }, prCard, commitsCard, activityCard),
     ),
-    h('p', { class: 'muted small', id: 'dev-stamp' }, `Mis à jour à ${fmtTime(snap.updatedAt)} · GitHub est relu toutes les 20 s, seulement quand cette page est ouverte et visible.`),
+    h('p', { class: 'muted small', id: 'dev-stamp' }, devStamp(snap.updatedAt)),
   ));
   return el;
+}
+
+function devStamp(at) {
+  return t('Mis à jour à {time} · GitHub est relu toutes les 20 s, seulement quand cette page est ouverte et visible.', { time: fmtTime(at) });
 }
 
 export function openDevStream(id) {
@@ -446,7 +456,7 @@ export function openDevStream(id) {
       if (follow.tab === 'dev') renderDev();
     }
     const stamp = document.getElementById('dev-stamp');
-    if (stamp) stamp.firstChild.textContent = `Mis à jour à ${fmtTime(updatedAt)} · GitHub est relu toutes les 20 s, seulement quand cette page est ouverte et visible.`;
+    if (stamp) stamp.firstChild.textContent = devStamp(updatedAt);
   });
   devStream.addEventListener('dev-error', (e) => {
     follow.devError = JSON.parse(e.data).message;
@@ -486,7 +496,7 @@ export async function showFollow(id, tab) {
   try {
     integ = await api(`launches/${encodeURIComponent(id)}`);
   } catch (err) {
-    if (nav === navId()) setView(errorBox(err.message), h('a', { class: 'button', href: '#/mes-integrations' }, 'Mes intégrations'));
+    if (nav === navId()) setView(errorBox(err.message), h('a', { class: 'button', href: '#/mes-integrations' }, t('Mes intégrations')));
     return;
   }
   // Another page opened meanwhile: nothing drawn, no stream opened.
@@ -507,7 +517,7 @@ export async function showFollow(id, tab) {
     const pre = document.querySelector(`pre[data-log="${CSS.escape(entry.step)}"]`);
     if (pre) {
       pre.append(
-        h('span', { class: `log-${entry.level}` }, `${new Date(entry.t).toLocaleTimeString('fr-FR')}  ${entry.message}\n`),
+        h('span', { class: `log-${entry.level}` }, `${new Date(entry.t).toLocaleTimeString(locale)}  ${entry.message}\n`),
       );
     } else {
       renderFollow();

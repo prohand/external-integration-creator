@@ -11,6 +11,7 @@ import dashboard from './en/dashboard.js';
 import mine from './en/mine.js';
 import mineList from './en/mine-list.js';
 import settings from './en/settings.js';
+import dev from './en/dev.js';
 
 export default {
   ...core,
@@ -19,4 +20,5 @@ export default {
   ...mine,
   ...mineList,
   ...settings,
+  ...dev,
 };
