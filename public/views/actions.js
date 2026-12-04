@@ -6,6 +6,7 @@
 import { api, ask, errorBox, extLink, h, isLoggedOut, notify, notifyError } from '../ui.js';
 import { mine } from './mine-list.js';
 import { updateTodo } from './mine.js';
+import { t, tn, tParts } from '../i18n.js';
 
 const PACK = 5; // repositories per request: the page says how far it is
 
@@ -34,9 +35,9 @@ export async function updateActions(items, button) {
   const n = items.length;
   if (!n) return;
   const sure = await ask(
-    `Ouvrir ${n > 1 ? `${n} pull requests` : 'une pull request'} « actions GitHub à jour » ?\n` +
-      'Dans chaque dépôt : une branche studio/actions-a-jour où seules les versions des actions changent, et sa pull request. La branche principale n’est pas touchée : la CI de la pull request dit si les nouvelles versions conviennent.',
-    { ok: n > 1 ? `Ouvrir les ${n}` : 'Ouvrir la pull request' },
+    `${tn(n, 'Ouvrir une pull request « actions GitHub à jour » ?', 'Ouvrir {n} pull requests « actions GitHub à jour » ?')}\n` +
+      t('Dans chaque dépôt : une branche studio/actions-a-jour où seules les versions des actions changent, et sa pull request. La branche principale n’est pas touchée : la CI de la pull request dit si les nouvelles versions conviennent.'),
+    { ok: n > 1 ? t('Ouvrir les {n}', { n }) : t('Ouvrir la pull request') },
   );
   if (!sure) return;
   const label = button?.textContent;
@@ -47,7 +48,7 @@ export async function updateActions(items, button) {
       if (button) button.textContent = `${Math.min(at + PACK, n)} / ${n}…`;
       const done = await api('actions-drift/update', { method: 'POST', body: { ids: items.slice(at, at + PACK).map((i) => i.id) } });
       if (done.simulated) {
-        notify('Mode simulation : rien n’a été modifié sur GitHub.', { tone: 'warn' });
+        notify(t('Mode simulation : rien n’a été modifié sur GitHub.'), { tone: 'warn' });
         break;
       }
       results.push(...done.results);
@@ -58,8 +59,8 @@ export async function updateActions(items, button) {
   if (results.length) {
     const opened = results.filter((r) => r.status === 'opened').length;
     notify(
-      results.map((r) => `${r.status === 'opened' ? '✓' : r.status === 'error' ? '✗' : '•'} ${r.displayName} : ${r.message}`).join('\n'),
-      { tone: results.some((r) => r.status === 'error') ? 'warn' : 'ok', title: `${opened} pull request${opened > 1 ? 's' : ''} ouverte${opened > 1 ? 's' : ''}` },
+      results.map((r) => t('{mark} {name} : {message}', { mark: r.status === 'opened' ? '✓' : r.status === 'error' ? '✗' : '•', name: r.displayName, message: r.message })).join('\n'),
+      { tone: results.some((r) => r.status === 'error') ? 'warn' : 'ok', title: tn(opened, '{n} pull request ouverte', '{n} pull requests ouvertes') },
     );
   }
   if (button) {
@@ -82,12 +83,15 @@ export function renderActions(list) {
   const data = mine.actions;
   host.replaceChildren(
     h('section', { class: 'panel' },
-      h('h2', {}, `Actions GitHub en retard : ${items.length} dépôt${items.length > 1 ? 's' : ''}`),
+      h('h2', {}, tn(items.length, 'Actions GitHub en retard : {n} dépôt', 'Actions GitHub en retard : {n} dépôts')),
       h('p', { class: 'muted small' },
-        'Comparées aux workflows de ', h('strong', {}, data.reference),
-        ' (le dépôt de référence des Réglages, sinon le modèle officiel). Seules les versions en « v… » comptent ; une version figée par un commit est laissée telle quelle. ',
-        'Intégrations publiées ou importées seulement. ',
-        data.unread ? `${data.unread} dépôt${data.unread > 1 ? 's' : ''} non lu${data.unread > 1 ? 's' : ''} (GitHub n’a pas répondu). ` : '',
+        tParts('Comparées aux workflows de {reference} (le dépôt de référence des Réglages, sinon le modèle officiel). Seules les versions en « v… » comptent ; une version figée par un commit est laissée telle quelle.', {
+          reference: h('strong', {}, data.reference),
+        }),
+        ' ',
+        t('Intégrations publiées ou importées seulement.'),
+        ' ',
+        data.unread ? `${tn(data.unread, '{n} dépôt non lu (GitHub n’a pas répondu).', '{n} dépôts non lus (GitHub n’a pas répondu).')} ` : '',
         data.warning ?? ''),
       h('ul', { class: 'list' }, items.map((item) =>
         h('li', {},
@@ -96,9 +100,9 @@ export function renderActions(list) {
             h('span', { class: 'muted small' }, ` ${item.repo} · ${item.changes.map((c) => `${c.action} ${c.from} → ${c.to}`).join(', ')}`)),
           item.pr
             ? extLink(item.pr.url, `Pull request #${item.pr.number}`)
-            : h('button', { class: 'button small', type: 'button', onclick: (e) => updateActions([item], e.currentTarget) }, 'Ouvrir la PR')))),
+            : h('button', { class: 'button small', type: 'button', onclick: (e) => updateActions([item], e.currentTarget) }, t('Ouvrir la PR'))))),
       todo.length > 1
-        ? h('button', { class: 'button small button-primary', type: 'button', onclick: (e) => updateActions(todo, e.currentTarget) }, `Ouvrir les ${todo.length} pull requests`)
+        ? h('button', { class: 'button small button-primary', type: 'button', onclick: (e) => updateActions(todo, e.currentTarget) }, t('Ouvrir les {n} pull requests', { n: todo.length }))
         : null,
     ),
   );

@@ -7,8 +7,10 @@
 
 import core from './en/core.js';
 import dashboard from './en/dashboard.js';
+import mine from './en/mine.js';
 
 export default {
   ...core,
   ...dashboard,
+  ...mine,
 };

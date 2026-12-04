@@ -14,6 +14,7 @@ import { onServices, serviceProblem } from './services.js';
 import { actionsBehindOf, actionsToUpdate, loadActions, renderActions, updateActions } from './actions.js';
 import { followRequests, markSeen, renderRequests, requestsOf, requestsSummary, unseenDone } from './requests.js';
 import { claudeLimited, hm as hourMinute, onQuota, openQuotaPop, quotaShort, resetWhen, subscriptionName } from './quota.js';
+import { locale, t, tn, tParts } from '../i18n.js';
 
 let featuresTimer = null;
 
@@ -78,7 +79,7 @@ export async function showMine() {
       },
     },
     icon('refresh'),
-    'Actualiser',
+    t('Actualiser'),
   );
   const importButton = h(
     'button',
@@ -88,11 +89,11 @@ export async function showMine() {
       type: 'button',
       'aria-expanded': 'false',
       'aria-haspopup': 'dialog',
-      title: 'Ajouter des intégrations Gladys de GitHub pas lancées depuis l’appli : votre compte, les dépôts où vous êtes collaborateur, vos invitations',
+      title: t('Ajouter des intégrations Gladys de GitHub pas lancées depuis l’appli : votre compte, les dépôts où vous êtes collaborateur, vos invitations'),
       onclick: showImport,
     },
     icon('download'),
-    'Importer',
+    t('Importer'),
   );
   // « Jeton Claude » for the repositories shown (filters and tab), those with claude.yml.
   const tokenButton = h(
@@ -100,20 +101,20 @@ export async function showMine() {
     {
       class: 'button',
       type: 'button',
-      title: 'Enregistre votre jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN des dépôts affichés (filtres et onglet) qui ont claude.yml. Remplace le secret actuel.',
+      title: t('Enregistre votre jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN des dépôts affichés (filtres et onglet) qui ont claude.yml. Remplace le secret actuel.'),
       onclick: (e) => {
         const list = mine.list.filter((i) => mineMatches(i) && i.claude && claudeTarget(i));
         if (!list.length) {
-          notify('Aucun dépôt affiché n’a claude.yml : « Brancher Claude » sur la ligne d’abord.', { tone: 'warn' });
+          notify(t('Aucun dépôt affiché n’a claude.yml : « Brancher Claude » sur la ligne d’abord.'), { tone: 'warn' });
           return;
         }
         claudeRepos('secret', list, e.currentTarget);
       },
     },
     icon('key'),
-    'Jeton Claude',
+    t('Jeton Claude'),
   );
-  const head = () => pageHead({ title: 'Mes intégrations', actions: [refreshButton, tokenButton, importButton], meta: h('span', { id: 'mine-meta' }) });
+  const head = () => pageHead({ title: t('Mes intégrations'), actions: [refreshButton, tokenButton, importButton], meta: h('span', { id: 'mine-meta' }) });
   setView(head(), loading());
   let list;
   try {
@@ -137,13 +138,13 @@ export async function showMine() {
     const batchNames = (b) => `${b.launches.slice(0, 3).map((l) => l.displayName).join(', ')}${b.launches.length > 3 ? `… (+${b.launches.length - 3})` : ''}`;
     batchHost.replaceChildren(...(batches.length ? [h('details', { class: 'fold', open: readPref('batchesOpen') === '1', ontoggle: (e) => writePref('batchesOpen', e.currentTarget.open ? '1' : '0') },
         h('summary', {},
-          h('strong', {}, 'Lots récents'),
-          h('span', { class: 'muted small' }, `${batches.length}${batchesRunning ? ` · ${batchesRunning} en cours` : ' · tous terminés'}`)),
+          h('strong', {}, t('Lots récents')),
+          h('span', { class: 'muted small' }, `${batches.length} · ${batchesRunning ? t('{n} en cours', { n: batchesRunning }) : t('tous terminés')}`)),
         h('ul', { class: 'list' }, batches.map((b) =>
           h('li', {},
             h('span', { class: 'list-main' },
-              h('a', { href: `#/lot/${b.id}`, title: b.launches.map((l) => l.displayName).join(', ') }, `Lot de ${b.launches.length} : ${batchNames(b)}`),
-              h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ' · simulation' : ''}`)),
+              h('a', { href: `#/lot/${b.id}`, title: b.launches.map((l) => l.displayName).join(', ') }, t('Lot de {n} : {names}', { n: b.launches.length, names: batchNames(b) })),
+              h('span', { class: 'muted small' }, ` ${formatDate(b.createdAt)}${b.simulate ? ` · ${t('simulation')}` : ''}`)),
             batchBadge(b)))))] : []));
   };
   mine.drawBatches = drawBatches; // « Actualiser » draws them again
@@ -154,9 +155,9 @@ export async function showMine() {
   };
   const search = h('input', {
     type: 'search',
-    placeholder: 'Nom, dépôt, personne…',
+    placeholder: t('Nom, dépôt, personne…'),
     value: mine.search,
-    'aria-label': 'Rechercher par nom, dépôt ou personne',
+    'aria-label': t('Rechercher par nom, dépôt ou personne'),
     oninput: (e) => {
       mine.search = e.target.value;
       refilter();
@@ -164,40 +165,40 @@ export async function showMine() {
   });
   const typeSelect = h(
     'select',
-    { 'aria-label': 'Type', onchange: (e) => { mine.type = e.target.value; refilter(); } },
-    h('option', { value: '' }, 'Type : tous'),
+    { 'aria-label': t('Type'), onchange: (e) => { mine.type = e.target.value; refilter(); } },
+    h('option', { value: '' }, t('Type : tous')),
     Object.entries(TYPE_LABELS).map(([key, label]) => h('option', { value: key, selected: mine.type === key }, key === 'ai' ? label : `${label}s`)),
   );
   const scopeSelect = h(
     'select',
-    { id: 'mine-scope', 'aria-label': 'Dépôts', onchange: (e) => { mine.scope = e.target.value; refilter(); } },
-    h('option', { value: '' }, 'Dépôts : tous'),
-    h('option', { value: 'own', selected: mine.scope === 'own' }, 'Les miens'),
-    h('option', { value: 'shared', selected: mine.scope === 'shared' }, 'En collaboration'),
+    { id: 'mine-scope', 'aria-label': t('Dépôts'), onchange: (e) => { mine.scope = e.target.value; refilter(); } },
+    h('option', { value: '' }, t('Dépôts : tous')),
+    h('option', { value: 'own', selected: mine.scope === 'own' }, t('Les miens')),
+    h('option', { value: 'shared', selected: mine.scope === 'shared' }, t('En collaboration')),
   );
   mine.todo = {};
   const why = h(
     'ul',
     { class: 'todo-why muted small', hidden: true },
-    h('li', {}, h('strong', {}, 'Ce qui manque : '),
-      'sans déclencheurs ni widgets, une intégration d’appareil ne sert ni dans les scènes ni sur les tableaux de bord (les calendriers et l’IA n’en ont pas). Les textes doivent aussi exister en allemand et en espagnol.'),
-    h('li', {}, h('strong', {}, 'Demander à Claude : '),
-      'met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Une demande à la fois par abonnement Claude, les autres attendent leur tour. « Redemander à Claude » refait la demande si Claude n’a rien fait.'),
-    h('li', {}, h('strong', {}, 'Brancher Claude : '),
-      'pour un dépôt sans Claude (pas de claude.yml) : ajoute claude.yml, autorise les Actions à ouvrir des pull requests, enregistre votre jeton Claude comme secret et crée l’issue de suivi. Rien ne démarre : « Demander à Claude » ensuite.'),
-    h('li', {}, h('strong', {}, 'Jeton Claude : '),
-      'enregistre votre jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN (sur la ligne, ou en haut pour tous les dépôts affichés). Utile après un jeton expiré, ou pour faire travailler Claude sur votre abonnement.'),
-    h('li', {}, h('strong', {}, 'Relancer Claude : '),
-      'quand Claude s’est arrêté (erreur, ou 3 relances automatiques sans finir) : il reprend son travail là où il s’est arrêté.'),
-    h('li', {}, h('strong', {}, 'Terminer : '),
-      'quand Claude a fini, ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version. L’appli suit ensuite toute seule ; en lot, un seul message sur le forum.'),
+    h('li', {}, h('strong', {}, `${t('Ce qui manque :')} `),
+      t('sans déclencheurs ni widgets, une intégration d’appareil ne sert ni dans les scènes ni sur les tableaux de bord (les calendriers et l’IA n’en ont pas). Les textes doivent aussi exister en allemand et en espagnol.')),
+    h('li', {}, h('strong', {}, `${t('Demander à Claude :')} `),
+      t('met à jour CLAUDE.md du dépôt et écrit à Claude dans l’issue de suivi. Une demande à la fois par abonnement Claude, les autres attendent leur tour. « Redemander à Claude » refait la demande si Claude n’a rien fait.')),
+    h('li', {}, h('strong', {}, `${t('Brancher Claude :')} `),
+      t('pour un dépôt sans Claude (pas de claude.yml) : ajoute claude.yml, autorise les Actions à ouvrir des pull requests, enregistre votre jeton Claude comme secret et crée l’issue de suivi. Rien ne démarre : « Demander à Claude » ensuite.')),
+    h('li', {}, h('strong', {}, `${t('Jeton Claude :')} `),
+      t('enregistre votre jeton Claude comme secret CLAUDE_CODE_OAUTH_TOKEN (sur la ligne, ou en haut pour tous les dépôts affichés). Utile après un jeton expiré, ou pour faire travailler Claude sur votre abonnement.')),
+    h('li', {}, h('strong', {}, `${t('Relancer Claude :')} `),
+      t('quand Claude s’est arrêté (erreur, ou 3 relances automatiques sans finir) : il reprend son travail là où il s’est arrêté.')),
+    h('li', {}, h('strong', {}, `${t('Terminer :')} `),
+      t('quand Claude a fini, ouvre sa pull request, la fusionne quand la CI est verte, puis publie la nouvelle version. L’appli suit ensuite toute seule ; en lot, un seul message sur le forum.')),
   );
   const todo = h(
     'section',
     { id: 'mine-todo', class: 'todo-box', hidden: true, 'aria-labelledby': 'todo-title' },
     h('div', { class: 'todo-head' },
-      h('h2', { id: 'todo-title' }, 'À faire'),
-      h('button', { class: 'link-button small', type: 'button', onclick: () => { why.hidden = !why.hidden; } }, 'Comment ça marche ?')),
+      h('h2', { id: 'todo-title' }, t('À faire')),
+      h('button', { class: 'link-button small', type: 'button', onclick: () => { why.hidden = !why.hidden; } }, t('Comment ça marche ?'))),
     why,
     h('div', { id: 'todo-rows' }),
     h('div', { id: 'watch-reminders', class: 'todo-detail', hidden: mine.todoOpen !== 'watch' }),
@@ -212,7 +213,7 @@ export async function showMine() {
     batchHost,
     mine.list.length
       ? h('div', { class: 'mine-filters' },
-          h('div', { class: 'seg', id: 'mine-tabs', role: 'group', 'aria-label': 'Filtrer par état' }),
+          h('div', { class: 'seg', id: 'mine-tabs', role: 'group', 'aria-label': t('Filtrer par état') }),
           h('div', { class: 'mine-filters-right' }, search, typeSelect, scopeSelect))
       : null,
     h('div', { id: 'mine-list' }),
@@ -270,28 +271,34 @@ async function renderWatchReminders() {
   const n = list.length;
   host.replaceChildren(
     h('section', { class: 'panel' },
-      h('h2', {}, `Alertes de sécurité à activer sur GitHub : ${n} dépôt${n > 1 ? 's' : ''}`),
+      h('h2', {}, tn(n, 'Alertes de sécurité à activer sur GitHub : {n} dépôt', 'Alertes de sécurité à activer sur GitHub : {n} dépôts')),
       h('p', { class: 'muted small' },
-        'GitHub ne permet pas de le faire automatiquement (et pas du tout avec un jeton fine-grained). Pour chaque dépôt : ouvrez-le, cliquez sur ',
-        h('strong', {}, 'Watch'), ' → ', h('strong', {}, 'Custom'), ', cochez ', h('strong', {}, 'Issues'), ', ', h('strong', {}, 'Pull requests'),
-        ' et ', h('strong', {}, 'Security alerts'), ', puis ', h('strong', {}, 'Apply'), '. Cliquez ensuite sur « Fait ».'),
+        tParts('GitHub ne permet pas de le faire automatiquement (et pas du tout avec un jeton fine-grained). Pour chaque dépôt : ouvrez-le, cliquez sur {watch} → {custom}, cochez {issues}, {prs} et {alerts}, puis {apply}. Cliquez ensuite sur « Fait ».', {
+          // GitHub's own (English) button and option names
+          watch: h('strong', {}, 'Watch'),
+          custom: h('strong', {}, 'Custom'),
+          issues: h('strong', {}, 'Issues'),
+          prs: h('strong', {}, 'Pull requests'),
+          alerts: h('strong', {}, 'Security alerts'),
+          apply: h('strong', {}, 'Apply'),
+        })),
       h('ul', { class: 'list' }, list.map((r) =>
         h('li', {},
           h('span', { class: 'list-main' },
             h('strong', {}, r.displayName),
             h('span', { class: 'muted small' }, ` ${r.repo}`)),
           h('span', { class: 'row' },
-            extLink(r.url, 'Ouvrir le dépôt'),
-            h('button', { class: 'button small', type: 'button', onclick: (e) => done({ ids: [r.id] }, e.currentTarget) }, 'Fait'))))),
+            extLink(r.url, t('Ouvrir le dépôt')),
+            h('button', { class: 'button small', type: 'button', onclick: (e) => done({ ids: [r.id] }, e.currentTarget) }, t('Fait')))))),
       n > 1
         ? h('button', {
             class: 'button small',
             type: 'button',
             onclick: async (e) => {
               const button = e.currentTarget;
-              if (await ask(`Marquer les ${n} dépôts comme faits ?`)) done({ all: true }, button);
+              if (await ask(t('Marquer les {n} dépôts comme faits ?', { n }))) done({ all: true }, button);
             },
-          }, 'Tout marquer comme fait')
+          }, t('Tout marquer comme fait'))
         : null,
     ),
   );
@@ -299,12 +306,12 @@ async function renderWatchReminders() {
 
 const BATCH_TEXTS = {
   reserve: {
-    title: (n) => `Annonces sur le forum : ${n} intégration${n > 1 ? 's' : ''} à annoncer`,
-    intro: 'Le message « Je prends : » réserve les intégrations lancées.',
+    title: (n) => tn(n, 'Annonces sur le forum : {n} intégration à annoncer', 'Annonces sur le forum : {n} intégrations à annoncer'),
+    intro: t('Le message « Je prends : » réserve les intégrations lancées.'),
   },
   release: {
-    title: (n) => `Sorties à annoncer sur le forum : ${n} intégration${n > 1 ? 's' : ''} publiée${n > 1 ? 's' : ''}`,
-    intro: 'Le message de sortie donne la version et le lien de chaque intégration publiée.',
+    title: (n) => tn(n, 'Sorties à annoncer sur le forum : {n} intégration publiée', 'Sorties à annoncer sur le forum : {n} intégrations publiées'),
+    intro: t('Le message de sortie donne la version et le lien de chaque intégration publiée.'),
   },
 };
 
@@ -314,7 +321,7 @@ function batchSection(kind, batch, info) {
   const someReady = batch.pending.some((p) => !p.waiting);
   const checkedFirst = (p) => !p.waiting || !someReady;
   const chosen = new Set(batch.pending.filter(checkedFirst).map((p) => p.id));
-  const text = h('textarea', { rows: Math.min(14, 4 + batch.pending.length), spellcheck: 'true', 'aria-label': 'Message à poster sur le forum' });
+  const text = h('textarea', { rows: Math.min(14, 4 + batch.pending.length), spellcheck: 'true', 'aria-label': t('Message à poster sur le forum') });
   text.value = batch.message;
   const result = h('div');
   const post = h(
@@ -326,12 +333,12 @@ function batchSection(kind, batch, info) {
       onclick: async (e) => {
         const count = chosen.size;
         if (!count) return;
-        if (!(await ask(`Poster ce message public dans le sujet des intégrations du forum Gladys (${count} intégration${count > 1 ? 's' : ''}) ?`, { ok: 'Poster' }))) return;
+        if (!(await ask(tn(count, 'Poster ce message public dans le sujet des intégrations du forum Gladys ({n} intégration) ?', 'Poster ce message public dans le sujet des intégrations du forum Gladys ({n} intégrations) ?'), { ok: t('Poster') }))) return;
         e.target.disabled = true;
         try {
           const done = await api('forum/batch', { method: 'POST', body: { kind, ids: [...chosen], raw: text.value } });
           if (done.simulated) {
-            result.replaceChildren(h('p', { class: 'alert alert-warn' }, 'Mode simulation : rien n’a été posté.'));
+            result.replaceChildren(h('p', { class: 'alert alert-warn' }, t('Mode simulation : rien n’a été posté.')));
             e.target.disabled = false;
           } else {
             showMine();
@@ -342,14 +349,14 @@ function batchSection(kind, batch, info) {
         }
       },
     },
-    someReady || !batch.pending.length ? 'Poster sur le forum' : 'Poster quand même',
+    someReady || !batch.pending.length ? t('Poster sur le forum') : t('Poster quand même'),
   );
   const texts = BATCH_TEXTS[kind];
   const early = !someReady && batch.pending.length
     ? h('p', { class: 'alert alert-warn' },
         info.auto
-          ? 'Rien à faire : l’appli poste un seul message quand tout le lot sera sorti. En postant maintenant, le reste du lot aura un message à part.'
-          : 'Le lot n’est pas fini : attendez qu’il soit sorti pour un seul message. En postant maintenant, le reste du lot aura un message à part.')
+          ? t('Rien à faire : l’appli poste un seul message quand tout le lot sera sorti. En postant maintenant, le reste du lot aura un message à part.')
+          : t('Le lot n’est pas fini : attendez qu’il soit sorti pour un seul message. En postant maintenant, le reste du lot aura un message à part.'))
     : null;
   return h(
     'section',
@@ -359,9 +366,10 @@ function batchSection(kind, batch, info) {
     h(
       'p',
       { class: 'muted small' },
-      `${texts.intro} On annonce par lot dans `,
-      extLink(info.topicUrl, 'le sujet des intégrations candidates'),
-      '. Relisez et modifiez le message avant de le poster.',
+      tParts('{intro} On annonce par lot dans {topic}. Relisez et modifiez le message avant de le poster.', {
+        intro: texts.intro,
+        topic: extLink(info.topicUrl, t('le sujet des intégrations candidates')),
+      }),
     ),
     h(
       'div',
@@ -380,7 +388,7 @@ function batchSection(kind, batch, info) {
           }),
           ` ${p.displayName} `,
           h('span', { class: 'muted small' }, p.repo),
-          p.waiting ? h('span', { class: 'muted small' }, ` · attend le reste de son lot (${p.waiting.done} sur ${p.waiting.total} sorties)`) : null,
+          p.waiting ? h('span', { class: 'muted small' }, ` · ${t('attend le reste de son lot ({done} sur {total} sorties)', { done: p.waiting.done, total: p.waiting.total })}`) : null,
         ),
       ),
     ),
@@ -390,9 +398,9 @@ function batchSection(kind, batch, info) {
       : h(
           'p',
           { class: 'alert alert-warn' },
-          'Connectez d’abord votre compte du forum dans ',
-          authDisabled() ? h('a', { href: '#/reglages' }, 'Réglages') : h('a', { href: '#/compte' }, 'Mon compte'),
-          ' : le message est posté à votre nom.',
+          tParts('Connectez d’abord votre compte du forum dans {page} : le message est posté à votre nom.', {
+            page: authDisabled() ? h('a', { href: '#/reglages' }, t('Réglages')) : h('a', { href: '#/compte' }, t('Mon compte')),
+          }),
         ),
     result,
     h('div', { class: 'form-actions' }, post),
@@ -421,21 +429,23 @@ async function renderForumBatch() {
 
 /** « Lancements en cours », « 4 / 5 publiées », « Tout publié » (not « Terminé » while some are in development). */
 function batchBadge(b) {
-  if (b.status === 'scheduled') return h('span', { class: 'badge st st-todo', title: 'Les lancements démarreront tout seuls à cette heure' }, `Programmé : ${formatDate(b.startAt)}`);
-  if (b.status === 'cancelled') return h('span', { class: 'badge st' }, 'Annulé');
-  if (b.status !== 'done') return statusBadge('running', { running: 'Lancements en cours' });
+  if (b.status === 'scheduled') return h('span', { class: 'badge st st-todo', title: t('Les lancements démarreront tout seuls à cette heure') }, t('Programmé : {when}', { when: formatDate(b.startAt) }));
+  if (b.status === 'cancelled') return h('span', { class: 'badge st' }, t('Annulé'));
+  if (b.status !== 'done') return statusBadge('running', { running: t('Lancements en cours') });
   const p = b.progress;
   if (b.simulate || !p?.total) return statusBadge('done', OVERALL_LABELS);
-  if (p.published < p.total) return h('span', { class: 'badge st st-running', title: `Reste : ${p.left.join(', ')}` }, `${p.published} / ${p.total} publiée${p.published > 1 ? 's' : ''}`);
-  return statusBadge('done', { done: 'Tout publié' });
+  if (p.published < p.total) return h('span', { class: 'badge st st-running', title: t('Reste : {names}', { names: p.left.join(', ') }) }, tn(p.published, '{n} / {total} publiée', '{n} / {total} publiées', { total: p.total }));
+  return statusBadge('done', { done: t('Tout publié') });
 }
 
 /** « leur lot (2 sur 5 sorties) », or « leurs lots » when they belong to several. */
 function waitingBatchText(waiting) {
   const totals = new Set(waiting.map((p) => `${p.waiting.done}/${p.waiting.total}`));
-  if (totals.size > 1) return 'leurs lots';
+  if (totals.size > 1) return t('leurs lots');
   const [{ waiting: w }] = waiting;
-  return `${waiting.length > 1 ? 'leur' : 'son'} lot (${w.done} sur ${w.total} sortie${w.total > 1 ? 's' : ''})`;
+  return waiting.length > 1
+    ? tn(w.total, 'leur lot ({done} sur {n} sortie)', 'leur lot ({done} sur {n} sorties)', { done: w.done })
+    : tn(w.total, 'son lot ({done} sur {n} sortie)', 'son lot ({done} sur {n} sorties)', { done: w.done });
 }
 
 // The state of GitHub and Claude is read every 5 minutes: « À faire » follows.
@@ -469,7 +479,6 @@ export function updateTodo() {
   const behind = actionsBehindOf(list);
   const behindTodo = actionsToUpdate(behind);
   const deleting = deletionProgress();
-  const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
   const button = (label, onclick, primary = false) => h('button', { class: `button small${primary ? ' button-primary' : ''}`, type: 'button', onclick }, label);
   const showPhase = (phase) => () => {
     mine.phase = phase;
@@ -486,16 +495,16 @@ export function updateTodo() {
     const b = e.currentTarget;
     const n = items.length;
     const question = again
-      ? `Redemander à Claude de compléter ${plural(n, 'intégration')} déjà demandée${n > 1 ? 's' : ''} ?`
-      : `Demander à Claude de compléter ${plural(n, 'intégration')} ?`;
-    if (!(await ask(question, { ok: again ? 'Redemander' : 'Demander' }))) return;
+      ? tn(n, 'Redemander à Claude de compléter {n} intégration déjà demandée ?', 'Redemander à Claude de compléter {n} intégrations déjà demandées ?')
+      : tn(n, 'Demander à Claude de compléter {n} intégration ?', 'Demander à Claude de compléter {n} intégrations ?');
+    if (!(await ask(question, { ok: again ? t('Redemander') : t('Demander') }))) return;
     b.disabled = true;
     try {
       const done = await api('features/queue', { method: 'POST', body: { ids: items.map((i) => i.id) } });
       notify(
         done.simulated
-          ? 'Mode simulation : rien n’a été envoyé.'
-          : `${done.sent} demande${done.sent > 1 ? 's' : ''} envoyée${done.sent > 1 ? 's' : ''} tout de suite, ${done.queued} en file d’attente : une à la fois par abonnement Claude.`,
+          ? t('Mode simulation : rien n’a été envoyé.')
+          : tn(done.sent, '{n} demande envoyée tout de suite, {queued} en file d’attente : une à la fois par abonnement Claude.', '{n} demandes envoyées tout de suite, {queued} en file d’attente : une à la fois par abonnement Claude.', { queued: done.queued }),
         { tone: done.simulated ? 'warn' : 'ok' },
       );
     } catch (err) {
@@ -508,13 +517,13 @@ export function updateTodo() {
   const finishAll = async (e) => {
     const b = e.currentTarget;
     const n = finishable.length;
-    if (!(await ask(`Publier ${plural(n, 'mise à jour', 'mises à jour')} faite${n > 1 ? 's' : ''} par Claude ?`, { ok: 'Terminer' }))) return;
-    await runBatch(b, n > 1 ? [{ id: '', displayName: 'Lot', batch: finishable }] : finishable, finishMany);
+    if (!(await ask(tn(n, 'Publier {n} mise à jour faite par Claude ?', 'Publier {n} mises à jour faites par Claude ?'), { ok: t('Terminer') }))) return;
+    await runBatch(b, n > 1 ? [{ id: '', displayName: t('Lot'), batch: finishable }] : finishable, finishMany);
   };
   const openable = new Set(); // details with a line now
   const detailButton = (key, label) => {
     openable.add(key);
-    return button(mine.todoOpen === key ? 'Masquer' : label, toggle(key));
+    return button(mine.todoOpen === key ? t('Masquer') : label, toggle(key));
   };
   const line = (tone, strong, text, ...buttons) =>
     h('div', { class: 'todo-row' },
@@ -524,11 +533,11 @@ export function updateTodo() {
   // Where each « à compléter » stands, so each button says what it acts on.
   const inProgress = missingAll.length - missing.length;
   const missingParts = [
-    askable.length ? `${askable.length} jamais demandée${askable.length > 1 ? 's' : ''} à Claude` : null,
-    reaskable.length ? `${reaskable.length} déjà demandée${reaskable.length > 1 ? 's' : ''} sans résultat` : null,
-    unplugged.length ? `${unplugged.length} sans Claude sur le dépôt : « Brancher Claude » d’abord` : null,
-    manual > 0 ? `${manual} à faire à la main` : null,
-    inProgress ? `${inProgress} déjà en cours (voir « Demandes à Claude »)` : null,
+    askable.length ? tn(askable.length, '{n} jamais demandée à Claude', '{n} jamais demandées à Claude') : null,
+    reaskable.length ? tn(reaskable.length, '{n} déjà demandée sans résultat', '{n} déjà demandées sans résultat') : null,
+    unplugged.length ? t('{n} sans Claude sur le dépôt : « Brancher Claude » d’abord', { n: unplugged.length }) : null,
+    manual > 0 ? t('{n} à faire à la main', { n: manual }) : null,
+    inProgress ? t('{n} déjà en cours (voir « Demandes à Claude »)', { n: inProgress }) : null,
   ].filter(Boolean);
   const titled = (b, title) => { b.title = title; return b; };
   const services = ['github', 'claude'].map(serviceProblem).filter(Boolean);
@@ -538,72 +547,76 @@ export function updateTodo() {
   const lines = [
     // GitHub calls short: the automatic loops wait for the reset.
     ranked(0, short
-      ? line('error', `GitHub : ${short.remaining.toLocaleString('fr-FR')} appels restants`,
-          `jusqu’à ${hourMinute(short.resetAt)} : sous ${short.reserve}, les boucles automatiques (fin automatique, suivi) attendent la remise à zéro, vos clics passent d’abord`,
-          button('Détail', (e) => { e.stopPropagation(); openQuotaPop(); }))
+      ? line('error', t('GitHub : {n} appels restants', { n: short.remaining.toLocaleString(locale) }),
+          t('jusqu’à {time} : sous {reserve}, les boucles automatiques (fin automatique, suivi) attendent la remise à zéro, vos clics passent d’abord', { time: hourMinute(short.resetAt), reserve: short.reserve }),
+          button(t('Détail'), (e) => { e.stopPropagation(); openQuotaPop(); }))
       : null),
     // A Claude subscription at its limit: its integrations wait, started again by themselves after.
     ...claudeLimited().map((s) => ranked(1,
-      line('warn', `${subscriptionName(s)} : limite Claude atteinte`,
-        `${s.limited.resetAt ? `reprise ${resetWhen(s.limited.resetAt)}` : 'heure de reprise inconnue'} · ${plural(s.limited.count, 'intégration')} en attente (${s.limited.names.join(', ')}${s.limited.count > s.limited.names.length ? '…' : ''}) : relance automatique ensuite`,
-        button('Détail', (e) => { e.stopPropagation(); openQuotaPop(); })))),
+      line('warn', t('{name} : limite Claude atteinte', { name: subscriptionName(s) }),
+        `${s.limited.resetAt ? t('reprise {when}', { when: resetWhen(s.limited.resetAt) }) : t('heure de reprise inconnue')} · ${tn(s.limited.count, '{n} intégration en attente ({names}) : relance automatique ensuite', '{n} intégrations en attente ({names}) : relance automatique ensuite', { names: `${s.limited.names.join(', ')}${s.limited.count > s.limited.names.length ? '…' : ''}` })}`,
+        button(t('Détail'), (e) => { e.stopPropagation(); openQuotaPop(); })))),
     // GitHub or Claude in trouble (their status pages): launches, CI or Claude may fail meanwhile.
     ...services.map((p) => ranked(p.tone === 'error' ? 0 : 1,
-      line(p.tone === 'error' ? 'error' : p.tone === 'info' ? 'info' : 'warn', `${p.name} : ${p.text}`,
-        `${p.details ? `${p.details}. ` : ''}${p.name === 'Claude' ? 'Claude peut s’arrêter en route' : 'lancements, CI et publications peuvent échouer'} : mieux vaut attendre la fin avant de relancer`,
-        h('a', { class: 'button small', href: p.url, target: '_blank', rel: 'noopener noreferrer' }, 'Page d’état ↗')))),
+      line(p.tone === 'error' ? 'error' : p.tone === 'info' ? 'info' : 'warn', t('{name} : {status}', { name: p.name, status: p.text }),
+        `${p.details ? `${p.details}. ` : ''}${p.name === 'Claude' ? t('Claude peut s’arrêter en route : mieux vaut attendre la fin avant de relancer') : t('lancements, CI et publications peuvent échouer : mieux vaut attendre la fin avant de relancer')}`,
+        h('a', { class: 'button small', href: p.url, target: '_blank', rel: 'noopener noreferrer' }, t('Page d’état ↗'))))),
     // Requests sent with « Demander à Claude »: where the ones in progress stand.
     ranked(requests.some((r) => ['stopped', 'error'].includes(r.stage.key)) ? 1 : 4, activeRequests.length
       ? line(requests.some((r) => ['stopped', 'error'].includes(r.stage.key)) ? 'error' : 'info',
-          `${plural(activeRequests.length, 'demande')} à Claude en cours`,
+          tn(activeRequests.length, '{n} demande à Claude en cours', '{n} demandes à Claude en cours'),
           requestsSummary(requests),
-          detailButton('requests', 'Suivre'))
+          detailButton('requests', t('Suivre')))
       : null),
     // All finished (published): not a thing to do, a last green line until « Vu ».
     ranked(7, !activeRequests.length && doneRequests.length
-      ? line('ok', `${plural(doneRequests.length, 'demande')} à Claude terminée${doneRequests.length > 1 ? 's' : ''}`,
-          `publiée${doneRequests.length > 1 ? 's' : ''} : ${doneRequests.slice(0, 3).map((r) => r.integ.displayName).join(', ')}${doneRequests.length > 3 ? '…' : ''}`,
-          detailButton('requests', 'Voir'),
-          button('Vu', () => { markSeen(doneRequests); updateTodo(); }))
+      ? line('ok', tn(doneRequests.length, '{n} demande à Claude terminée', '{n} demandes à Claude terminées'),
+          tn(doneRequests.length, 'publiée : {names}', 'publiées : {names}', { names: `${doneRequests.slice(0, 3).map((r) => r.integ.displayName).join(', ')}${doneRequests.length > 3 ? '…' : ''}` }),
+          detailButton('requests', t('Voir')),
+          button(t('Vu'), () => { markSeen(doneRequests); updateTodo(); }))
       : null),
     ranked(3, missing.length
-      ? line('warn', `${plural(missing.length, 'intégration')} à compléter`,
-          `il manque des déclencheurs, actions, widgets ou textes en allemand/espagnol. ${missingParts.join(' · ')}`,
-          mine.phase === 'missing' ? null : button('Voir la liste', showPhase('missing')),
+      ? line('warn', tn(missing.length, '{n} intégration à compléter', '{n} intégrations à compléter'),
+          t('il manque des déclencheurs, actions, widgets ou textes en allemand/espagnol. {parts}', { parts: missingParts.join(' · ') }),
+          mine.phase === 'missing' ? null : button(t('Voir la liste'), showPhase('missing')),
           reaskable.length
-            ? titled(button(`Redemander à Claude (${reaskable.length})`, queue(reaskable, true)), 'Déjà demandées : refait la demande, seulement si Claude n’a rien fait')
+            ? titled(button(t('Redemander à Claude ({n})', { n: reaskable.length }), queue(reaskable, true)), t('Déjà demandées : refait la demande, seulement si Claude n’a rien fait'))
             : null,
           askable.length
-            ? titled(button(`Demander à Claude (${askable.length})`, queue(askable, false), true), 'Jamais demandées : Claude ajoute ce qui manque dans chaque dépôt')
+            ? titled(button(t('Demander à Claude ({n})', { n: askable.length }), queue(askable, false), true), t('Jamais demandées : Claude ajoute ce qui manque dans chaque dépôt'))
             : null,
           unplugged.length
-            ? titled(button(`Brancher Claude (${unplugged.length})`, (e) => claudeRepos('connect', unplugged, e.currentTarget), !askable.length),
-                'Sans claude.yml : ajoute claude.yml, votre jeton Claude comme secret et l’issue de suivi ; « Demander à Claude » ensuite')
+            ? titled(button(t('Brancher Claude ({n})', { n: unplugged.length }), (e) => claudeRepos('connect', unplugged, e.currentTarget), !askable.length),
+                t('Sans claude.yml : ajoute claude.yml, votre jeton Claude comme secret et l’issue de suivi ; « Demander à Claude » ensuite'))
             : null)
       : null),
     ranked(2, finishable.length
-      ? line('info', `${plural(finishable.length, 'mise à jour', 'mises à jour')} à publier`, 'Claude a fini : pull request, CI, fusion et publication',
-          mine.phase === 'pending' ? null : button('Voir la liste', showPhase('pending')), button(`Terminer (${finishable.length})`, finishAll, true))
+      ? line('info', tn(finishable.length, '{n} mise à jour à publier', '{n} mises à jour à publier'), t('Claude a fini : pull request, CI, fusion et publication'),
+          mine.phase === 'pending' ? null : button(t('Voir la liste'), showPhase('pending')), button(t('Terminer ({n})', { n: finishable.length }), finishAll, true))
       : null),
     ranked(1, stopped.length
-      ? line('error', `${plural(stopped.length, 'intégration')} où Claude s’est arrêté`,
-          'sur une erreur, ou après 3 relances : rien n’avance tant qu’il n’est pas relancé (« Relancer Claude » sur la ligne, « Suivi » pour voir pourquoi)',
-          mine.phase === 'stopped' ? null : button('Voir la liste', showPhase('stopped'), true))
+      ? line('error', tn(stopped.length, '{n} intégration où Claude s’est arrêté', '{n} intégrations où Claude s’est arrêté'),
+          t('sur une erreur, ou après 3 relances : rien n’avance tant qu’il n’est pas relancé (« Relancer Claude » sur la ligne, « Suivi » pour voir pourquoi)'),
+          mine.phase === 'stopped' ? null : button(t('Voir la liste'), showPhase('stopped'), true))
       : null),
     ranked(3, invites
-      ? line('info', `${plural(invites, 'invitation')} GitHub`, 'en attente : à accepter pour importer ces dépôts', button('Voir', () => showImport('invites'), true))
+      ? line('info', tn(invites, '{n} invitation GitHub', '{n} invitations GitHub'), t('en attente : à accepter pour importer ces dépôts'), button(t('Voir'), () => showImport('invites'), true))
       : null),
-    ranked(3, watch ? line('warn', plural(watch, 'dépôt'), 'alertes de sécurité à activer à la main sur GitHub', detailButton('watch', 'Ouvrir')) : null),
+    ranked(3, watch ? line('warn', tn(watch, '{n} dépôt', '{n} dépôts'), t('alertes de sécurité à activer à la main sur GitHub'), detailButton('watch', t('Ouvrir'))) : null),
     ranked(3, reserve || release
-      ? line('info', [reserve ? `${reserve} « Je prends »` : null, release ? plural(release, 'sortie') : null].filter(Boolean).join(' et '),
-          `à annoncer sur le forum${waiting.length ? ` (et ${plural(waiting.length, 'sortie')} en attente de ${waitingBatchText(waiting)})` : ''}`,
-          detailButton('forum', 'Relire et poster'))
+      ? line('info', reserve && release
+            ? t('{reserve} et {release}', { reserve: t('{n} « Je prends »', { n: reserve }), release: tn(release, '{n} sortie', '{n} sorties') })
+            : reserve ? t('{n} « Je prends »', { n: reserve }) : tn(release, '{n} sortie', '{n} sorties'),
+          waiting.length
+            ? tn(waiting.length, 'à annoncer sur le forum (et {n} sortie en attente de {batch})', 'à annoncer sur le forum (et {n} sorties en attente de {batch})', { batch: waitingBatchText(waiting) })
+            : t('à annoncer sur le forum'),
+          detailButton('forum', t('Relire et poster')))
       : null),
     // Releases of a batch not fully out: nothing to do yet, one message for the whole batch later.
     ranked(6, waiting.length && !reserve && !release
-      ? line('wait', `${plural(waiting.length, 'sortie')} en attente de ${waitingBatchText(waiting)}`,
-          auto ? 'un seul message sera posté sur le forum, tout seul, quand le lot sera sorti' : 'un seul message à poster sur le forum quand le lot sera sorti',
-          detailButton('forum', 'Voir'))
+      ? line('wait', tn(waiting.length, '{n} sortie en attente de {batch}', '{n} sorties en attente de {batch}', { batch: waitingBatchText(waiting) }),
+          auto ? t('un seul message sera posté sur le forum, tout seul, quand le lot sera sorti') : t('un seul message à poster sur le forum quand le lot sera sorti'),
+          detailButton('forum', t('Voir')))
       : null),
     // A deletion of branches running on the server: its progress instead of the buttons.
     ranked(5, deleting
@@ -615,29 +628,29 @@ export function updateTodo() {
       : null),
     // Nothing known yet, read in the background: said, so the line is not just missing.
     ranked(6, !branches.length && !deleting && branchesReading()
-      ? line('wait', 'Branches ouvertes', `${branchesReading()}…`)
+      ? line('wait', t('Branches ouvertes'), `${branchesReading()}…`)
       : null),
     ranked(5, branches.length && !deleting
-      ? line('info', `${plural(branches.length, 'branche')} à trier`,
-          `sur ${plural(new Set(branches.map(({ integ }) => integ.id)).size, 'dépôt')} : ${branchesSummary(branches)}${branchesReading() ? ` · ${branchesReading()}…` : ''}`,
-          detailButton('branches', 'Voir'),
+      ? line('info', tn(branches.length, '{n} branche à trier', '{n} branches à trier'),
+          `${tn(new Set(branches.map(({ integ }) => integ.id)).size, 'sur {n} dépôt : {summary}', 'sur {n} dépôts : {summary}', { summary: branchesSummary(branches) })}${branchesReading() ? ` · ${branchesReading()}…` : ''}`,
+          detailButton('branches', t('Voir')),
           safeBranches(branches).length
             ? (() => {
                 const safe = safeBranches(branches);
-                const b = button(safe.length > 1 ? `Supprimer les ${safe.length} sans risque` : 'Supprimer celle sans risque', () => deleteBranches(safe, { safeOnly: true }), true);
-                b.title = 'Déjà fusionnées, ou sans rien de plus que la branche principale : rien n’est perdu.';
+                const b = button(safe.length > 1 ? t('Supprimer les {n} sans risque', { n: safe.length }) : t('Supprimer celle sans risque'), () => deleteBranches(safe, { safeOnly: true }), true);
+                b.title = t('Déjà fusionnées, ou sans rien de plus que la branche principale : rien n’est perdu.');
                 return b;
               })()
             : null)
       : null),
     // GitHub Actions behind the reference: a pull request with the new versions, per repository.
     ranked(5, behind.length
-      ? line('info', `${plural(behind.length, 'dépôt')} avec des actions GitHub en retard`,
-          `sur le modèle (${[...new Set(behind.flatMap((b) => b.changes.map((c) => `${c.action.split('/').pop()} ${c.to}`)))].slice(0, 3).join(', ')}…)${behind.length > behindTodo.length ? ` · ${plural(behind.length - behindTodo.length, 'pull request')} déjà ouverte${behind.length - behindTodo.length > 1 ? 's' : ''}` : ''}`,
-          detailButton('actions', 'Voir'),
+      ? line('info', tn(behind.length, '{n} dépôt avec des actions GitHub en retard', '{n} dépôts avec des actions GitHub en retard'),
+          `${t('sur le modèle ({list}…)', { list: [...new Set(behind.flatMap((b) => b.changes.map((c) => `${c.action.split('/').pop()} ${c.to}`)))].slice(0, 3).join(', ') })}${behind.length > behindTodo.length ? ` · ${tn(behind.length - behindTodo.length, '{n} pull request déjà ouverte', '{n} pull requests déjà ouvertes')}` : ''}`,
+          detailButton('actions', t('Voir')),
           behindTodo.length
-            ? titled(button(behindTodo.length > 1 ? `Ouvrir les ${behindTodo.length} PR` : 'Ouvrir la PR', (e) => updateActions(behindTodo, e.currentTarget), true),
-                'Une branche et une pull request par dépôt : seules les versions des actions changent, la branche principale n’est pas touchée')
+            ? titled(button(behindTodo.length > 1 ? t('Ouvrir les {n} PR', { n: behindTodo.length }) : t('Ouvrir la PR'), (e) => updateActions(behindTodo, e.currentTarget), true),
+                t('Une branche et une pull request par dépôt : seules les versions des actions changent, la branche principale n’est pas touchée'))
             : null)
       : null),
   ].filter(Boolean).sort((a, b) => a.rank - b.rank).map((l) => l.el);
