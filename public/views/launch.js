@@ -4,23 +4,24 @@
 
 import { api, ask, errorBox, field, h, loading, navId, pageHead, setView } from '../ui.js';
 import { authDisabled } from '../auth.js';
-import { debounce, defaultRepoName, renderChecks, state } from './shared.js';
+import { categoryLabel, debounce, defaultRepoName, renderChecks, state } from './shared.js';
 import { SPEC_TEMPLATES } from './spec-templates.js';
 import { closeStream } from './dev.js';
+import { t, tParts } from '../i18n.js';
 
 // --- launch form ---------------------------------------------------------------------
 
 const LANGS = [
-  { key: 'fr', label: 'Français' },
-  { key: 'en', label: 'Anglais' },
-  { key: 'de', label: 'Allemand' },
-  { key: 'es', label: 'Espagnol' },
+  { key: 'fr', label: t('Français') },
+  { key: 'en', label: t('Anglais') },
+  { key: 'de', label: t('Allemand') },
+  { key: 'es', label: t('Espagnol') },
 ];
 
 export async function showLaunch(key) {
   const nav = navId();
   closeStream();
-  setView(loading('Préparation du formulaire…'));
+  setView(loading(t('Préparation du formulaire…')));
   let prefill;
   try {
     prefill = await api(`prefill?idea=${encodeURIComponent(key)}`);
@@ -58,9 +59,9 @@ export async function showLaunch(key) {
   // Name + repository + live check.
   const owner = prefill.owner;
   const preview = h('div', { class: 'preview' });
-  const checkBox = h('div', { class: 'check-box' }, loading('Vérification du nom…'));
+  const checkBox = h('div', { class: 'check-box' }, loading(t('Vérification du nom…')));
   // State of the name next to the preview: ✓ free, ✗ taken, … being checked.
-  let nameState = { tone: 'wait', text: 'Vérification…' };
+  let nameState = { tone: 'wait', text: t('Vérification…') };
   const renderPreview = () => {
     const repo = form.repoName || '…';
     preview.replaceChildren(
@@ -72,18 +73,18 @@ export async function showLaunch(key) {
             h(
               'dl',
               { class: 'facts' },
-              h('dt', {}, 'Dépôt'),
+              h('dt', {}, t('Dépôt')),
               h('dd', {}, h('code', {}, `github.com/${owner}/${repo}`)),
-              h('dt', {}, 'Image'),
+              h('dt', {}, t('Image')),
               h('dd', {}, h('code', {}, `ghcr.io/${owner}/${repo}:1.0.0`.toLowerCase())),
             ),
           )
         : h(
             'p',
             { class: 'alert alert-warn' },
-            'Compte GitHub cible inconnu : réglez-le dans ',
-            h('a', { href: '#/reglages' }, 'Réglages'),
-            '.',
+            tParts('Compte GitHub cible inconnu : réglez-le dans {link}.', {
+              link: h('a', { href: '#/reglages' }, t('Réglages')),
+            }),
           ),
     );
   };
@@ -95,19 +96,19 @@ export async function showLaunch(key) {
       renderPreview();
     };
     if (!form.displayName.trim() || !form.repoName.trim()) {
-      setState('wait', 'Saisissez un nom');
-      checkBox.replaceChildren(h('p', { class: 'muted' }, 'Saisissez un nom.'));
+      setState('wait', t('Saisissez un nom'));
+      checkBox.replaceChildren(h('p', { class: 'muted' }, t('Saisissez un nom.')));
       return;
     }
-    setState('wait', 'Vérification…');
-    checkBox.replaceChildren(loading('Vérification du nom…'));
+    setState('wait', t('Vérification…'));
+    checkBox.replaceChildren(loading(t('Vérification du nom…')));
     try {
       const params = new URLSearchParams({ displayName: form.displayName, repoName: form.repoName, ideaKey: key });
       const report = await api(`check-name?${params}`);
       if (seq !== checkSeq) return;
-      if (report.conflicts) setState('bad', '✗ Nom déjà pris');
-      else if (report.unknown || report.mentions) setState('warn', '⚠ Nom libre, à vérifier');
-      else setState('ok', '✓ Nom libre');
+      if (report.conflicts) setState('bad', `✗ ${t('Nom déjà pris')}`);
+      else if (report.unknown || report.mentions) setState('warn', `⚠ ${t('Nom libre, à vérifier')}`);
+      else setState('ok', `✓ ${t('Nom libre')}`);
       // All free: the badge and the list below already say it, no third « Nom libre ».
       const allFree = !report.conflicts && !report.unknown && !report.mentions;
       checkBox.replaceChildren(...[
@@ -121,18 +122,18 @@ export async function showLaunch(key) {
                 : 'alert alert-ok',
           },
           report.conflicts
-            ? 'Ce nom est déjà pris.'
+            ? t('Ce nom est déjà pris.')
             : report.unknown
-              ? 'Nom libre, mais une source n’a pas pu être vérifiée.'
+              ? t('Nom libre, mais une source n’a pas pu être vérifiée.')
               : report.mentions
-                ? 'Nom libre, mais cité sur le forum : lisez ces messages avant de lancer (quelqu’un l’a peut-être pris).'
-                : 'Nom libre partout.',
+                ? t('Nom libre, mais cité sur le forum : lisez ces messages avant de lancer (quelqu’un l’a peut-être pris).')
+                : t('Nom libre partout.'),
         ),
         renderChecks(report.checks),
       ].filter(Boolean));
     } catch (err) {
       if (seq === checkSeq) {
-        setState('warn', '⚠ Vérification impossible');
+        setState('warn', `⚠ ${t('Vérification impossible')}`);
         checkBox.replaceChildren(errorBox(err.message));
       }
     }
@@ -191,7 +192,7 @@ export async function showLaunch(key) {
       },
     });
     descInputs[lang].counter = c;
-    return field(h('span', {}, `Description (${label}) `, c.el), descInputs[lang], { error: errorEl(`description.${lang}`) });
+    return field(h('span', {}, t('Description ({lang})', { lang: label }), ' ', c.el), descInputs[lang], { error: errorEl(`description.${lang}`) });
   });
   const copyEnglish = h(
     'button',
@@ -208,7 +209,7 @@ export async function showLaunch(key) {
         }
       },
     },
-    'Copier l’anglais dans les champs vides',
+    t('Copier l’anglais dans les champs vides'),
   );
 
   // Categories (1 to 3).
@@ -233,7 +234,7 @@ export async function showLaunch(key) {
         },
       });
       catBoxes.push(box);
-      return h('label', { class: 'check-line' }, box, ` ${c.label}`);
+      return h('label', { class: 'check-line' }, box, ` ${categoryLabel(c.key)}`);
     }),
   );
   syncCats();
@@ -244,7 +245,7 @@ export async function showLaunch(key) {
     { class: 'options' },
     s.options.map((o) => {
       const disabledReason =
-        o.key === 'claude' && !s.claudeTokenSet ? `aucun jeton Claude (${authDisabled() ? 'Réglages' : 'Mon compte'})` : null;
+        o.key === 'claude' && !s.claudeTokenSet ? t('aucun jeton Claude ({where})', { where: authDisabled() ? t('Réglages') : t('Mon compte') }) : null;
       return h(
         'label',
         { class: 'check-line' },
@@ -274,33 +275,34 @@ export async function showLaunch(key) {
         form.simulate = e.target.checked;
       },
     }),
-    ' Simulation : dérouler toutes les étapes sans rien créer',
+    ` ${t('Simulation : dérouler toutes les étapes sans rien créer')}`,
     simulateLocked
       ? h(
           'span',
           { class: 'muted small' },
-          s.dryRun ? ' — imposée (DRY_RUN=true)' : ' — imposée : lancement réel désactivé',
+          s.dryRun ? ` — ${t('imposée (DRY_RUN=true)')}` : ` — ${t('imposée : lancement réel désactivé')}`,
         )
       : null,
   );
 
   const formError = h('div');
-  const submit = h('button', { class: 'button button-primary', type: 'submit' }, 'Lancer');
+  const submit = h('button', { class: 'button button-primary', type: 'submit' }, t('Lancer'));
 
   const onSubmit = async (e) => {
     e.preventDefault();
     if (
       !form.simulate &&
       !(await ask(
-        `Lancer pour de vrai ?\n\nLe dépôt public ${owner ?? '?'}/${form.repoName} va être créé sur GitHub, avec ses réglages, son issue de suivi` +
-          `${form.actions.claude ? ' et Claude' : ''}.`,
-        { ok: 'Lancer' },
+        form.actions.claude
+          ? t('Lancer pour de vrai ?\n\nLe dépôt public {repo} va être créé sur GitHub, avec ses réglages, son issue de suivi et Claude.', { repo: `${owner ?? '?'}/${form.repoName}` })
+          : t('Lancer pour de vrai ?\n\nLe dépôt public {repo} va être créé sur GitHub, avec ses réglages, son issue de suivi.', { repo: `${owner ?? '?'}/${form.repoName}` }),
+        { ok: t('Lancer') },
       ))
     ) {
       return;
     }
     submit.disabled = true;
-    submit.textContent = 'Lancement…';
+    submit.textContent = t('Lancement…');
     formError.replaceChildren();
     showErrors();
     try {
@@ -327,7 +329,7 @@ export async function showLaunch(key) {
       showErrors(err.details);
       formError.replaceChildren(errorBox(err.message));
       submit.disabled = false;
-      submit.textContent = 'Lancer';
+      submit.textContent = t('Lancer');
     }
   };
 
@@ -342,27 +344,27 @@ export async function showLaunch(key) {
   const advanced = h(
     'details',
     { class: 'advanced', open: ownIdea },
-    h('summary', {}, 'Avancé : descriptions, catégories, mots-clés, cahier des charges, options'),
+    h('summary', {}, t('Avancé : descriptions, catégories, mots-clés, cahier des charges, options')),
     h(
       'fieldset',
       {},
-      h('legend', {}, 'Description du store (10 à 100 caractères)'),
+      h('legend', {}, t('Description du store (10 à 100 caractères)')),
       descFields,
       copyEnglish,
     ),
     h(
       'fieldset',
       {},
-      h('legend', {}, h('span', {}, 'Catégories (1 à 3) '), catCount),
+      h('legend', {}, h('span', {}, t('Catégories (1 à 3)'), ' '), catCount),
       categories,
       errorEl('categories'),
     ),
     h(
       'fieldset',
       {},
-      h('legend', {}, 'Mots-clés et cahier des charges'),
+      h('legend', {}, t('Mots-clés et cahier des charges')),
       field(
-        'Mots-clés (séparés par des virgules)',
+        t('Mots-clés (séparés par des virgules)'),
         h('input', {
           type: 'text',
           value: form.keywords,
@@ -371,45 +373,45 @@ export async function showLaunch(key) {
           },
         }),
         {
-          hint: `Facultatif. Avec des mots-clés, le manifeste demande Gladys ${s.keywordsMinGladys} minimum (règle du store).`,
+          hint: t('Facultatif. Avec des mots-clés, le manifeste demande Gladys {version} minimum (règle du store).', { version: s.keywordsMinGladys }),
           error: errorEl('keywords'),
         },
       ),
       // A model to start from: a frame by kind of integration, to fill in.
       field(
-        'Modèle de cahier des charges',
+        t('Modèle de cahier des charges'),
         h('select', {
           onchange: async (e) => {
             const select = e.currentTarget;
-            const model = SPEC_TEMPLATES.find((t) => t.key === select.value);
+            const model = SPEC_TEMPLATES.find((m) => m.key === select.value);
             select.value = '';
             if (!model) return;
-            if (form.spec.trim() && !(await ask('Remplacer le cahier des charges déjà écrit par ce modèle ?', { ok: 'Remplacer' }))) return;
+            if (form.spec.trim() && !(await ask(t('Remplacer le cahier des charges déjà écrit par ce modèle ?'), { ok: t('Remplacer') }))) return;
             form.spec = model.text;
             specArea.value = model.text;
             specArea.focus();
           },
-        }, h('option', { value: '' }, 'Choisir un modèle…'), SPEC_TEMPLATES.map((t) => h('option', { value: t.key }, t.label))),
-        { hint: 'Facultatif : remplit le cahier des charges avec un plan à compléter (les « … » sont à remplacer).' },
+        }, h('option', { value: '' }, t('Choisir un modèle…')), SPEC_TEMPLATES.map((m) => h('option', { value: m.key }, m.label))),
+        { hint: t('Facultatif : remplit le cahier des charges avec un plan à compléter (les « … » sont à remplacer).') },
       ),
       field(
-        'Cahier des charges',
+        t('Cahier des charges'),
         specArea,
         {
           hint: ownIdea
-            ? 'Ce que l’intégration doit faire (appareils, service, API, lien vers sa documentation) : c’est ce que Claude suit. Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.'
-            : 'Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.',
+            ? t('Ce que l’intégration doit faire (appareils, service, API, lien vers sa documentation) : c’est ce que Claude suit. Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.')
+            : t('Ajouté à CLAUDE.md (section « Objectif ») et à l’issue de suivi.'),
           error: errorEl('spec'),
         },
       ),
     ),
-    h('fieldset', {}, h('legend', {}, 'Actions automatiques'),
+    h('fieldset', {}, h('legend', {}, t('Actions automatiques')),
       field(
-        'Dépôt de référence (CI et options du dépôt)',
+        t('Dépôt de référence (CI et options du dépôt)'),
         h('input', {
           type: 'text',
           value: form.referenceRepo,
-          placeholder: 'ex. mon-compte/gladys-mon-integration',
+          placeholder: t('ex. mon-compte/gladys-mon-integration'),
           autocomplete: 'off',
           spellcheck: 'false',
           oninput: (e) => {
@@ -417,7 +419,7 @@ export async function showLaunch(key) {
           },
         }),
         {
-          hint: 'Vide = CI du modèle et config/repo-settings.json. Sinon, les workflows, Dependabot, les options de fusion, la sécurité, les permissions des Actions et les étiquettes sont copiés depuis ce dépôt. Valeur par défaut : page Réglages.',
+          hint: t('Vide = CI du modèle et config/repo-settings.json. Sinon, les workflows, Dependabot, les options de fusion, la sécurité, les permissions des Actions et les étiquettes sont copiés depuis ce dépôt. Valeur par défaut : page Réglages.'),
           error: errorEl('referenceRepo'),
         },
       ),
@@ -426,10 +428,10 @@ export async function showLaunch(key) {
 
   setView(
     pageHead({
-      back: { href: '#/', label: 'Tableau de bord' },
-      title: ownIdea ? 'Nouvelle intégration' : `Lancer ${prefill.displayName || 'une intégration'}`,
+      back: { href: '#/', label: t('Tableau de bord') },
+      title: ownIdea ? t('Nouvelle intégration') : t('Lancer {name}', { name: prefill.displayName || t('une intégration') }),
       intro: ownIdea
-        ? 'Une idée hors du tracker : remplissez le nom, les descriptions, les catégories et le cahier des charges. Le nom est vérifié comme pour une idée du tracker (store, forum, GitHub).'
+        ? t('Une idée hors du tracker : remplissez le nom, les descriptions, les catégories et le cahier des charges. Le nom est vérifié comme pour une idée du tracker (store, forum, GitHub).')
         : prefill.idea?.description || null,
     }),
     h(
@@ -438,10 +440,10 @@ export async function showLaunch(key) {
       h(
         'fieldset',
         {},
-        h('legend', {}, 'Nom'),
-        field('Nom affiché dans Gladys', nameInput, { error: errorEl('displayName') }),
-        field('Nom du dépôt GitHub', repoInput, {
-          hint: 'Commence obligatoirement par gladys- (l’appli ne travaille que sur ces dépôts).',
+        h('legend', {}, t('Nom')),
+        field(t('Nom affiché dans Gladys'), nameInput, { error: errorEl('displayName') }),
+        field(t('Nom du dépôt GitHub'), repoInput, {
+          hint: t('Commence obligatoirement par gladys- (l’appli ne travaille que sur ces dépôts).'),
           error: errorEl('repoName'),
         }),
         preview,
@@ -451,8 +453,8 @@ export async function showLaunch(key) {
         'p',
         { class: 'muted small' },
         ownIdea
-          ? 'Remplissez aussi le bloc Avancé ci-dessous : descriptions (4 langues), 1 à 3 catégories et le cahier des charges que Claude suivra.'
-          : 'Le reste est rempli depuis le tracker. Claude rédige ensuite les vraies descriptions fr, de et es.',
+          ? t('Remplissez aussi le bloc Avancé ci-dessous : descriptions (4 langues), 1 à 3 catégories et le cahier des charges que Claude suivra.')
+          : t('Le reste est rempli depuis le tracker. Claude rédige ensuite les vraies descriptions fr, de et es.'),
       ),
       // The options come before the button: they are seen before launching.
       advanced,
