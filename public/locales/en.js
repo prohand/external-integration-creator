@@ -12,6 +12,12 @@ import mine from './en/mine.js';
 import mineList from './en/mine-list.js';
 import settings from './en/settings.js';
 import dev from './en/dev.js';
+// Texts written by the server (msg() in src/), translated when shown (ts()).
+import serverAuth from './en/server-auth.js';
+import serverLaunch from './en/server-launch.js';
+import serverLive from './en/server-live.js';
+import serverApp from './en/server-app.js';
+import serverCore from './en/server-core.js';
 
 export default {
   ...core,
@@ -21,4 +27,9 @@ export default {
   ...mineList,
   ...settings,
   ...dev,
+  ...serverAuth,
+  ...serverLaunch,
+  ...serverLive,
+  ...serverApp,
+  ...serverCore,
 };

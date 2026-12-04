@@ -337,7 +337,7 @@ function showSecondFactor({ ticket, methods }, passkeyLogin) {
     } catch (err) {
       fail(err);
       button.disabled = false;
-      if (/mot de passe/.test(err.message)) setTimeout(() => showLogin(err.message), 1500);
+      if (/mot de passe/.test(err.raw ?? err.message)) setTimeout(() => showLogin(err.message), 1500); // raw: the server writes in French
     }
   };
 

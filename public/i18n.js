@@ -12,6 +12,7 @@
 // -----------------------------------------------------------------------------
 
 import EN from './locales/en.js';
+import { fill, makeTranslator } from './i18n-core.js';
 
 const LANGS = ['fr', 'en'];
 const PREF = 'eic:lang';
@@ -36,22 +37,30 @@ function browserLang() {
 
 export const lang = savedLang() ?? browserLang();
 
+// Told to the server too (cookie): for what it sends outside the page (push notifications).
+try {
+  document.cookie = `eic_lang=${lang}; path=/; max-age=31536000; samesite=lax`;
+} catch {
+  /* no cookies: French by default on the server side */
+}
+
 /** For toLocaleString(), localeCompare(), Intl.* */
 export const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
 
-// Keys compared without their non-breaking spaces (French typography: « texte : »).
-const norm = (s) => String(s).replace(/[  ]/g, ' ');
-const english = new Map(Object.entries(EN).map(([fr, en]) => [norm(fr), en]));
-
-function fill(text, vars) {
-  if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (all, name) => (Object.hasOwn(vars, name) ? String(vars[name] ?? '') : all));
-}
+const english = makeTranslator(EN);
 
 /** The text in the language of the page. */
 export function t(text, vars) {
-  const shown = lang === 'en' ? (english.get(norm(text)) ?? text) : text;
-  return fill(shown, vars);
+  return lang === 'en' ? english.text(text, vars) : fill(text, vars);
+}
+
+/**
+ * A text written by the server (an error, a step, a log line, a note…), already
+ * filled in French: translated when it matches a known text (see i18n-core.js),
+ * else shown as it is. Values that are not text come back unchanged.
+ */
+export function ts(text) {
+  return lang === 'en' ? english.filled(text) : text;
 }
 
 /**
@@ -60,7 +69,7 @@ export function t(text, vars) {
  *   tParts('Ouvrez {link} pour continuer.', { link: extLink(url, t('la page')) })
  */
 export function tParts(text, vars = {}) {
-  const shown = lang === 'en' ? (english.get(norm(text)) ?? text) : text;
+  const shown = lang === 'en' ? english.text(text) : text;
   return shown.split(/(\{\w+\})/).filter(Boolean).map((part) => {
     const name = /^\{(\w+)\}$/.exec(part)?.[1];
     return name && Object.hasOwn(vars, name) ? vars[name] : part;

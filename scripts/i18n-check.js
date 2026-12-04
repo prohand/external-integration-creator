@@ -15,11 +15,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PUBLIC = join(ROOT, 'public');
+const SRC = join(ROOT, 'src');
 const SKIP_DIRS = new Set(['fonts', 'locales']);
 // Files without interface text (or not translated: the service worker, the QR code builder).
-const SKIP_FILES = new Set(['sw.js', 'qr.js', 'i18n.js']);
+const SKIP_FILES = new Set(['sw.js', 'qr.js', 'i18n.js', 'i18n-core.js']);
+// Browser: t(), tn(), tParts(). Server (src/): msg(), msgn().
+const CALLS = { public: ['t', 'tn', 'tParts'], src: ['msg', 'msgn'] };
+const PLURAL = new Set(['tn', 'msgn']);
 
-export function listFiles(dir = PUBLIC) {
+export function listFiles(dir) {
+  if (!dir) return [...listFiles(PUBLIC), ...listFiles(SRC)];
   const out = [];
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
@@ -163,19 +168,19 @@ export function tokenize(src) {
 const isText = (tk) => tk && (tk.type === 'str' || (tk.type === 'tpl' && tk.plain));
 
 /** The texts given to t() and tn(), and the tokens they come from. */
-export function extractCalls(tokens) {
+export function extractCalls(tokens, names = CALLS.public) {
   const keys = [];
   const used = new Set();
   const bad = [];
   for (let k = 0; k < tokens.length; k += 1) {
     const tk = tokens[k];
-    if (tk.type !== 'word' || !['t', 'tn', 'tParts'].includes(tk.value)) continue;
+    if (tk.type !== 'word' || !names.includes(tk.value)) continue;
     const before = tokens[k - 1];
     if (before?.type === 'punct' && (before.value === '.' || before.value === '?.')) continue;
     if (before?.type === 'word' && before.value === 'function') continue;
     if (tokens[k + 1]?.value !== '(') continue;
     let p = k + 2;
-    if (tk.value === 'tn') {
+    if (PLURAL.has(tk.value)) {
       // skip the number: up to the first comma at this depth
       let depth = 0;
       while (p < tokens.length) {
@@ -187,7 +192,7 @@ export function extractCalls(tokens) {
       }
       p += 1;
       for (const at of [p, p + 2]) {
-        if (!isText(tokens[at])) bad.push({ line: tk.line, why: 'tn() attend deux textes fixes' });
+        if (!isText(tokens[at])) bad.push({ line: tk.line, why: `${tk.value}() attend deux textes fixes` });
         else {
           keys.push({ key: tokens[at].value, line: tokens[at].line });
           used.add(tokens[at]);
@@ -196,7 +201,7 @@ export function extractCalls(tokens) {
       continue;
     }
     if (!isText(tokens[p])) {
-      bad.push({ line: tk.line, why: 't() attend un texte fixe (pas de ${…} ni de variable)' });
+      bad.push({ line: tk.line, why: `${tk.value}() attend un texte fixe (pas de \${…} ni de variable)` });
       continue;
     }
     keys.push({ key: tokens[p].value, line: tokens[p].line });
@@ -253,7 +258,7 @@ export async function check({ files = listFiles(), loose = false } = {}) {
   for (const file of files) {
     const rel = relative(ROOT, file);
     const tokens = tokenize(readFileSync(file, 'utf8'));
-    const { keys, used, bad } = extractCalls(tokens);
+    const { keys, used, bad } = extractCalls(tokens, file.startsWith(SRC) ? CALLS.src : CALLS.public);
     for (const b of bad) problems.push(`${rel}:${b.line}  ${b.why}`);
     for (const { key, line } of keys) all.push({ key, where: `${rel}:${line}` });
     if (loose) {

@@ -53,3 +53,31 @@ test('t(), tn() and tParts() in English', async () => {
   const link = { node: true };
   assert.deepEqual(tParts('Votre jeton {kind} a expiré le {when}.', { kind: link, when: 'x' }), ['Your ', link, ' token expired on ', 'x', '.']);
 });
+
+test('server texts: filled French texts are matched back to their English version', async () => {
+  const { makeTranslator } = await import('../public/i18n-core.js');
+  const { filled } = makeTranslator({
+    'Dépôt {repo} créé': 'Repository {repo} created',
+    '{step} : {message}': '{step}: {message}',
+    'Création du dépôt': 'Creating the repository',
+    'Nom déjà pris': 'Name already taken',
+    'Le tracker indique « {status} »': 'The tracker says “{status}”',
+    Libre: 'Available',
+  });
+  assert.equal(filled('Dépôt gladys-x créé'), 'Repository gladys-x created');
+  assert.equal(filled('Création du dépôt : Nom déjà pris'), 'Creating the repository: Name already taken'); // parts translated too
+  assert.equal(filled('Le tracker indique « Libre »'), 'The tracker says “Available”');
+  assert.equal(filled('✓ Dépôt gladys-a créé\n✗ Nom déjà pris'), '✓ Repository gladys-a created\n✗ Name already taken'); // line by line, marks kept
+  assert.equal(filled('Texte inconnu'), 'Texte inconnu');
+  assert.equal(filled('  Libre '), '  Available ');
+  assert.equal(filled(42), 42);
+});
+
+test('server: msg() and msgn() fill the French text, translate() gives the English one', async () => {
+  const { msg, msgn, translate } = await import('../src/i18n.js');
+  assert.equal(msg('Erreur {status}', { status: 500 }), 'Erreur 500');
+  assert.equal(msgn(0, 'dans {n} jour', 'dans {n} jours'), 'dans 0 jour');
+  assert.equal(msgn(3, 'dans {n} jour', 'dans {n} jours'), 'dans 3 jours');
+  assert.equal(translate('en', 'Erreur 500'), 'Error 500');
+  assert.equal(translate('fr', 'Erreur 500'), 'Erreur 500');
+});

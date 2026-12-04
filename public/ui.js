@@ -4,7 +4,7 @@
 // never with innerHTML.
 // -----------------------------------------------------------------------------
 
-import { locale, t } from './i18n.js';
+import { locale, t, ts } from './i18n.js';
 
 /** Called when the API answers 401 (session expired): shows the login page. */
 let onLoggedOut = () => {};
@@ -76,7 +76,9 @@ export async function api(path, { method = 'GET', body } = {}) {
   const loggedOut = response.status === 401 && data.details?.login;
   if (loggedOut) onLoggedOut();
   if (!response.ok) {
-    const error = new Error(data.error || t('Erreur {status}', { status: response.status }));
+    // The message of the server, in the language of the page; `raw`: as written (French).
+    const error = new Error(data.error ? ts(data.error) : t('Erreur {status}', { status: response.status }));
+    error.raw = data.error ?? '';
     error.details = data.details;
     error.status = response.status;
     if (loggedOut) error.loggedOut = true; // the login page is shown: nothing more to draw
