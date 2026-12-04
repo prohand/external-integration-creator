@@ -166,8 +166,10 @@ test('the personalization commit writes CLAUDE.md in the GitHub language', () =>
   assert.match(fr['CLAUDE.md'], /## Objectif\n/);
   assert.match(en['CLAUDE.md'], /## Objective\n/);
   assert.doesNotMatch(en['CLAUDE.md'], /## Objectif\n/);
-  // The other files do not depend on the setting (README, SECURITY.md, CHANGELOG.md in English, docs one per language).
-  for (const path of Object.keys(fr).filter((p) => p !== 'CLAUDE.md')) assert.equal(en[path], fr[path], path);
+  // README: the French description line only in French.
+  assert.equal(en['README.md'], fr['README.md'].replace(/_[^\n]*_\n\n(?=An external)/, ''));
+  // The other files do not depend on the setting (SECURITY.md, CHANGELOG.md in English, docs one per language).
+  for (const path of Object.keys(fr).filter((p) => !['CLAUDE.md', 'README.md'].includes(p))) assert.equal(en[path], fr[path], path);
 });
 
 test('a real launch with the GitHub language in English: issue, CLAUDE.md, labels', async () => {
@@ -213,4 +215,21 @@ test('« Appliquer aux dépôts déjà lancés »: the claude.yml commit in the 
   } finally {
     await world.close();
   }
+});
+
+test('README: the French description only when the GitHub texts are in French', async () => {
+  const { readmeText } = await import('../src/launch/texts.js');
+  const info = { displayName: 'Oral-B', description: { en: 'Toothbrushes', fr: 'Brosses à dents' }, repoUrl: 'https://github.com/me/gladys-oral-b', image: 'ghcr.io/me/gladys-oral-b', owner: 'me', repo: 'gladys-oral-b', sdk: null };
+  const fr = readmeText(info);
+  const en = readmeText({ ...info, lang: 'en' });
+  assert.ok(fr.includes('Toothbrushes\n\n_Brosses à dents_\n\nAn external integration'));
+  assert.ok(en.includes('Toothbrushes\n\nAn external integration'));
+  assert.ok(!en.includes('Brosses à dents'));
+});
+
+test('claude.yml commit: one turn is singular in both languages', async () => {
+  const { inLangN } = await import('../src/i18n.js');
+  assert.equal(inLangN('en', 1, 'chore(claude): {n} tour', 'chore(claude): {n} tours'), 'chore(claude): 1 turn');
+  assert.equal(inLangN('en', 90, 'chore(claude): {n} tour', 'chore(claude): {n} tours'), 'chore(claude): 90 turns');
+  assert.equal(inLangN('fr', 1, 'chore(claude): {n} tour', 'chore(claude): {n} tours'), 'chore(claude): 1 tour');
 });

@@ -67,7 +67,7 @@ export function renamePackage(text, newName) {
  * @param {object} integ - { owner, repoName, displayName, description, categories, keywords, spec, claude, maxTurns }
  * @param {object} sources - template file contents, by path (null when missing)
  * @param {string} branch - default branch of the new repository
- * @param {{ lang?: 'fr' | 'en' }} [options] - lang: language of the texts written on GitHub (CLAUDE.md)
+ * @param {{ lang?: 'fr' | 'en' }} [options] - lang: language of the texts written on GitHub (CLAUDE.md, README)
  * @returns {{ files: Record<string,string>, manifest: object }}
  */
 export function buildFiles(integ, sources, branch, { lang = 'fr' } = {}) {
@@ -105,7 +105,7 @@ export function buildFiles(integ, sources, branch, { lang = 'fr' } = {}) {
   }
 
   const sdk = sdkVersion(sources['package.json']);
-  files['README.md'] = readmeText({ ...integ, repoUrl, image, owner, repo: repoName, sdk });
+  files['README.md'] = readmeText({ ...integ, repoUrl, image, owner, repo: repoName, sdk, lang });
   for (const lang of DOC_LANGS) {
     files[`docs/${lang}.md`] = docText(lang, { ...integ, repoUrl });
   }

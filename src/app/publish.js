@@ -7,7 +7,7 @@
 import { updateClaudeArgs } from '../launch/texts.js';
 import { loadRepoSettings } from '../settings.js';
 import { ApiError } from '../web.js';
-import { inLang, msg } from '../i18n.js';
+import { inLang, inLangN, msg } from '../i18n.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installPublish(app) {
@@ -55,7 +55,7 @@ export function installPublish(app) {
       // Commit message in the language of the texts written on GitHub (Réglages).
       const lang = db.state.settings?.githubLang === 'en' ? 'en' : 'fr';
       const commitMessage = [
-        inLang(lang, 'chore(claude): {n} tours', { n: options.maxTurns }),
+        inLangN(lang, options.maxTurns, 'chore(claude): {n} tour', 'chore(claude): {n} tours'),
         options.claudeModel ? inLang(lang, ', modèle {model}', { model: options.claudeModel }) : '',
         options.claudeEffort ? `, effort ${options.claudeEffort}` : '',
       ].join('');

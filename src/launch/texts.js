@@ -151,15 +151,15 @@ export function docText(lang, { displayName, description, repoUrl }) {
 
 // --- README / CHANGELOG / CLAUDE.md ------------------------------------------
 
-export function readmeText({ displayName, description, repoUrl, image, owner, repo, sdk }) {
+export function readmeText({ displayName, description, repoUrl, image, owner, repo, sdk, lang = 'fr' }) {
   const n = mdInline(displayName);
+  // GitHub texts in French (Réglages): the French description under the English one.
+  const french = lang === 'en' ? '' : `_${mdInline(description.fr)}_\n\n`;
   return `# ${n}
 
 ${mdInline(description.en)}
 
-_${mdInline(description.fr)}_
-
-An external integration for [Gladys Assistant](https://gladysassistant.com), built with the official SDK [\`${SDK_PACKAGE}\`](${SDK_URL})${sdk ? ` (\`${sdk}\`)` : ''}, from the [official JavaScript template](https://github.com/GladysAssistant/integration-template-js).
+${french}An external integration for [Gladys Assistant](https://gladysassistant.com), built with the official SDK [\`${SDK_PACKAGE}\`](${SDK_URL})${sdk ? ` (\`${sdk}\`)` : ''}, from the [official JavaScript template](https://github.com/GladysAssistant/integration-template-js).
 
 > Status: in development. Follow the progress in the [issues](${repoUrl}/issues).
 

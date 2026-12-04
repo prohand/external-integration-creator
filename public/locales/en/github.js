@@ -26,6 +26,7 @@ export default {
   'Prêt pour le store Gladys': 'Ready for the Gladys store',
 
   // --- commit of Réglages → « Appliquer aux dépôts déjà lancés » (src/app/publish.js) ---
+  'chore(claude): {n} tour': 'chore(claude): {n} turn',
   'chore(claude): {n} tours': 'chore(claude): {n} turns',
   ', modèle {model}': ', model {model}',
 };
