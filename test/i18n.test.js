@@ -73,6 +73,10 @@ test('server texts: filled French texts are matched back to their English versio
   assert.equal(filled('Le tracker indique « a : b »'), 'The tracker says “a : b”');
   assert.equal(filled('  Libre '), '  Available ');
   assert.equal(filled(42), 42);
+  // shapes: only the server's texts are searched by their shape
+  const browser = makeTranslator({ '{day} à {time}': '{day} at {time}', Libre: 'Available' }, {});
+  assert.equal(browser.filled('Aucune réservation à ce nom'), 'Aucune réservation à ce nom');
+  assert.equal(browser.filled('Libre'), 'Available');
 });
 
 test('server: msg() and msgn() fill the French text, translate() gives the English one', async () => {
@@ -80,6 +84,8 @@ test('server: msg() and msgn() fill the French text, translate() gives the Engli
   assert.equal(msg('Erreur {status}', { status: 500 }), 'Erreur 500');
   assert.equal(msgn(0, 'dans {n} jour', 'dans {n} jours'), 'dans 0 jour');
   assert.equal(msgn(3, 'dans {n} jour', 'dans {n} jours'), 'dans 3 jours');
-  assert.equal(translate('en', 'Erreur 500'), 'Error 500');
-  assert.equal(translate('fr', 'Erreur 500'), 'Erreur 500');
+  const text = msg('Impossible de joindre {host} ({reason})', { host: 'api.github.com', reason: 'délai dépassé' });
+  assert.equal(text, 'Impossible de joindre api.github.com (délai dépassé)');
+  assert.equal(translate('en', text), 'Can’t reach api.github.com (timed out)');
+  assert.equal(translate('fr', text), text);
 });

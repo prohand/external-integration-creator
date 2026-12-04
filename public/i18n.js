@@ -11,7 +11,7 @@
 // - `npm run i18n` checks that every text has its English version.
 // -----------------------------------------------------------------------------
 
-import EN from './locales/en.js';
+import EN, { SERVER } from './locales/en.js';
 import { fill, makeTranslator } from './i18n-core.js';
 
 const LANGS = ['fr', 'en'];
@@ -47,7 +47,7 @@ try {
 /** For toLocaleString(), localeCompare(), Intl.* */
 export const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
 
-const english = makeTranslator(EN);
+const english = makeTranslator(EN, SERVER);
 
 /** The text in the language of the page. */
 export function t(text, vars) {

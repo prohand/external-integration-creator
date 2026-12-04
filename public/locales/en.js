@@ -19,6 +19,15 @@ import serverLive from './en/server-live.js';
 import serverApp from './en/server-app.js';
 import serverCore from './en/server-core.js';
 
+/** The texts of the server only: the ones ts() looks for by their shape (see i18n-core.js). */
+export const SERVER = {
+  ...serverAuth,
+  ...serverLaunch,
+  ...serverLive,
+  ...serverApp,
+  ...serverCore,
+};
+
 export default {
   ...core,
   ...auth,

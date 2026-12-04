@@ -20,10 +20,15 @@ export function fill(text, vars) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function makeTranslator(dict) {
+/**
+ * dict: every known text (exact matches). shapes: the texts searched by their
+ * shape in filled() — the server's only: the browser's own keys (« {day} à {time} »,
+ * « {n} en cours »…) would catch pieces of server messages.
+ */
+export function makeTranslator(dict, shapes = dict) {
   const exact = new Map(Object.entries(dict).map(([fr, en]) => [norm(fr), en]));
   const patterns = [];
-  for (const [fr, en] of Object.entries(dict)) {
+  for (const [fr, en] of Object.entries(shapes)) {
     const parts = norm(fr).split(/(\{\w+\})/).filter((p) => p !== '');
     const names = parts.filter((p) => /^\{\w+\}$/.test(p)).map((p) => p.slice(1, -1));
     if (!names.length) continue;

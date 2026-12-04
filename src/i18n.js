@@ -12,7 +12,7 @@
 // forum do NOT go through it.
 // -----------------------------------------------------------------------------
 
-import EN from '../public/locales/en.js';
+import EN, { SERVER } from '../public/locales/en.js';
 import { fill, makeTranslator } from '../public/i18n-core.js';
 
 export const msg = (text, vars) => fill(text, vars);
@@ -25,7 +25,7 @@ let english = null;
 /** A filled French text in `lang` (push notifications: written by the server). */
 export function translate(lang, text) {
   if (lang !== 'en') return text;
-  english ??= makeTranslator(EN);
+  english ??= makeTranslator(EN, SERVER);
   return english.filled(text);
 }
 

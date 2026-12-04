@@ -99,7 +99,7 @@ export default {
   'Données en cache : {error}': 'Cached data: {error}',
   'Compte GitHub du jeton illisible : {error}': 'GitHub account of the token unreadable: {error}',
   'Simulation : {method} {path}': 'Simulation: {method} {path}',
-  'Cette publication': 'This publishing',
+  'Cette publication': 'This publication',
   publications: 'publishing',
   'Le lancement est encore en cours.': 'The launch is still in progress.',
   'Simulation : il n’y a pas de développement réel à suivre.': 'Simulation: there is no real development to follow.',
