@@ -5,11 +5,12 @@
 // quotas from GitHub's answers).
 // -----------------------------------------------------------------------------
 
+import { locale, t, tn } from '../i18n.js';
 import { api, h, isLoggedOut } from '../ui.js';
 import { state } from './shared.js';
 
-export const num = (n) => Number(n ?? 0).toLocaleString('fr-FR');
-export const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
+export const num = (n) => Number(n ?? 0).toLocaleString(locale);
+export const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '');
 const resetOf = (q) => (q?.resetAt ? new Date(q.resetAt).toISOString() : null);
 
 /**
@@ -26,16 +27,16 @@ export function shareBar(share, attrs = {}) {
 export function quotaRow(label, q, hint) {
   if (!q) {
     return h('div', { class: 'quota-row' },
-      h('div', { class: 'quota-head' }, h('strong', {}, label), h('span', { class: 'muted small' }, 'pas encore connu (aucun appel)')),
+      h('div', { class: 'quota-head' }, h('strong', {}, label), h('span', { class: 'muted small' }, t('pas encore connu (aucun appel)'))),
       hint ? h('p', { class: 'muted small' }, hint) : null);
   }
   const share = q.limit ? Math.max(0, Math.min(1, q.remaining / q.limit)) : 1;
   return h('div', { class: `quota-row${share < 0.1 ? ' is-low' : ''}` },
     h('div', { class: 'quota-head' },
       h('strong', {}, label),
-      h('span', {}, h('strong', {}, num(q.remaining)), q.limit ? ` / ${num(q.limit)} restants` : ' restants',
-        q.resetAt ? h('span', { class: 'muted small' }, ` · remis à zéro à ${hm(resetOf(q))}`) : null)),
-    shareBar(share, { role: 'img', 'aria-label': `${Math.round(share * 100)} % restants` }),
+      h('span', {}, h('strong', {}, num(q.remaining)), q.limit ? ` / ${t('{limit} restants', { limit: num(q.limit) })}` : ` ${t('restants')}`,
+        q.resetAt ? h('span', { class: 'muted small' }, ` · ${t('remis à zéro à {time}', { time: hm(resetOf(q)) })}`) : null)),
+    shareBar(share, { role: 'img', 'aria-label': t('{n} % restants', { n: Math.round(share * 100) }) }),
     hint ? h('p', { class: 'muted small' }, hint) : null);
 }
 
@@ -62,11 +63,11 @@ export function takeQuotaScroll() {
 export function resetWhen(iso) {
   const d = new Date(iso);
   const today = d.toDateString() === new Date().toDateString();
-  return `${today ? '' : `${d.toLocaleDateString('fr-FR', { weekday: 'long' })} `}à ${hm(iso)}`;
+  return today ? t('à {time}', { time: hm(iso) }) : t('{day} à {time}', { day: d.toLocaleDateString(locale, { weekday: 'long' }), time: hm(iso) });
 }
 
 /** « Abonnement de alice » ; the token of Réglages (accounts off) ; a common token of an older version. */
-export const subscriptionName = (s) => (s.shared ? (s.old ? 'Ancien jeton commun' : 'Jeton de Réglages') : `Abonnement de ${s.username ?? '?'}`);
+export const subscriptionName = (s) => (s.shared ? (s.old ? t('Ancien jeton commun') : t('Jeton de Réglages')) : t('Abonnement de {name}', { name: s.username ?? '?' }));
 
 /** Claude subscriptions whose limit is reached (seen by the automatic loops), mine first. */
 export function claudeLimited() {
@@ -76,21 +77,21 @@ export function claudeLimited() {
 /** One Claude subscription: limit reached or not, what runs, what waits. */
 function claudeRow(s) {
   const parts = [
-    s.working ? `${s.working} en cours` : null,
-    s.queued ? `${s.queued} en file` : null,
-    `${s.repos} dépôt${s.repos > 1 ? 's' : ''}`,
+    s.working ? t('{n} en cours', { n: s.working }) : null,
+    s.queued ? t('{n} en file', { n: s.queued }) : null,
+    tn(s.repos, '{n} dépôt', '{n} dépôts'),
   ].filter(Boolean).join(' · ');
   return h('div', { class: `quota-row${s.limited ? ' is-low' : ''}` },
     h('div', { class: 'quota-head' },
-      h('strong', {}, subscriptionName(s), s.mine ? h('span', { class: 'muted small' }, ' (le vôtre)') : null),
+      h('strong', {}, subscriptionName(s), s.mine ? h('span', { class: 'muted small' }, ` (${t('le vôtre')})`) : null),
       s.limited
-        ? h('span', { class: 'badge st st-error' }, 'Limite atteinte')
-        : h('span', { class: 'badge st st-done' }, 'Pas de limite vue')),
+        ? h('span', { class: 'badge st st-error' }, t('Limite atteinte'))
+        : h('span', { class: 'badge st st-done' }, t('Pas de limite vue'))),
     h('p', { class: 'muted small' },
       s.limited
-        ? `${s.limited.resetAt ? `Reprise ${resetWhen(s.limited.resetAt)}` : 'Heure de reprise inconnue'} · ${s.limited.count} en attente (${s.limited.names.join(', ')}${s.limited.count > s.limited.names.length ? '…' : ''}) · ${parts}`
+        ? `${s.limited.resetAt ? t('Reprise {when}', { when: resetWhen(s.limited.resetAt) }) : t('Heure de reprise inconnue')} · ${t('{n} en attente ({names})', { n: s.limited.count, names: `${s.limited.names.join(', ')}${s.limited.count > s.limited.names.length ? '…' : ''}` })} · ${parts}`
         : parts),
-    s.old ? h('p', { class: 'small' }, 'À remplacer : « Jeton Claude » dans Mes intégrations met le vôtre sur ces dépôts.') : null);
+    s.old ? h('p', { class: 'small' }, t('À remplacer : « Jeton Claude » dans Mes intégrations met le vôtre sur ces dépôts.')) : null);
 }
 
 /** REST calls short (below the reserve of the automatic loops): { remaining, resetAt }, else null. */
@@ -121,12 +122,14 @@ function renderGauge() {
   const share = core?.limit ? Math.max(0, Math.min(1, core.remaining / core.limit)) : 1;
   button.className = `quota-gauge quota-${tone(q)}`;
   button.title = core
-    ? `Appels GitHub restants : ${num(core.remaining)} / ${num(core.limit)}${core.resetAt ? `, remis à zéro à ${hm(resetOf(core))}` : ''}. Cliquez pour le détail.`
-    : 'Appels GitHub : pas encore connus (aucun appel depuis le démarrage). Cliquez pour le détail.';
+    ? core.resetAt
+      ? t('Appels GitHub restants : {remaining} / {limit}, remis à zéro à {time}. Cliquez pour le détail.', { remaining: num(core.remaining), limit: num(core.limit), time: hm(resetOf(core)) })
+      : t('Appels GitHub restants : {remaining} / {limit}. Cliquez pour le détail.', { remaining: num(core.remaining), limit: num(core.limit) })
+    : t('Appels GitHub : pas encore connus (aucun appel depuis le démarrage). Cliquez pour le détail.');
   button.setAttribute('aria-expanded', String(Boolean(pop)));
   button.replaceChildren(
     h('span', { class: 'quota-gauge-head' },
-      h('span', { class: 'quota-gauge-label' }, 'API GitHub'),
+      h('span', { class: 'quota-gauge-label' }, t('API GitHub')),
       h('span', { class: 'quota-gauge-value' }, core ? num(core.remaining) : '—', core?.limit ? h('span', { class: 'quota-gauge-limit' }, ` / ${num(core.limit)}`) : null)),
     core ? shareBar(share, { 'aria-hidden': 'true' }) : shareBar(0, { 'aria-hidden': 'true' }),
   );
@@ -138,25 +141,25 @@ function fillPop() {
   const short = quotaShort();
   pop.replaceChildren(...[
     h('div', { class: 'quota-pop-head' },
-      h('strong', {}, 'Quotas GitHub'),
-      h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Fermer', onclick: closePop }, '✕')),
-    short ? h('p', { class: 'alert alert-warn small' }, `Sous ${num(short.reserve)} appels : les boucles automatiques attendent la remise à zéro, vos clics passent d’abord.`) : null,
-    quotaRow('REST (par heure)', q.core),
-    quotaRow('GraphQL (par heure)', q.graphql),
-    quotaRow('Recherche (par minute)', q.search),
+      h('strong', {}, t('Quotas GitHub')),
+      h('button', { class: 'icon-button', type: 'button', 'aria-label': t('Fermer'), onclick: closePop }, '✕')),
+    short ? h('p', { class: 'alert alert-warn small' }, t('Sous {n} appels : les boucles automatiques attendent la remise à zéro, vos clics passent d’abord.', { n: num(short.reserve) })) : null,
+    quotaRow(t('REST (par heure)'), q.core),
+    quotaRow(t('GraphQL (par heure)'), q.graphql),
+    quotaRow(t('Recherche (par minute)'), q.search),
     h('div', { class: 'quota-pop-top' },
-      h('strong', { class: 'small' }, 'Plus gros consommateurs, dernière heure'),
+      h('strong', { class: 'small' }, t('Plus gros consommateurs, dernière heure')),
       q.top?.length
         ? h('ul', {}, q.top.map((c) => h('li', {},
             h('span', {}, c.source.charAt(0).toUpperCase() + c.source.slice(1)),
-            h('span', { class: 'muted' }, `${num(c.count)}${c.free ? ` (+${num(c.free)} gratuits)` : ''}`))))
-        : h('p', { class: 'muted small' }, 'Aucun appel pour l’instant.')),
-    h('a', { href: '#/reglages', class: 'small', onclick: () => { scrollWanted = true; closePop(); } }, 'Tout voir dans Réglages →'),
+            h('span', { class: 'muted' }, `${num(c.count)}${c.free ? ` ${t('(+{n} gratuits)', { n: num(c.free) })}` : ''}`))))
+        : h('p', { class: 'muted small' }, t('Aucun appel pour l’instant.'))),
+    h('a', { href: '#/reglages', class: 'small', onclick: () => { scrollWanted = true; closePop(); } }, t('Tout voir dans Réglages →')),
     q.claude?.length
       ? h('div', { class: 'quota-pop-claude' },
-          h('strong', {}, 'Abonnements Claude'),
+          h('strong', {}, t('Abonnements Claude')),
           q.claude.map(claudeRow),
-          h('p', { class: 'muted small' }, 'Ce que l’appli a vu, sans appel en plus. Le pourcentage utilisé (5 h, semaine) n’est pas lisible avec un jeton « claude setup-token ».'))
+          h('p', { class: 'muted small' }, t('Ce que l’appli a vu, sans appel en plus. Le pourcentage utilisé (5 h, semaine) n’est pas lisible avec un jeton « claude setup-token ».')))
       : null,
   ].filter(Boolean));
 }
@@ -182,7 +185,7 @@ function closePop() {
 export function openQuotaPop() {
   if (pop) return closePop();
   const button = document.getElementById('quota');
-  pop = h('div', { class: 'quota-pop', role: 'dialog', 'aria-label': 'Quotas GitHub et abonnements Claude' });
+  pop = h('div', { class: 'quota-pop', role: 'dialog', 'aria-label': t('Quotas GitHub et abonnements Claude') });
   fillPop();
   document.body.append(pop);
   // Computer: next to the gauge of the menu; phone: under the top bar (CSS).

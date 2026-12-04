@@ -6,7 +6,9 @@
 // -----------------------------------------------------------------------------
 
 import core from './en/core.js';
+import dashboard from './en/dashboard.js';
 
 export default {
   ...core,
+  ...dashboard,
 };

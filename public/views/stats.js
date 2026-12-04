@@ -2,26 +2,27 @@
 // « Statistiques » page: what the app knows of its integrations, in numbers.
 // -----------------------------------------------------------------------------
 
+import { locale, t, tn } from '../i18n.js';
 import { api, emptyState, errorBox, h, icon, loading, navId, pageHead, setView, statTiles } from '../ui.js';
 import { closeStream } from './dev.js';
 
-const num = (n) => Number(n).toLocaleString('fr-FR');
+const num = (n) => Number(n).toLocaleString(locale);
 
 /** « 6 h », « 1,5 jour », « 12 jours ». */
 export function duration(hours) {
   if (hours === null || hours === undefined) return '—';
-  if (hours < 48) return `${num(Math.round(hours * 10) / 10)} h`;
+  if (hours < 48) return t('{n} h', { n: num(Math.round(hours * 10) / 10) });
   const days = Math.round((hours / 24) * 10) / 10;
-  return `${num(days)} jours`;
+  return t('{n} jours', { n: num(days) });
 }
 
-const MONTH = new Intl.DateTimeFormat('fr-FR', { month: 'short' });
-const MONTH_LONG = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
+const MONTH = new Intl.DateTimeFormat(locale, { month: 'short' });
+const MONTH_LONG = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' });
 const dateOf = (month) => new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1);
 
 const SERIES = [
-  { key: 'launched', label: 'Lancées', one: 'lancée' },
-  { key: 'published', label: 'Publiées', one: 'publiée' },
+  { key: 'launched', label: t('Lancées'), one: t('lancée') },
+  { key: 'published', label: t('Publiées'), one: t('publiée') },
 ];
 
 /** Launches and publications of the last 12 months: two bars a month, a legend, the table under it. */
@@ -34,7 +35,7 @@ function monthsChart(months) {
   const show = (m) => () => {
     tip.replaceChildren(
       h('strong', {}, MONTH_LONG.format(dateOf(m.month))),
-      ...SERIES.map((s, n) => h('span', { class: 'chart-tip-line' }, h('span', { class: `chart-key series-${n + 1}`, 'aria-hidden': 'true' }), `${s.label} : ${num(m[s.key])}`)),
+      ...SERIES.map((s, n) => h('span', { class: 'chart-tip-line' }, h('span', { class: `chart-key series-${n + 1}`, 'aria-hidden': 'true' }), t('{label} : {n}', { label: s.label, n: num(m[s.key]) }))),
     );
     tip.hidden = false;
   };
@@ -55,7 +56,11 @@ function monthsChart(months) {
           h('button', {
             class: 'chart-column',
             type: 'button',
-            'aria-label': `${MONTH_LONG.format(dateOf(m.month))} : ${m.launched} ${m.launched > 1 ? 'lancées' : 'lancée'}, ${m.published} ${m.published > 1 ? 'publiées' : 'publiée'}`,
+            'aria-label': t('{month} : {launched}, {published}', {
+              month: MONTH_LONG.format(dateOf(m.month)),
+              launched: tn(m.launched, '{n} lancée', '{n} lancées'),
+              published: tn(m.published, '{n} publiée', '{n} publiées'),
+            }),
             onmouseenter: show(m),
             onfocus: show(m),
             onblur: () => { tip.hidden = true; },
@@ -68,10 +73,10 @@ function monthsChart(months) {
     ),
     tip,
     h('details', { class: 'chart-table' },
-      h('summary', {}, 'Voir les chiffres'),
+      h('summary', {}, t('Voir les chiffres')),
       h('div', { class: 'table-wrap' },
         h('table', { class: 'table table-compact' },
-          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Mois'), SERIES.map((s) => h('th', { scope: 'col' }, s.label)))),
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('Mois')), SERIES.map((s) => h('th', { scope: 'col' }, s.label)))),
           h('tbody', {}, [...months].reverse().map((m) =>
             h('tr', {}, h('th', { scope: 'row' }, MONTH_LONG.format(dateOf(m.month))), SERIES.map((s) => h('td', {}, num(m[s.key]))))))))),
   );
@@ -81,10 +86,10 @@ export async function showStats() {
   const nav = navId();
   closeStream();
   let load;
-  const refresh = h('button', { class: 'button', type: 'button', onclick: () => load() }, icon('refresh'), 'Actualiser');
+  const refresh = h('button', { class: 'button', type: 'button', onclick: () => load() }, icon('refresh'), t('Actualiser'));
   const head = () => pageHead({
-    title: 'Statistiques',
-    intro: 'Calculées avec ce que l’appli sait déjà de ses intégrations : aucun appel à GitHub. Les durées, la CI et les relances ne comptent que les intégrations lancées ici (pas les dépôts importés).',
+    title: t('Statistiques'),
+    intro: t('Calculées avec ce que l’appli sait déjà de ses intégrations : aucun appel à GitHub. Les durées, la CI et les relances ne comptent que les intégrations lancées ici (pas les dépôts importés).'),
     actions: [refresh],
   });
   load = async () => {
@@ -97,51 +102,65 @@ export async function showStats() {
       return;
     }
     if (nav !== navId()) return; // another page opened meanwhile
-    const t = s.totals;
-    if (!t.integrations) {
-      setView(head(), emptyState('inbox', 'Pas encore de chiffres', 'Lancez ou importez une intégration : les statistiques se remplissent toutes seules.'));
+    const totals = s.totals;
+    if (!totals.integrations) {
+      setView(head(), emptyState('inbox', t('Pas encore de chiffres'), t('Lancez ou importez une intégration : les statistiques se remplissent toutes seules.')));
       return;
     }
     const d = s.duration;
     setView(
       head(),
       statTiles([
-        { label: 'Intégrations', value: num(t.integrations), hint: `${num(t.launched)} lancée${t.launched > 1 ? 's' : ''} ici · ${num(t.imported)} importée${t.imported > 1 ? 's' : ''}` },
-        { label: 'Publiées', value: num(t.published), tone: t.published ? 'ok' : undefined },
-        { label: 'En développement', value: num(t.developing), hint: t.stopped ? `dont ${num(t.stopped)} où Claude s’est arrêté` : null, tone: t.stopped ? 'warn' : undefined },
-        { label: 'Mises à jour demandées', value: num(t.updates), hint: '« Demander à Claude »' },
+        {
+          label: t('Intégrations'),
+          value: num(totals.integrations),
+          hint: `${tn(totals.launched, '{n} lancée ici', '{n} lancées ici', { n: num(totals.launched) })} · ${tn(totals.imported, '{n} importée', '{n} importées', { n: num(totals.imported) })}`,
+        },
+        { label: t('Publiées'), value: num(totals.published), tone: totals.published ? 'ok' : undefined },
+        { label: t('En développement'), value: num(totals.developing), hint: totals.stopped ? t('dont {n} où Claude s’est arrêté', { n: num(totals.stopped) }) : null, tone: totals.stopped ? 'warn' : undefined },
+        { label: t('Mises à jour demandées'), value: num(totals.updates), hint: t('« Demander à Claude »') },
       ]),
       h('section', { class: 'panel panel-wide' },
-        h('h2', {}, 'Lancements et publications, 12 derniers mois'),
+        h('h2', {}, t('Lancements et publications, 12 derniers mois')),
         monthsChart(s.months)),
       h('section', { class: 'panel panel-wide' },
-        h('h2', {}, 'Du lancement à la publication'),
+        h('h2', {}, t('Du lancement à la publication')),
         d.count
           ? [statTiles([
-              { label: 'Durée médiane', value: duration(d.medianHours), hint: `sur ${num(d.count)} intégration${d.count > 1 ? 's' : ''}` },
-              { label: 'Durée moyenne', value: duration(d.meanHours) },
-              { label: 'La plus rapide', value: duration(d.fastestHours) },
-              { label: 'La plus lente', value: duration(d.slowestHours) },
+              { label: t('Durée médiane'), value: duration(d.medianHours), hint: tn(d.count, 'sur {n} intégration', 'sur {n} intégrations', { n: num(d.count) }) },
+              { label: t('Durée moyenne'), value: duration(d.meanHours) },
+              { label: t('La plus rapide'), value: duration(d.fastestHours) },
+              { label: t('La plus lente'), value: duration(d.slowestHours) },
             ]),
             d.approximate
-              ? h('p', { class: 'muted small' }, `Pour ${num(d.approximate)} intégration${d.approximate > 1 ? 's' : ''} publiée${d.approximate > 1 ? 's' : ''} avant la version 0.35, la date de première publication n’était pas notée : c’est celle de la dernière version qui compte.`)
+              ? h('p', { class: 'muted small' }, tn(
+                  d.approximate,
+                  'Pour {n} intégration publiée avant la version 0.35, la date de première publication n’était pas notée : c’est celle de la dernière version qui compte.',
+                  'Pour {n} intégrations publiées avant la version 0.35, la date de première publication n’était pas notée : c’est celle de la dernière version qui compte.',
+                  { n: num(d.approximate) },
+                ))
               : null]
-          : h('p', { class: 'muted' }, 'Aucune intégration lancée ici n’est encore publiée.')),
+          : h('p', { class: 'muted' }, t('Aucune intégration lancée ici n’est encore publiée.'))),
       h('section', { class: 'panel panel-wide' },
-        h('h2', {}, 'Claude et la CI'),
+        h('h2', {}, t('Claude et la CI')),
         statTiles([
-          { label: 'CI verte du premier coup', value: s.ci.rate === null ? '—' : `${num(s.ci.rate)} %`, hint: s.ci.count ? `${num(s.ci.firstTry)} sur ${num(s.ci.count)} publiée${s.ci.count > 1 ? 's' : ''}` : 'aucune publication suivie', tone: s.ci.rate === null ? undefined : s.ci.rate >= 70 ? 'ok' : 'warn' },
-          { label: 'Corrections demandées', value: num(s.ci.fixAsks), hint: 'après une CI en échec' },
-          { label: 'Relances de Claude', value: num(s.claude.resumes), hint: s.claude.perIntegration === null ? null : `${num(s.claude.perIntegration)} par intégration en moyenne` },
-          { label: 'Intégrations relancées', value: num(s.claude.resumed), hint: s.claude.integrations ? `sur ${num(s.claude.integrations)} suivie${s.claude.integrations > 1 ? 's' : ''}` : null },
+          {
+            label: t('CI verte du premier coup'),
+            value: s.ci.rate === null ? '—' : t('{n} %', { n: num(s.ci.rate) }),
+            hint: s.ci.count ? tn(s.ci.count, '{first} sur {n} publiée', '{first} sur {n} publiées', { first: num(s.ci.firstTry), n: num(s.ci.count) }) : t('aucune publication suivie'),
+            tone: s.ci.rate === null ? undefined : s.ci.rate >= 70 ? 'ok' : 'warn',
+          },
+          { label: t('Corrections demandées'), value: num(s.ci.fixAsks), hint: t('après une CI en échec') },
+          { label: t('Relances de Claude'), value: num(s.claude.resumes), hint: s.claude.perIntegration === null ? null : t('{n} par intégration en moyenne', { n: num(s.claude.perIntegration) }) },
+          { label: t('Intégrations relancées'), value: num(s.claude.resumed), hint: s.claude.integrations ? tn(s.claude.integrations, 'sur {n} suivie', 'sur {n} suivies', { n: num(s.claude.integrations) }) : null },
         ]),
-        h('p', { class: 'muted small' }, 'Comptées par la fin automatique du développement : une relance quand Claude s’arrête avant la fin (limite de tours ou d’abonnement), une correction quand la CI de sa pull request échoue.')),
+        h('p', { class: 'muted small' }, t('Comptées par la fin automatique du développement : une relance quand Claude s’arrête avant la fin (limite de tours ou d’abonnement), une correction quand la CI de sa pull request échoue.'))),
       s.people.length > 1
         ? h('section', { class: 'panel panel-wide' },
-            h('h2', {}, 'Par personne'),
+            h('h2', {}, t('Par personne')),
             h('div', { class: 'table-wrap' },
               h('table', { class: 'table table-compact' },
-                h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Personne'), h('th', { scope: 'col' }, 'Lancées'), h('th', { scope: 'col' }, 'Publiées'))),
+                h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('Personne')), h('th', { scope: 'col' }, t('Lancées')), h('th', { scope: 'col' }, t('Publiées')))),
                 h('tbody', {}, s.people.map((p) => h('tr', {}, h('th', { scope: 'row' }, p.username), h('td', {}, num(p.launched)), h('td', {}, num(p.published))))))))
         : null,
     );
