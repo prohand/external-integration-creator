@@ -10,6 +10,7 @@ import { APP_WORKFLOWS } from '../launch/reference.js';
 import { WORKFLOWS, actionsBehind, wantedVersions, withWantedVersions } from '../live/actions.js';
 import { computeStats } from '../stats.js';
 import { ApiError } from '../web.js';
+import { msg, msgn } from '../i18n.js';
 
 export const ACTIONS_BRANCH = 'studio/actions-a-jour';
 const UPDATE_MAX = 10; // repositories per request (the page sends them by packs)
@@ -77,8 +78,8 @@ export function installInsights(app) {
   }
 
   router.get('/api/actions-drift', async ({ query, auth: who }) => {
-    if (!app.githubTokenFor(who.user.id)) throw new ApiError(400, 'Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».');
-    const { value, fetchedAt, stale, error } = await driftCache.get(`drift:${who.user.id}`, () => withSource('actions à jour', () => readDrift(who.user.id)), {
+    if (!app.githubTokenFor(who.user.id)) throw new ApiError(400, msg('Aucun jeton GitHub : collez le vôtre dans « Mon compte », ou un jeton commun dans « Réglages ».'));
+    const { value, fetchedAt, stale, error } = await driftCache.get(`drift:${who.user.id}`, () => withSource(msg('actions à jour'), () => readDrift(who.user.id)), {
       force: query.get('refresh') === '1',
     });
     // The pull request opened from here for each repository (kept on the integration).
@@ -89,7 +90,7 @@ export function installInsights(app) {
         .filter((item) => integrations.has(item.id))
         .map((item) => ({ ...item, pr: integrations.get(item.id).actionsUpdate ?? null })),
       fetchedAt: new Date(fetchedAt).toISOString(),
-      warning: stale ? `Liste de ${new Date(fetchedAt).toLocaleTimeString('fr-FR')} : ${error.message}` : null,
+      warning: stale ? msg('Liste de {time} : {error}', { time: new Date(fetchedAt).toLocaleTimeString('fr-FR'), error: error.message }) : null,
     };
   });
 
@@ -111,11 +112,11 @@ export function installInsights(app) {
       const next = withWantedVersions(current, wanted);
       if (next !== current) changed.push({ path, next, sha: data.sha });
     }
-    if (!changed.length) return { status: 'unchanged', message: 'déjà à jour' };
+    if (!changed.length) return { status: 'unchanged', message: msg('déjà à jour') };
     const changes = actionsBehind(files, wanted);
     const existing = await gh.request('GET', `${repo}/git/ref/heads/${ACTIONS_BRANCH}`, { allow: [404] });
     if (existing.status !== 404) {
-      return { status: 'skipped', message: `la branche ${ACTIONS_BRANCH} existe déjà : fusionnez ou fermez sa pull request d’abord` };
+      return { status: 'skipped', message: msg('la branche {branch} existe déjà : fusionnez ou fermez sa pull request d’abord', { branch: ACTIONS_BRANCH }) };
     }
     const head = await gh.get(`${repo}/git/ref/heads/${encodeURIComponent(base)}`);
     await gh.post(`${repo}/git/refs`, { ref: `refs/heads/${ACTIONS_BRANCH}`, sha: head.object.sha });
@@ -141,19 +142,19 @@ export function installInsights(app) {
     await patchInteg(integ.id, (target) => {
       target.actionsUpdate = update;
     });
-    return { status: 'opened', message: `pull request #${pr.number} ouverte`, pr: update };
+    return { status: 'opened', message: msg('pull request #{number} ouverte', { number: pr.number }), pr: update };
   }
 
   router.post('/api/actions-drift/update', async ({ body, auth: who }) => {
     const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map(String))] : [];
-    if (!ids.length) throw new ApiError(400, 'Aucun dépôt choisi.');
-    if (ids.length > UPDATE_MAX) throw new ApiError(400, `${UPDATE_MAX} dépôts au plus à la fois.`);
+    if (!ids.length) throw new ApiError(400, msg('Aucun dépôt choisi.'));
+    if (ids.length > UPDATE_MAX) throw new ApiError(400, msg('{max} dépôts au plus à la fois.', { max: UPDATE_MAX }));
     const list = ids.map((id) => realInteg(id, { needIssue: false }));
     if (config.dryRun) return { simulated: true, results: [] };
     const wanted = await readWanted(ghFor(who.user.id));
-    if (!wanted.size) throw new ApiError(409, `Aucun workflow lisible dans le dépôt de référence ${referenceName()}.`);
+    if (!wanted.size) throw new ApiError(409, msg('Aucun workflow lisible dans le dépôt de référence {repo}.', { repo: referenceName() }));
     const results = [];
-    await withSource('actions à jour', async () => {
+    await withSource(msg('actions à jour'), async () => {
       for (const integ of list) {
         const line = { id: integ.id, displayName: integ.displayName, repo: `${integ.owner}/${integ.repoName}` };
         try {
@@ -167,7 +168,7 @@ export function installInsights(app) {
     });
     const opened = results.filter((r) => r.status === 'opened');
     if (opened.length && !who.virtual) {
-      await auth.audit(`Actions GitHub à jour : ${opened.length} pull request${opened.length > 1 ? 's' : ''} ouverte${opened.length > 1 ? 's' : ''}`, { actor: who.user.username });
+      await auth.audit(msgn(opened.length, 'Actions GitHub à jour : {n} pull request ouverte', 'Actions GitHub à jour : {n} pull requests ouvertes'), { actor: who.user.username });
     }
     driftCache.clear();
     return { results };

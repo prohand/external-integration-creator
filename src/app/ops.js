@@ -13,6 +13,7 @@ import { claudeTokenEnd, expiryText, expiryView } from '../ops/token-expiry.js';
 import { tokenFingerprint } from '../github-cache.js';
 import { log, registerSecret } from '../log.js';
 import { ApiError } from '../web.js';
+import { msg } from '../i18n.js';
 import { MAX_FIX_REQUESTS } from '../live/autopilot.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
 import { APP_VERSION } from './shared.js';
@@ -51,7 +52,7 @@ export function installOps(app) {
       })
       .catch((err) => {
         log.warn(`Sauvegarde de state.json en échec : ${err.message}`);
-        return alerts.notify('backup', { title: 'Sauvegarde en échec', message: `La sauvegarde automatique de state.json a échoué : ${err.message}` });
+        return alerts.notify('backup', { title: msg('Sauvegarde en échec'), message: msg('La sauvegarde automatique de state.json a échoué : {error}', { error: err.message }) });
       });
 
   // --- « Restaurer » a backup (Réglages → Sauvegardes, administrators) ---------------------
@@ -67,9 +68,9 @@ export function installOps(app) {
    * (launch, publication, batch). The sessions of the people still known stay open.
    */
   async function restoreBackup(name) {
-    if (runner.active.size) throw new ApiError(409, 'Lancement en cours : attendez la fin avant de restaurer.');
-    if (publisher.active.size) throw new ApiError(409, 'Publication en cours : attendez la fin avant de restaurer.');
-    if ((db.state.batches ?? []).some((b) => b.status === 'running')) throw new ApiError(409, 'Lot en cours : attendez la fin avant de restaurer.');
+    if (runner.active.size) throw new ApiError(409, msg('Lancement en cours : attendez la fin avant de restaurer.'));
+    if (publisher.active.size) throw new ApiError(409, msg('Publication en cours : attendez la fin avant de restaurer.'));
+    if ((db.state.batches ?? []).some((b) => b.status === 'running')) throw new ApiError(409, msg('Lot en cours : attendez la fin avant de restaurer.'));
     let restored;
     try {
       restored = await backups.read(name);
@@ -95,7 +96,7 @@ export function installOps(app) {
     '/api/backups/restore',
     async ({ body, auth: who, client }) => {
       const result = await restoreBackup(String(body?.name ?? ''));
-      await auth.audit(`Sauvegarde restaurée (${result.restored})`, { actor: who.user.username, ip: client.ip });
+      await auth.audit(msg('Sauvegarde restaurée ({name})', { name: result.restored }), { actor: who.user.username, ip: client.ip });
       return result;
     },
     { role: 'admin' },
@@ -103,10 +104,10 @@ export function installOps(app) {
 
   // What needs a person on one integration: said once a day at most, until it is over.
   const INTEG_ALERTS = {
-    'claude-stopped': 'Claude s’est arrêté sur une erreur. Ouvrez la page de suivi (« Relancer Claude »).',
-    'claude-limit': 'Limite d’abonnement Claude atteinte : Claude reprendra quand elle sera passée.',
-    'ci-failed': `La CI échoue encore après ${MAX_FIX_REQUESTS} demandes de correction à Claude : à regarder à la main.`,
-    'publish-error': 'La publication de la nouvelle version a échoué. Ouvrez la page de suivi.',
+    'claude-stopped': msg('Claude s’est arrêté sur une erreur. Ouvrez la page de suivi (« Relancer Claude »).'),
+    'claude-limit': msg('Limite d’abonnement Claude atteinte : Claude reprendra quand elle sera passée.'),
+    'ci-failed': msg('La CI échoue encore après {n} demandes de correction à Claude : à regarder à la main.', { n: MAX_FIX_REQUESTS }),
+    'publish-error': msg('La publication de la nouvelle version a échoué. Ouvrez la page de suivi.'),
   };
   async function alertOutcome(integ, outcome) {
     for (const kind of Object.keys(INTEG_ALERTS)) if (kind !== outcome) await alerts.clear(`${kind}:${integ.id}`);
@@ -126,8 +127,8 @@ export function installOps(app) {
     const integ = db.state.integrations.find((i) => i.id === id);
     if (!integ?.release || integ.simulate || !['done', 'warning'].includes(publisher.summary(integ).status)) return 0;
     return push.notify(peopleOf(integ), {
-      title: `${integ.displayName} est publiée`,
-      body: `Version ${integ.release.version} dans le store Gladys.`,
+      title: msg('{name} est publiée', { name: integ.displayName }),
+      body: msg('Version {version} dans le store Gladys.', { version: integ.release.version }),
       url: `#/suivi/${integ.id}`,
       tag: `published:${integ.id}:${integ.release.version}`,
     });
@@ -144,7 +145,7 @@ export function installOps(app) {
     '/api/push/subscribe',
     async ({ body, auth: who, req }) => {
       const subscription = cleanSubscription(body);
-      if (!subscription) throw new ApiError(400, 'Abonnement refusé : ce navigateur n’utilise pas un service de notification connu.');
+      if (!subscription) throw new ApiError(400, msg('Abonnement refusé : ce navigateur n’utilise pas un service de notification connu.'));
       await push.subscribe(who.user.id, subscription, deviceName(req.headers['user-agent']));
       return { ok: true };
     },
@@ -158,9 +159,9 @@ export function installOps(app) {
   router.post(
     '/api/push/test',
     async ({ auth: who }) => {
-      if (!push.subscriptionsOf(who.user.id).length) throw new ApiError(400, 'Aucun appareil abonné : activez d’abord les notifications sur cet appareil.');
-      const delivered = await push.notify([who.user.id], { title: 'External Integration Studio', body: 'Notification d’essai : elles arrivent bien ici.', url: '#/', tag: 'test' });
-      if (!delivered) throw new ApiError(502, 'Notification d’essai non envoyée : le détail est dans les journaux du serveur.');
+      if (!push.subscriptionsOf(who.user.id).length) throw new ApiError(400, msg('Aucun appareil abonné : activez d’abord les notifications sur cet appareil.'));
+      const delivered = await push.notify([who.user.id], { title: 'External Integration Studio', body: msg('Notification d’essai : elles arrivent bien ici.'), url: '#/', tag: 'test' });
+      if (!delivered) throw new ApiError(502, msg('Notification d’essai non envoyée : le détail est dans les journaux du serveur.'));
       return { ok: true, delivered };
     },
     SELF,
@@ -178,9 +179,9 @@ export function installOps(app) {
   /** Every token of the app with its end date: [{ key, kind, owner, to, view }]. */
   async function tokensEnding() {
     const out = [];
-    const people = [{ id: null, name: 'commun', github: db.state.secrets?.githubToken, claudeAt: config.noPassword && db.state.secrets?.claudeToken ? db.state.settings?.claudeTokenAt : null }];
+    const people = [{ id: null, username: null, github: db.state.secrets?.githubToken, claudeAt: config.noPassword && db.state.secrets?.claudeToken ? db.state.settings?.claudeTokenAt : null }];
     for (const u of config.noPassword ? [] : auth.users().filter((x) => !x.disabled)) {
-      people.push({ id: u.id, name: `de ${u.username}`, github: u.githubToken, claudeAt: u.claudeToken ? u.claudeTokenAt : null });
+      people.push({ id: u.id, username: u.username, github: u.githubToken, claudeAt: u.claudeToken ? u.claudeTokenAt : null });
     }
     for (const person of people) {
       const to = person.id ? [...new Set([person.id, ...adminIds()])] : undefined;
@@ -192,10 +193,10 @@ export function installOps(app) {
           await app.ghFor(person.id).request('GET', '/rate_limit').catch(() => {});
         }
         const view = expiryView(tokenExpiresAt(person.github));
-        if (view) out.push({ key: `token-github:${fp}`, kind: 'GitHub', owner: person.name, to, view });
+        if (view) out.push({ key: `token-github:${fp}`, kind: 'GitHub', username: person.username, to, view });
       }
       const claude = expiryView(claudeTokenEnd(person.claudeAt));
-      if (claude) out.push({ key: `token-claude:${person.id ?? 'shared'}`, kind: 'Claude', owner: person.name, to, view: claude });
+      if (claude) out.push({ key: `token-claude:${person.id ?? 'shared'}`, kind: 'Claude', username: person.username, to, view: claude });
     }
     return out;
   }
@@ -208,11 +209,13 @@ export function installOps(app) {
         continue;
       }
       await alerts.notify(token.key, {
-        title: `Jeton ${token.kind} ${token.owner} : ${expiryText(token.view)}`,
+        title: token.username
+          ? msg('Jeton {kind} de {username} : {expiry}', { kind: token.kind, username: token.username, expiry: expiryText(token.view) })
+          : msg('Jeton {kind} commun : {expiry}', { kind: token.kind, expiry: expiryText(token.view) }),
         message:
           token.kind === 'GitHub'
-            ? 'Refaites un jeton sur GitHub (mêmes droits), puis collez-le dans « Mon compte » (ou « Réglages » pour le jeton commun). Sans lui : plus de lancement, de suivi ni de publication.'
-            : 'Un jeton Claude dure un an : générez-en un nouveau (« Mon compte → Claude »), puis « Jeton Claude » dans Mes intégrations pour le mettre sur les dépôts. Sans lui, Claude s’arrête.',
+            ? msg('Refaites un jeton sur GitHub (mêmes droits), puis collez-le dans « Mon compte » (ou « Réglages » pour le jeton commun). Sans lui : plus de lancement, de suivi ni de publication.')
+            : msg('Un jeton Claude dure un an : générez-en un nouveau (« Mon compte → Claude »), puis « Jeton Claude » dans Mes intégrations pour le mettre sur les dépôts. Sans lui, Claude s’arrête.'),
         page: '#/compte',
       }, { to: token.to });
     }
@@ -224,13 +227,20 @@ export function installOps(app) {
       const q = client.token ? client.quota() : null;
       if (!q || q.remaining >= RESERVE_CALLS) continue;
       await alerts.notify(`quota:${tokenFingerprint(client.token)}:${q.resetAt ?? ''}`, {
-        title: 'Quota GitHub presque épuisé',
-        message:
-          `Il reste ${q.remaining} appels${q.limit ? ` sur ${q.limit}` : ''} pour un jeton GitHub : les boucles automatiques attendent` +
-          `${q.resetAt ? ` la remise à zéro de ${new Date(q.resetAt).toLocaleTimeString('fr-FR')}` : ' la remise à zéro'}.`,
+        title: msg('Quota GitHub presque épuisé'),
+        message: quotaMessage(q),
       });
     }
   }
+  /** Whole sentences (translated as they are): with or without the size of the quota and the time of its reset. */
+  function quotaMessage(q) {
+    const vars = { remaining: q.remaining, limit: q.limit, time: q.resetAt ? new Date(q.resetAt).toLocaleTimeString('fr-FR') : '' };
+    if (q.limit && q.resetAt) return msg('Il reste {remaining} appels sur {limit} pour un jeton GitHub : les boucles automatiques attendent la remise à zéro de {time}.', vars);
+    if (q.limit) return msg('Il reste {remaining} appels sur {limit} pour un jeton GitHub : les boucles automatiques attendent la remise à zéro.', vars);
+    if (q.resetAt) return msg('Il reste {remaining} appels pour un jeton GitHub : les boucles automatiques attendent la remise à zéro de {time}.', vars);
+    return msg('Il reste {remaining} appels pour un jeton GitHub : les boucles automatiques attendent la remise à zéro.', vars);
+  }
+
   /** Numbers for /metrics (Prometheus). */
   function metrics() {
     const integrations = db.state.integrations ?? [];
@@ -283,9 +293,14 @@ export function installOps(app) {
   /** « Chrome sur Android », « Safari sur iPhone »… from the User-Agent, to tell the devices apart. */
   function deviceName(agent) {
     const ua = String(agent ?? '');
-    const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Navigateur';
-    const system = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone ou iPad' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
-    return system ? `${browser} sur ${system}` : browser;
+    const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : msg('Navigateur');
+    // One whole text per system (« {browser} sur {system} » would match any text with « sur »).
+    if (/Android/.test(ua)) return msg('{browser} sur Android', { browser });
+    if (/iPhone|iPad/.test(ua)) return msg('{browser} sur iPhone ou iPad', { browser });
+    if (/Windows/.test(ua)) return msg('{browser} sur Windows', { browser });
+    if (/Mac OS X/.test(ua)) return msg('{browser} sur Mac', { browser });
+    if (/Linux/.test(ua)) return msg('{browser} sur Linux', { browser });
+    return browser;
   }
 
   Object.assign(app, { alertOutcome, alertQuotas, alertTokens, alerts, backups, health, metrics, notifyPublished, push, restoreBackup, runBackup, tokenExpiry });

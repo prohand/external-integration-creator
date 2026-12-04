@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { withSource } from '../github.js';
 import { log } from '../log.js';
 import { ApiError } from '../web.js';
+import { msg, msgn } from '../i18n.js';
 
 // Read with GraphQL (own quota), 20 repositories a call: kept 30 minutes, « Actualiser » forces.
 const BRANCHES_TTL_MS = 30 * 60_000;
@@ -126,7 +127,7 @@ export function installBranches(app) {
     if (!total) return null;
     const job = { done: 0, total };
     let saved = Date.now();
-    job.promise = withSource('branches', () =>
+    job.promise = withSource(msg('branches'), () =>
       readMissing(list, force, async (n) => {
         job.done += n;
         if (Date.now() - saved > 30_000) {
@@ -174,10 +175,10 @@ export function installBranches(app) {
   /** The branch of a real integration, never its default branch. */
   function branchOf(params, body) {
     const integ = runner.find(params.id);
-    if (integ.simulate || !integ.repoCreated) throw new ApiError(409, 'Pas de dépôt réel pour cette intégration.');
+    if (integ.simulate || !integ.repoCreated) throw new ApiError(409, msg('Pas de dépôt réel pour cette intégration.'));
     const branch = String(body?.branch ?? '').trim();
-    if (!branch || branch.length > 250) throw new ApiError(400, 'Branche manquante.');
-    if (branch === base(integ)) throw new ApiError(409, `${branch} est la branche principale du dépôt : elle ne se supprime pas.`);
+    if (!branch || branch.length > 250) throw new ApiError(400, msg('Branche manquante.'));
+    if (branch === base(integ)) throw new ApiError(409, msg('{branch} est la branche principale du dépôt : elle ne se supprime pas.', { branch }));
     return { integ, branch };
   }
 
@@ -209,7 +210,7 @@ export function installBranches(app) {
     const integs = new Map();
     for (const item of items) {
       const integ = runner.find(String(item?.id ?? ''));
-      if (integ.simulate || !integ.repoCreated) throw new ApiError(409, `${integ.displayName} : pas de dépôt réel.`);
+      if (integ.simulate || !integ.repoCreated) throw new ApiError(409, msg('{name} : pas de dépôt réel.', { name: integ.displayName }));
       integs.set(integ.id, integ);
     }
     return integs;
@@ -223,7 +224,7 @@ export function installBranches(app) {
    * and the branch tried again; else it is an error. GitHub's hourly limit stops the rest.
    */
   async function deleteItems(items, integs, safeOnly, { onResult = () => {}, pause = null } = {}) {
-    await withSource('branches', () => readMissing([...integs.values()], true));
+    await withSource(msg('branches'), () => readMissing([...integs.values()], true));
     const results = [];
     let stopped = null;
     for (const item of items) {
@@ -235,18 +236,18 @@ export function installBranches(app) {
       const now = fresh?.branches.find((b) => b.name === branch);
       const state = now ? branchState(now) : null;
       if (stopped) Object.assign(result, { outcome: 'not-tried', message: stopped });
-      else if (!branch || branch === base(integ)) Object.assign(result, { outcome: 'refused', message: 'branche principale' });
-      else if (!fresh) Object.assign(result, { outcome: 'refused', message: 'branches du dépôt illisibles pour l’instant' });
-      else if (!now) Object.assign(result, { outcome: 'gone', message: 'déjà supprimée' });
-      else if (state === 'open') Object.assign(result, { outcome: 'refused', message: `pull request #${now.pr.number} ouverte` });
-      else if (safeOnly && !SAFE.includes(state)) Object.assign(result, { outcome: 'refused', message: 'a reçu du travail depuis la lecture : gardée' });
+      else if (!branch || branch === base(integ)) Object.assign(result, { outcome: 'refused', message: msg('branche principale') });
+      else if (!fresh) Object.assign(result, { outcome: 'refused', message: msg('branches du dépôt illisibles pour l’instant') });
+      else if (!now) Object.assign(result, { outcome: 'gone', message: msg('déjà supprimée') });
+      else if (state === 'open') Object.assign(result, { outcome: 'refused', message: msg('pull request #{number} ouverte', { number: now.pr.number }) });
+      else if (safeOnly && !SAFE.includes(state)) Object.assign(result, { outcome: 'refused', message: msg('a reçu du travail depuis la lecture : gardée') });
       else {
         for (let tries = 0; ; tries += 1) {
           try {
-            const { status } = await withSource('branches', () =>
+            const { status } = await withSource(msg('branches'), () =>
               ghFor(integ.launchedBy?.id).request('DELETE', `${repoPath(integ)}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`, { allow: [404, 422] }),
             );
-            Object.assign(result, status === 204 || status === 200 ? { outcome: 'deleted' } : { outcome: 'gone', message: 'déjà supprimée' });
+            Object.assign(result, status === 204 || status === 200 ? { outcome: 'deleted' } : { outcome: 'gone', message: msg('déjà supprimée') });
             break;
           } catch (err) {
             if (pause && err.retryAfter && !err.rateLimit && tries < 5) {
@@ -269,15 +270,15 @@ export function installBranches(app) {
   async function auditDeleted(results, who) {
     const deleted = results.filter((r) => r.outcome === 'deleted');
     if (deleted.length && !who.virtual) {
-      await auth.audit(`${deleted.length} branche${deleted.length > 1 ? 's' : ''} supprimée${deleted.length > 1 ? 's' : ''} : ${deleted.map((r) => `${r.repo}:${r.branch}`).join(', ')}`, { actor: who.user.username });
+      await auth.audit(msgn(deleted.length, '{n} branche supprimée : {branches}', '{n} branches supprimées : {branches}', { branches: deleted.map((r) => `${r.repo}:${r.branch}`).join(', ') }), { actor: who.user.username });
     }
   }
 
   // A few branches at once, the answer when done (DELETE_BATCH_MAX at most).
   router.post('/api/branches/delete', async ({ body, auth: who }) => {
     const items = Array.isArray(body?.items) ? body.items : [];
-    if (!items.length) throw new ApiError(400, 'Aucune branche choisie.');
-    if (items.length > DELETE_BATCH_MAX) throw new ApiError(400, `${DELETE_BATCH_MAX} branches au plus par envoi.`);
+    if (!items.length) throw new ApiError(400, msg('Aucune branche choisie.'));
+    if (items.length > DELETE_BATCH_MAX) throw new ApiError(400, msg('{max} branches au plus par envoi.', { max: DELETE_BATCH_MAX }));
     const integs = integrationsOf(items);
     if (config.dryRun) return { simulated: true, results: items.map((i) => ({ id: i.id, branch: i.branch, outcome: 'simulated' })) };
     const { results, stopped } = await deleteItems(items, integs, body?.safeOnly === true);
@@ -303,10 +304,10 @@ export function installBranches(app) {
   };
 
   router.post('/api/branches/delete-job', async ({ body, auth: who }) => {
-    if (deleteJob && !deleteJob.finishedAt) throw new ApiError(409, 'Une suppression de branches est déjà en cours.');
+    if (deleteJob && !deleteJob.finishedAt) throw new ApiError(409, msg('Une suppression de branches est déjà en cours.'));
     const items = Array.isArray(body?.items) ? body.items : [];
-    if (!items.length) throw new ApiError(400, 'Aucune branche choisie.');
-    if (items.length > DELETE_JOB_MAX) throw new ApiError(400, `${DELETE_JOB_MAX} branches au plus à la fois.`);
+    if (!items.length) throw new ApiError(400, msg('Aucune branche choisie.'));
+    if (items.length > DELETE_JOB_MAX) throw new ApiError(400, msg('{max} branches au plus à la fois.', { max: DELETE_JOB_MAX }));
     const integs = integrationsOf(items);
     if (config.dryRun) return { simulated: true };
     const job = { id: randomUUID(), total: items.length, results: [], waitingUntil: null, stopped: null, startedAt: new Date().toISOString(), finishedAt: null };
@@ -343,7 +344,7 @@ export function installBranches(app) {
   async function cleanClaudeBranches(integ) {
     if (config.dryRun || integ.simulate || !integ.repoCreated) return [];
     try {
-      await withSource('branches', () => readMissing([integ], true));
+      await withSource(msg('branches'), () => readMissing([integ], true));
       const items = (known.get(integ.id)?.value?.branches ?? [])
         .filter((b) => b.name.startsWith('claude/') && SAFE.includes(branchState(b)))
         .map((b) => ({ id: integ.id, branch: b.name }));
@@ -351,7 +352,7 @@ export function installBranches(app) {
       const { results } = await deleteItems(items, new Map([[integ.id, integ]]), true);
       const deleted = results.filter((r) => r.outcome === 'deleted').map((r) => r.branch);
       if (deleted.length) {
-        await auth.audit(`Branches de Claude supprimées après la fusion (${integ.owner}/${integ.repoName}) : ${deleted.join(', ')}`);
+        await auth.audit(msg('Branches de Claude supprimées après la fusion ({repo}) : {branches}', { repo: `${integ.owner}/${integ.repoName}`, branches: deleted.join(', ') }));
       }
       return deleted;
     } catch (err) {
@@ -368,13 +369,13 @@ export function installBranches(app) {
     const gh = ghFor(integ.launchedBy?.id);
     const open = await gh.get(`${repoPath(integ)}/pulls?state=open&head=${encodeURIComponent(`${integ.owner}:${branch}`)}&per_page=1`);
     if (Array.isArray(open) && open.length) {
-      throw new ApiError(409, `La pull request #${open[0].number} de ${branch} est ouverte : fermez-la ou fusionnez-la d’abord.`);
+      throw new ApiError(409, msg('La pull request #{number} de {branch} est ouverte : fermez-la ou fusionnez-la d’abord.', { number: open[0].number, branch }));
     }
     const { status } = await gh.request('DELETE', `${repoPath(integ)}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`, {
       allow: [404, 422],
     });
     forget(integ);
-    if (!who.virtual) await auth.audit(`Branche ${branch} supprimée de ${integ.owner}/${integ.repoName}`, { actor: who.user.username });
+    if (!who.virtual) await auth.audit(msg('Branche {branch} supprimée de {repo}', { branch, repo: `${integ.owner}/${integ.repoName}` }), { actor: who.user.username });
     return { deleted: status !== 404 && status !== 422, alreadyGone: status === 404 || status === 422 };
   });
 }

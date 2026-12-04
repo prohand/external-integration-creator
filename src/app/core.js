@@ -19,6 +19,7 @@ import { loadRepoSettings } from '../settings.js';
 import { DevMonitor } from '../live/monitor.js';
 import { AuthService } from '../auth/service.js';
 import { ApiError, Router } from '../web.js';
+import { msg } from '../i18n.js';
 import { card } from './shared.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
@@ -78,7 +79,7 @@ export function installCore(app) {
       delete s.secrets.claudeToken;
     });
     log.warn('Jeton Claude commun supprimé : chaque personne utilise son propre abonnement (Mon compte → Claude).');
-    await auth.audit('Jeton Claude commun supprimé (chacun utilise son propre abonnement Claude)');
+    await auth.audit(msg('Jeton Claude commun supprimé (chacun utilise son propre abonnement Claude)'));
     return true;
   }
   const github = ghFor(null); // shared token
@@ -130,7 +131,7 @@ export function installCore(app) {
     return {
       fetchedAt: new Date(result.fetchedAt).toISOString(),
       stale: result.stale,
-      warning: result.error ? `Données en cache : ${result.error.message}` : null,
+      warning: result.error ? msg('Données en cache : {error}', { error: result.error.message }) : null,
       counts: b.counts,
       columns,
       hidden: hiddenIdeasOf(who),
@@ -177,7 +178,7 @@ export function installCore(app) {
       return value.login;
     } catch (err) {
       if (knownLogins.has(key)) return knownLogins.get(key);
-      if (strict) throw new ApiError(502, `Compte GitHub du jeton illisible : ${err.message}`);
+      if (strict) throw new ApiError(502, msg('Compte GitHub du jeton illisible : {error}', { error: err.message }));
       return null;
     }
   }
@@ -205,7 +206,7 @@ export function installCore(app) {
               token: () => githubTokenFor(integ.launchedBy?.id),
               timeoutMs: config.httpTimeoutMs,
               dryRun: true,
-              onSimulated: ({ method, path }) => addLine(`Simulation : ${method} ${path}`),
+              onSimulated: ({ method, path }) => addLine(msg('Simulation : {method} {path}', { method, path })),
               ...gladysOnly,
             })
           : ghFor(integ.launchedBy?.id),
@@ -231,15 +232,15 @@ export function installCore(app) {
     context: buildContext,
     steps: PUBLISH_STEPS,
     field: 'publishSteps',
-    label: 'Cette publication',
-    source: 'publications',
+    label: msg('Cette publication'),
+    source: msg('publications'),
   });
   // One view and one SSE stream for both: launch + publication.
   runner.decorate = (view, integ) => ({ ...view, publish: publisher.summary(integ) });
   publisher.onChange = (id) => runner.publish(id);
   // « Relancer » a step of one while the other runs: both would write the same integration.
-  runner.busy = (id) => (publisher.active.has(id) ? 'Publication en cours : attendez la fin.' : null);
-  publisher.busy = (id) => (runner.active.has(id) ? 'Le lancement est encore en cours.' : null);
+  runner.busy = (id) => (publisher.active.has(id) ? msg('Publication en cours : attendez la fin.') : null);
+  publisher.busy = (id) => (runner.active.has(id) ? msg('Le lancement est encore en cours.') : null);
 
   const monitor = new DevMonitor({
     hub,
@@ -251,8 +252,8 @@ export function installCore(app) {
   /** A launched (not simulated) integration with its tracking issue. */
   function realInteg(id, { needIssue = true } = {}) {
     const integ = runner.find(id);
-    if (integ.simulate) throw new ApiError(409, 'Simulation : il n’y a pas de développement réel à suivre.');
-    if (needIssue && !integ.issueNumber) throw new ApiError(409, 'Pas d’issue de suivi pour cette intégration.');
+    if (integ.simulate) throw new ApiError(409, msg('Simulation : il n’y a pas de développement réel à suivre.'));
+    if (needIssue && !integ.issueNumber) throw new ApiError(409, msg('Pas d’issue de suivi pour cette intégration.'));
     return integ;
   }
 
@@ -262,7 +263,7 @@ export function installCore(app) {
    */
   async function postClaudeMessage(integ, text, { on } = {}) {
     const clean = String(text ?? '').trim();
-    if (clean.length < 2 || clean.length > 5000) throw new ApiError(400, 'Message vide ou trop long (5000 caractères au plus).');
+    if (clean.length < 2 || clean.length > 5000) throw new ApiError(400, msg('Message vide ou trop long (5000 caractères au plus).'));
     const body = /^@claude\b/i.test(clean) ? clean : `@claude ${clean}`;
     if (config.dryRun) return { simulated: true, body };
     const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/issues/${on ?? integ.issueNumber}/comments`, { body });
