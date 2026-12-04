@@ -83,7 +83,7 @@ export class ThreadWatcher {
           try {
             await this.check(integ);
           } catch (err) {
-            log.warn(`Suivi des issues et PR de ${integ.owner}/${integ.repoName} : ${err.message}`);
+            log.warn(msg('Suivi des issues et PR de {repo} : {error}', { repo: `${integ.owner}/${integ.repoName}`, error: err.message }));
             if (err.status === 404) await this.save(integ.id, { watchStopped: msg('Dépôt introuvable') });
             continue; // its date is not moved: looked at again from the same point
           }
@@ -129,7 +129,7 @@ export class ThreadWatcher {
         }
         found.set(gh, repos);
       } catch (err) {
-        log.warn(`Recherche des nouvelles issues et pull requests : ${err.message} (lecture dépôt par dépôt)`);
+        log.warn(msg('Recherche des nouvelles issues et pull requests : {error} (lecture dépôt par dépôt)', { error: err.message }));
         found.set(gh, null);
       }
     }
@@ -157,7 +157,11 @@ export class ThreadWatcher {
       for (const item of fresh) {
         await gh.graphql(SUBSCRIBE, { id: item.node_id }); // stops here on error: retried next pass
         upTo = item.number;
-        log.info(`Abonné à ${item.pull_request ? 'la pull request' : 'l’issue'} #${item.number} de ${integ.owner}/${integ.repoName}`);
+        log.info(
+          item.pull_request
+            ? msg('Abonné à la pull request #{number} de {repo}', { number: item.number, repo: `${integ.owner}/${integ.repoName}` })
+            : msg('Abonné à l’issue #{number} de {repo}', { number: item.number, repo: `${integ.owner}/${integ.repoName}` }),
+        );
       }
     } finally {
       // What was subscribed before an error is kept.

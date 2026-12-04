@@ -67,9 +67,10 @@ export function renamePackage(text, newName) {
  * @param {object} integ - { owner, repoName, displayName, description, categories, keywords, spec, claude, maxTurns }
  * @param {object} sources - template file contents, by path (null when missing)
  * @param {string} branch - default branch of the new repository
+ * @param {{ lang?: 'fr' | 'en' }} [options] - lang: language of the texts written on GitHub (CLAUDE.md)
  * @returns {{ files: Record<string,string>, manifest: object }}
  */
-export function buildFiles(integ, sources, branch) {
+export function buildFiles(integ, sources, branch, { lang = 'fr' } = {}) {
   const { owner, repoName } = integ;
   const repoUrl = `https://github.com/${owner}/${repoName}`;
   const files = {};
@@ -110,7 +111,9 @@ export function buildFiles(integ, sources, branch) {
   }
   files['SECURITY.md'] = securityText({ ...integ, repoUrl });
   files['CHANGELOG.md'] = changelogText(sources['CHANGELOG.md'], { ...integ, repoUrl, branch });
-  files['CLAUDE.md'] = claudeMdText(sources['CLAUDE.md'], { ...integ, sdk });
+  // README, SECURITY.md and CHANGELOG.md are written in English whatever the setting;
+  // docs/<lang>.md one per language. CLAUDE.md follows the GitHub language.
+  files['CLAUDE.md'] = claudeMdText(sources['CLAUDE.md'], { ...integ, sdk, lang });
   // Claude draws docs/cover.svg; this script turns it into cover.png.
   files['.github/scripts/cover.mjs'] = coverScriptText();
 

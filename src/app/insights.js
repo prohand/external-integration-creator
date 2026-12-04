@@ -10,7 +10,7 @@ import { APP_WORKFLOWS } from '../launch/reference.js';
 import { WORKFLOWS, actionsBehind, wantedVersions, withWantedVersions } from '../live/actions.js';
 import { computeStats } from '../stats.js';
 import { ApiError } from '../web.js';
-import { msg, msgn } from '../i18n.js';
+import { inLang, msg, msgn } from '../i18n.js';
 
 export const ACTIONS_BRANCH = 'studio/actions-a-jour';
 const UPDATE_MAX = 10; // repositories per request (the page sends them by packs)
@@ -120,23 +120,26 @@ export function installInsights(app) {
     }
     const head = await gh.get(`${repo}/git/ref/heads/${encodeURIComponent(base)}`);
     await gh.post(`${repo}/git/refs`, { ref: `refs/heads/${ACTIONS_BRANCH}`, sha: head.object.sha });
+    const lang = db.state.settings?.githubLang === 'en' ? 'en' : 'fr'; // language of the texts written on GitHub (Réglages)
     const summary = changes.map((c) => `${c.action} ${c.from} → ${c.to}`).join(', ');
     for (const file of changed) {
       await gh.put(`${repo}/contents/${file.path}`, {
-        message: `ci: ${file.path.split('/').pop()}, actions à jour (${summary})`.slice(0, 200),
+        message: inLang(lang, 'ci: {file}, actions à jour ({summary})', { file: file.path.split('/').pop(), summary }).slice(0, 200),
         content: Buffer.from(file.next).toString('base64'),
         sha: file.sha,
         branch: ACTIONS_BRANCH,
       });
     }
     const { data: pr } = await gh.post(`${repo}/pulls`, {
-      title: 'ci: actions GitHub à jour',
+      title: inLang(lang, 'ci: actions GitHub à jour'),
       head: ACTIONS_BRANCH,
       base,
       body:
-        `Versions des actions alignées sur \`${referenceName()}\` :\n\n` +
-        changes.map((c) => `- \`${c.action}\` : ${c.from} → ${c.to} (${c.files.map((f) => f.split('/').pop()).join(', ')})`).join('\n') +
-        '\n\nSeules les versions changent. La CI de cette pull request dit si elles conviennent.',
+        `${inLang(lang, 'Versions des actions alignées sur {reference} :', { reference: `\`${referenceName()}\`` })}\n\n` +
+        changes
+          .map((c) => `- ${inLang(lang, '{action} : {from} → {to} ({files})', { action: `\`${c.action}\``, from: c.from, to: c.to, files: c.files.map((f) => f.split('/').pop()).join(', ') })}`)
+          .join('\n') +
+        `\n\n${inLang(lang, 'Seules les versions changent. La CI de cette pull request dit si elles conviennent.')}`,
     });
     const update = { at: new Date().toISOString(), number: pr.number, url: pr.html_url };
     await patchInteg(integ.id, (target) => {

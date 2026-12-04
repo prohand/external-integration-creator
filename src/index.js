@@ -9,6 +9,7 @@ import { GITHUB_CACHE_SAVE_MS } from './github-cache.js';
 import { BACKUP_CHECK_MS } from './ops/backup.js';
 import { callsLastHour } from './github.js';
 import { log, registerSecret, setLogLang, setLogLevel } from './log.js';
+import { msg } from './i18n.js';
 
 try {
   process.loadEnvFile();
@@ -20,13 +21,13 @@ let config;
 try {
   config = loadConfig();
 } catch (err) {
-  process.stderr.write(`Configuration refusée : ${err.message}\n`);
+  process.stderr.write(`${msg('Configuration refusée : {error}', { error: err.message })}\n`);
   process.exit(1);
 }
 setLogLevel(config.logLevel);
 if (process.env.GITHUB_TOKEN) {
   registerSecret(process.env.GITHUB_TOKEN);
-  log.warn('GITHUB_TOKEN dans .env est ignoré : le jeton GitHub se règle seulement dans la page Réglages. Retirez cette ligne de .env.');
+  log.warn(msg('GITHUB_TOKEN dans .env est ignoré : le jeton GitHub se règle seulement dans la page Réglages. Retirez cette ligne de .env.'));
 }
 registerSecret(config.appPassword);
 
@@ -51,8 +52,11 @@ setInterval(() => {
   const total = calls.reduce((n, c) => n + c.count, 0);
   const free = calls.reduce((n, c) => n + c.free, 0);
   log.info(
-    `Appels GitHub de la dernière heure : ${total} comptés, ${free} gratuits (304) — ` +
-      calls.map((c) => `${c.source} ${c.count}${c.free ? ` (+${c.free})` : ''}`).join(', '),
+    msg('Appels GitHub de la dernière heure : {total} comptés, {free} gratuits (304) — {sources}', {
+      total,
+      free,
+      sources: calls.map((c) => `${c.source} ${c.count}${c.free ? ` (+${c.free})` : ''}`).join(', '),
+    }),
   );
 }, 3600_000).unref();
 // Answers of the conditional GETs saved now and then (and at shutdown): a restart costs no full pass.
@@ -63,12 +67,15 @@ if (config.backupKeep) {
   setInterval(() => app.runBackup(), BACKUP_CHECK_MS).unref();
 }
 // Downloads the community topic in the background: the first name check is then quick.
-app.sources.claims().catch((err) => log.warn(`Sujet du forum non lu : ${err.message}`));
+app.sources.claims().catch((err) => log.warn(msg('Sujet du forum non lu : {error}', { error: err.message })));
 
 app.server.listen(config.port, config.host, () => {
+  const address = `${config.host}:${config.port}${config.basePath || ''}/`;
+  const accounts = config.noPassword ? msg('comptes désactivés : NO_PASSWORD=true') : msg('comptes actifs');
   log.info(
-    `External Integration Studio à l'écoute sur ${config.host}:${config.port}${config.basePath || ''}/` +
-      `${config.dryRun ? ' (mode simulation)' : ''}${config.noPassword ? ' (comptes désactivés : NO_PASSWORD=true)' : ' (comptes actifs)'}`,
+    config.dryRun
+      ? msg("External Integration Studio à l'écoute sur {address} (mode simulation) ({accounts})", { address, accounts })
+      : msg("External Integration Studio à l'écoute sur {address} ({accounts})", { address, accounts }),
   );
   // In Docker, « 0.0.0.0:3000 » above is inside the container: say where the
   // port is published on the host (docker-compose.yml: 127.0.0.1 unless BIND_ADDRESS).
@@ -78,22 +85,22 @@ app.server.listen(config.port, config.host, () => {
 function publishedHint(env) {
   const bind = env.BIND_ADDRESS || '127.0.0.1';
   const port = env.HOST_PORT || '3000';
-  if (bind !== '127.0.0.1' && bind !== 'localhost') return `Port publié par docker compose (d'après .env) : ${bind}:${port}`;
-  return (
-    `Port publié par docker compose (d'après .env) : 127.0.0.1:${port}, donc joignable depuis ce serveur seulement (http://localhost:${port}). ` +
-    'Depuis un autre poste : un reverse proxy, ou BIND_ADDRESS=0.0.0.0 dans .env puis « docker compose up -d ».'
+  if (bind !== '127.0.0.1' && bind !== 'localhost') return msg("Port publié par docker compose (d'après .env) : {bind}:{port}", { bind, port });
+  return msg(
+    "Port publié par docker compose (d'après .env) : 127.0.0.1:{port}, donc joignable depuis ce serveur seulement (http://localhost:{port}). Depuis un autre poste : un reverse proxy, ou BIND_ADDRESS=0.0.0.0 dans .env puis « docker compose up -d ».",
+    { port },
   );
 }
 
 // Read the tracker headers at startup: a format change shows up right away.
 app.sources.tracker().then(
   ({ value }) =>
-    log.info(`Tracker lu : ${value.ideas.length} idées, ${value.integrations.length} intégrations`),
-  (err) => log.error(`Tracker illisible au démarrage : ${err.message}`),
+    log.info(msg('Tracker lu : {ideas} idées, {integrations} intégrations', { ideas: value.ideas.length, integrations: value.integrations.length })),
+  (err) => log.error(msg('Tracker illisible au démarrage : {error}', { error: err.message })),
 );
 
 function shutdown(signal) {
-  log.info(`${signal} reçu, arrêt`);
+  log.info(msg('{signal} reçu, arrêt', { signal }));
   // Exit once the server is closed and the GitHub answers are saved (3 s at most).
   const closed = new Promise((resolve) => app.server.close(resolve));
   app.server.closeAllConnections?.();

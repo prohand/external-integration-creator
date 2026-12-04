@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { Cache } from '../cache.js';
 import { subscriptionOf } from '../claude-subscriptions.js';
 import { withSource } from '../github.js';
-import { msg } from '../i18n.js';
+import { inLang, msg } from '../i18n.js';
 import { log } from '../log.js';
 import { claudeMdWithFeatures, featuresRequestText } from '../launch/texts.js';
 import { MISS_MS, claudeRunsOf } from '../live/dev.js';
@@ -21,6 +21,8 @@ import { ApiError } from '../web.js';
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installFeatures(app) {
   const { alertOutcome, alertQuotas, alertTokens, announceUpdateBatches, config, db, ghFor, groupUpdates, openClaudePr, postClaudeMessage, publisher, realInteg, resolveOwner, router, runner, startPublication } = app;
+  // Language of the texts written on GitHub (Réglages), read when the text is written.
+  const githubLang = () => (db.state.settings?.githubLang === 'en' ? 'en' : 'fr');
 
   // --- scene triggers, scene actions and widgets (« Mes intégrations ») ---
   // Read from each repository's manifest (Claude's open pull request first).
@@ -72,8 +74,8 @@ export function installFeatures(app) {
       if (runner.active.has(integ.id)) continue; // launch running: claude.yml is being written
       let issue = null;
       if (claude && !integ.issueNumber) {
-        issue = await trackingIssue(gh, integ.owner, integ.repoName).catch((err) => {
-          log.warn(`${integ.owner}/${integ.repoName} : issue de suivi non créée (${err.message})`);
+        issue = await trackingIssue(gh, integ.owner, integ.repoName, { lang: githubLang() }).catch((err) => {
+          log.warn(msg('{repo} : issue de suivi non créée ({error})', { repo: `${integ.owner}/${integ.repoName}`, error: err.message }));
           return null;
         });
       }
@@ -85,7 +87,7 @@ export function installFeatures(app) {
         }
       });
       Object.assign(integ, { claude, ...(issue ? { issueNumber: issue.number } : {}) });
-      log.info(`${integ.owner}/${integ.repoName} : ${claude ? 'claude.yml trouvé, Claude activé' : 'plus de claude.yml, Claude désactivé'}`);
+      log.info(claude ? msg('{repo} : claude.yml trouvé, Claude activé', { repo: `${integ.owner}/${integ.repoName}` }) : msg('{repo} : plus de claude.yml, Claude désactivé', { repo: `${integ.owner}/${integ.repoName}` }));
     }
   }
   /** GitHub answers 404 for the repository of `integ`: deleted (or no longer reachable with the token). */
@@ -131,7 +133,7 @@ export function installFeatures(app) {
       await writeFile(tmp, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
       await rename(tmp, featuresFile);
     } catch (err) {
-      log.warn(`Cache de Mes intégrations non enregistré : ${err.message}`);
+      log.warn(msg('Cache de Mes intégrations non enregistré : {error}', { error: err.message }));
     }
   }
 
@@ -180,11 +182,11 @@ export function installFeatures(app) {
       if (Date.now() - saved > 30_000) {
         await saveFeatures();
         saved = Date.now();
-        log.info(`Mes intégrations : ${Math.min(at + READ_PACK, stale.length)} / ${stale.length} dépôts lus`);
+        log.info(msg('Mes intégrations : {done} / {total} dépôts lus', { done: Math.min(at + READ_PACK, stale.length), total: stale.length }));
       }
     }
     await saveFeatures();
-    if (stale.length > READ_PACK) log.info(`Mes intégrations : ${stale.length} dépôts lus en ${Math.round((Date.now() - started) / 1000)} s`);
+    if (stale.length > READ_PACK) log.info(msg('Mes intégrations : {total} dépôts lus en {seconds} s', { total: stale.length, seconds: Math.round((Date.now() - started) / 1000) }));
   }
 
   async function readPack(pack, force) {
@@ -221,7 +223,7 @@ export function installFeatures(app) {
     if (!stale.length) return null;
     const job = { done: 0, total: stale.length };
     job.promise = readAll(stale, force)
-      .catch((err) => log.warn(`Lecture de Mes intégrations interrompue : ${err.message}`))
+      .catch((err) => log.warn(msg('Lecture de Mes intégrations interrompue : {error}', { error: err.message })))
       .finally(() => {
         if (readJob === job) readJob = null;
       });
@@ -286,16 +288,17 @@ export function installFeatures(app) {
     if (!value.missing.length) throw new ApiError(409, msg('Rien ne manque : déclencheurs, actions de scène, widgets et traductions sont déjà là.'));
     if (config.dryRun) return { simulated: true, missing: value.missing };
     const branch = integ.defaultBranch || 'main';
+    const lang = githubLang();
     let claudeMd;
     try {
       const { status, data } = await gh.request('GET', `${repo}/contents/CLAUDE.md?ref=${encodeURIComponent(branch)}`, { allow: [404] });
       const current = status === 404 ? '# CLAUDE.md\n' : Buffer.from(data.content ?? '', 'base64').toString('utf8');
-      const next = claudeMdWithFeatures(current);
+      const next = claudeMdWithFeatures(current, lang);
       if (next === null) {
         claudeMd = msg('CLAUDE.md déjà à jour');
       } else {
         await gh.put(`${repo}/contents/CLAUDE.md`, {
-          message: 'docs(claude): déclencheurs, actions de scène et widgets obligatoires',
+          message: inLang(lang, 'docs(claude): déclencheurs, actions de scène et widgets obligatoires'),
           content: Buffer.from(next).toString('base64'),
           ...(status === 404 ? {} : { sha: data.sha }),
           branch,
@@ -305,7 +308,7 @@ export function installFeatures(app) {
     } catch (err) {
       claudeMd = msg('CLAUDE.md non mis à jour : {error}', { error: err.message });
     }
-    const posted = await postClaudeMessage(integ, featuresRequestText(value.missing));
+    const posted = await postClaudeMessage(integ, featuresRequestText(value.missing, lang));
     const request = { at: new Date().toISOString(), url: posted.url ?? null, missing: value.missing };
     await db.update((s) => {
       const target = s.integrations.find((i) => i.id === integ.id);
@@ -386,7 +389,7 @@ export function installFeatures(app) {
           delete target.featuresQueued;
           target.featuresQueueError = { at: new Date().toISOString(), message: err.message };
         });
-        log.warn(`File « Demander à Claude » (${next.owner}/${next.repoName}) : ${err.message}`);
+        log.warn(msg('File « Demander à Claude » ({repo}) : {error}', { repo: `${next.owner}/${next.repoName}`, error: err.message }));
       }
     }
   }
@@ -412,13 +415,15 @@ export function installFeatures(app) {
 
   async function finishStep(integ, { merge, follow }) {
     let result;
+    const lang = githubLang();
     try {
       result = await finishFeatures(ghFor(integ.launchedBy?.id), integ, {
         merge,
+        lang,
         publishing: publisher.active.has(integ.id),
         actions: {
           openPr: (target, branch) =>
-            openClaudePr(target, { branch }, `${target.displayName} : déclencheurs, actions de scène, widgets et langues`),
+            openClaudePr(target, { branch }, inLang(lang, '{name} : déclencheurs, actions de scène, widgets et langues', { name: target.displayName })),
           askClaude: (target, text, opts) => postClaudeMessage(target, text, opts),
           cleanBranches: (target) => app.cleanClaudeBranches(target),
           startPublication,
@@ -450,7 +455,7 @@ export function installFeatures(app) {
     queueing: null,
     queue() {
       this.queueing ??= withSource(msg('file « Demander à Claude »'), processFeaturesQueue)
-        .catch((err) => log.warn(`File « Demander à Claude » : ${err.message}`))
+        .catch((err) => log.warn(msg('File « Demander à Claude » : {error}', { error: err.message })))
         .finally(() => {
           this.queueing = null;
         });
@@ -479,7 +484,7 @@ export function installFeatures(app) {
         alertTokens().catch(() => {}),
         this.queue(),
         withSource(msg('suivi « Terminer »'), () => this.follow().then(() => announceUpdateBatches()))
-          .catch((err) => log.warn(`Suivi « Terminer » : ${err.message}`)),
+          .catch((err) => log.warn(msg('Suivi « Terminer » : {error}', { error: err.message }))),
       ]).finally(() => {
         this.running = null;
       });

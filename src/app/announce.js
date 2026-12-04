@@ -72,13 +72,13 @@ export function installAnnounce(app) {
     if (!ready.length) return null;
     const who = whoLaunched(integ.launchedBy);
     if (!forumOf(who)) {
-      log.warn('Annonce « sorties » : compte du forum non connecté, à poster depuis « Mes intégrations ».');
+      log.warn(msg('Annonce « sorties » : compte du forum non connecté, à poster depuis « Mes intégrations ».'));
       return null;
     }
     try {
       return await postAnnouncement(who, 'release', ready, releaseBatchMessage(ready));
     } catch (err) {
-      log.warn(`Annonce « sorties » non postée : ${err.message}`);
+      log.warn(msg('Annonce « sorties » non postée : {error}', { error: err.message }));
       return null;
     }
   }
@@ -161,7 +161,7 @@ export function installAnnounce(app) {
         app.notifyPublished(id).catch(() => {}); // « publiée », on the devices subscribed
         return announceReleases(id);
       })
-      .catch((err) => log.warn(`Annonce « sorties » : ${err.message}`));
+      .catch((err) => log.warn(msg('Annonce « sorties » : {error}', { error: err.message })));
 
   /** Every check of a launch, without writing anything: the fields of the new launch. */
 

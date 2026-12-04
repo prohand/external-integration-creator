@@ -6,14 +6,15 @@
 //     server); sent as ntfy's JSON message (title and text in UTF-8);
 //   - json: any webhook taking a JSON POST. The fields `text` and `content`
 //     carry the whole message, so Slack, Mattermost and Discord webhooks work.
-// The same alert (same key) is sent once a day at most.
+// The same alert (same key) is sent once a day at most. Title and message are
+// written in French (msg()), sent in the language of Réglages → Alertes (`lang`).
 // The alert also goes to the phones and browsers subscribed to the notifications
 // (see push.js): those of the people it is for (`to`), the administrators by default.
 // -----------------------------------------------------------------------------
 
 import { USER_AGENT } from '../http.js';
 import { log } from '../log.js';
-import { msg } from '../i18n.js';
+import { msg, translate } from '../i18n.js';
 
 const AGAIN_AFTER_MS = 24 * 3600_000;
 const KEPT_MS = 7 * 24 * 3600_000;
@@ -37,10 +38,12 @@ export class Alerts {
    * @param {object} o
    * @param {import('../db.js').Db} o.db
    * @param {() => { url: string, format: string, token: string }} o.target - '' url = alerts off
+   * @param {() => string} [o.lang] - language of the alerts sent to the address: 'fr' or 'en'
    */
-  constructor({ db, target, timeoutMs = 10_000, push = null }) {
+  constructor({ db, target, lang = () => 'fr', timeoutMs = 10_000, push = null }) {
     this.db = db;
     this.target = target;
+    this.lang = lang;
     // { has(to) -> boolean, send(alert, to, key) -> devices reached }: notifications of the app (PWA).
     this.push = push;
     this.timeoutMs = timeoutMs;
@@ -56,7 +59,8 @@ export class Alerts {
   async send(alert) {
     const { url, format, token } = this.target();
     if (!url) throw new Error(msg('Aucune adresse d’alerte réglée.'));
-    const request = alertRequest(format, url, alert);
+    const lang = this.lang();
+    const request = alertRequest(format, url, { ...alert, title: translate(lang, alert.title), message: translate(lang, alert.message) });
     let response;
     try {
       response = await fetch(request.url, {
@@ -92,7 +96,7 @@ export class Alerts {
         this.sent += 1;
       } catch (err) {
         this.failed += 1;
-        log.warn(`Alerte non envoyée (${alert.title}) : ${err.message}`);
+        log.warn(msg('Alerte non envoyée ({title}) : {error}', { title: alert.title, error: err.message }));
       }
     }
     if (devices && (await this.push.send(alert, to, key).catch(() => 0)) > 0) delivered = true;
@@ -103,7 +107,7 @@ export class Alerts {
         state.alertsSent = { ...Object.fromEntries(kept), [key]: new Date().toISOString() };
       })
       .catch(() => {});
-    log.info(`Alerte envoyée : ${alert.title}`);
+    log.info(msg('Alerte envoyée : {title}', { title: alert.title }));
     return true;
   }
 

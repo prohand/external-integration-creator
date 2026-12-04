@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { open, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { log } from './log.js';
+import { msg } from './i18n.js';
 
 export const GITHUB_CACHE_FILE = 'github-cache.bin';
 const OLD_FILE = 'github-cache.json.gz'; // 0.21.0: one JSON string, too big for the heap
@@ -72,7 +73,7 @@ export class GithubCache {
     try {
       return parseCacheFile(readFileSync(this.file));
     } catch (err) {
-      if (err.code !== 'ENOENT') log.warn(`Réponses GitHub gardées illisibles (${this.file}), ignorées : ${err.message}`);
+      if (err.code !== 'ENOENT') log.warn(msg('Réponses GitHub gardées illisibles ({file}), ignorées : {error}', { file: this.file, error: err.message }));
       return new Map();
     }
   }
@@ -124,7 +125,7 @@ export class GithubCache {
     } catch (err) {
       await handle?.close().catch(() => {});
       for (const [, client] of clients) client.etags.dirty = true;
-      log.warn(`Réponses GitHub non enregistrées : ${err.message}`);
+      log.warn(msg('Réponses GitHub non enregistrées : {error}', { error: err.message }));
       return false;
     }
   }

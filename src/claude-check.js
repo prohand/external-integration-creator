@@ -63,7 +63,7 @@ export class ClaudeTokenTester {
   /** Leftovers of a test stopped by a restart. */
   async cleanup() {
     await rm(this.root, { recursive: true, force: true, maxRetries: 3 }).catch((err) =>
-      log.warn(`Dossier ${this.root} non supprimé : ${err.message}`),
+      log.warn(msg('Dossier {dir} non supprimé : {error}', { dir: this.root, error: err.message })),
     );
   }
 
@@ -120,7 +120,7 @@ export class ClaudeTokenTester {
   async run(job) {
     await job.ready;
     if (job.state !== 'installing') return; // cancelled meanwhile: stop() deletes the folder
-    log.info(`Test du jeton Claude : téléchargement de Claude Code pour ${job.username}`);
+    log.info(msg('Test du jeton Claude : téléchargement de Claude Code pour {username}', { username: job.username }));
     const install = this.steps.install(job.dir);
     const installed = await this.runCommand(job, install.file, install.args, childEnv(job.dir));
     if (job.state !== 'installing') return;
@@ -152,7 +152,7 @@ export class ClaudeTokenTester {
           ? msg('Le jeton fonctionne : Claude a répondu « {answer} ».', vars)
           : msg('Le jeton fonctionne : Claude a répondu.', vars);
       this.stop(job, 'done', null, said);
-      log.info(`Jeton Claude testé avec succès (${job.username}, ${job.target})`);
+      log.info(msg('Jeton Claude testé avec succès ({username}, {target})', { username: job.username, target: job.target }));
       return;
     }
     const why = data ? explain(data.result || data.subtype) : explain(tail(result.output)) || msg('Claude Code s’est arrêté (code {code}).', { code: result.code });
@@ -189,7 +189,7 @@ export class ClaudeTokenTester {
 
   fail(job, message) {
     if (this.active() !== job) return;
-    log.warn(`Test du jeton Claude en échec (${job.username}) : ${redact(message)}`);
+    log.warn(msg('Test du jeton Claude en échec ({username}) : {error}', { username: job.username, error: redact(message) }));
     this.stop(job, 'error', message);
   }
 
@@ -211,7 +211,7 @@ export class ClaudeTokenTester {
     job.removed = Promise.resolve(job.ready)
       .catch(() => {})
       .then(() => rm(job.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
-      .catch((err) => log.warn(`Dossier ${job.dir} non supprimé : ${err.message}`));
+      .catch((err) => log.warn(msg('Dossier {dir} non supprimé : {error}', { dir: job.dir, error: err.message })));
   }
 
   /** Server shutdown: nothing left behind. */

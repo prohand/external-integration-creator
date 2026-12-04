@@ -5,7 +5,7 @@
 // not usable in scenes or dashboards.
 // -----------------------------------------------------------------------------
 
-import { msg } from '../i18n.js';
+import { inLang, msg } from '../i18n.js';
 import { FEATURE_SECTIONS } from '../launch/texts.js';
 import { MISS_MS, claudeRunsOf, claudeStop, pullsPath } from './dev.js';
 
@@ -202,8 +202,9 @@ export function featuresPending(integ) {
  * @param {boolean} o.merge - merge the pull request when its CI is green
  * @param {boolean} o.publishing - a publication is running
  * @param {object} o.actions - { openPr(integ, branch), askClaude(integ, text, { on }), startPublication(integ), cleanBranches(integ) }
+ * @param {'fr'|'en'} [o.lang] - language of the messages to Claude (Réglages → « Langue des textes publiés sur GitHub »)
  */
-export async function finishFeatures(gh, integ, { merge, publishing, actions }) {
+export async function finishFeatures(gh, integ, { merge, publishing, actions, lang = 'fr' }) {
   const since = integ.featuresRequest?.at;
   // Memory of this request only (a new request starts again: resumes, CI fixes…).
   const kept = integ.featuresFinish ?? {};
@@ -233,7 +234,10 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
     const open = await claudeWork(gh, integ).catch(() => null);
     await actions.askClaude(
       integ,
-      'Reprends le travail là où tu t’es arrêté. Termine ce qui manque (déclencheurs, actions de scène, widgets, traductions), relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.',
+      inLang(
+        lang,
+        'Reprends le travail là où tu t’es arrêté. Termine ce qui manque (déclencheurs, actions de scène, widgets, traductions), relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.',
+      ),
       open?.kind === 'pr' ? { on: open.pr.number } : undefined,
     );
     return done('claude-resumed', { resumedRun: run.id, resumes: resumes + 1 });
@@ -272,7 +276,8 @@ export async function finishFeatures(gh, integ, { merge, publishing, actions }) 
     if (memo.fixAskedFor === sha) return done('ci-failed');
     await actions.askClaude(
       integ,
-      `La CI échoue sur la pull request #${work.pr.number} (${ci.html_url}). Corrige le problème sur la même branche, relance npm test, npm run lint et npm run format:check, puis pousse.`,
+      `${inLang(lang, 'La CI échoue sur la pull request #{number} ({url}).', { number: work.pr.number, url: ci.html_url })} ` +
+        inLang(lang, 'Corrige le problème sur la même branche, relance npm test, npm run lint et npm run format:check, puis pousse.'),
       { on: work.pr.number }, // on the pull request: the fix goes on its branch, not a new one
     );
     return done('fix-asked', { fixAskedFor: sha });

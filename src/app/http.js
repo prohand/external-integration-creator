@@ -37,7 +37,7 @@ export function installHttp(app) {
     // DNS rebinding guard: a page of another site that resolves to this
     // server must not be able to call the API as same-origin.
     if (!isHostAllowed(req.headers.host, config.allowedHosts)) {
-      log.warn('Nom d’hôte refusé', { host: String(req.headers.host ?? '').slice(0, 100), ip: client.ip });
+      log.warn(msg('Nom d’hôte refusé'), { host: String(req.headers.host ?? '').slice(0, 100), ip: client.ip });
       return send(req, res, 421, {
         error: msg('Nom d’hôte « {host} » non autorisé : ajoutez-le à ALLOWED_HOSTS dans .env.', { host: hostName(req.headers.host) }),
       });
@@ -98,7 +98,7 @@ export function installHttp(app) {
         // GitHub, the forum… are (written for the person, they say what to do).
         const internal = !(err instanceof ApiError) && (err instanceof TypeError || err instanceof ReferenceError || err instanceof SyntaxError || err instanceof RangeError || /^E[A-Z]+$/.test(String(err.code ?? '')));
         const status = err instanceof ApiError ? err.status : internal ? 500 : 502;
-        if (!(err instanceof ApiError)) log.error(`${req.method} ${path} a échoué`, { error: err.message });
+        if (!(err instanceof ApiError)) log.error(msg('{method} {path} a échoué', { method: req.method, path }), { error: err.message });
         const message = internal ? msg('Erreur interne de l’appli : le détail est dans les journaux du serveur.') : err.message;
         if (!res.headersSent) send(req, res, status, { error: message, details: internal ? undefined : err.details });
         else res.end();
@@ -114,7 +114,7 @@ export function installHttp(app) {
 
   const server = createServer((req, res) => {
     handle(req, res).catch((err) => {
-      log.error('Erreur inattendue', { error: err.message });
+      log.error(msg('Erreur inattendue'), { error: err.message });
       if (!res.headersSent) send(req, res, 500, { error: msg('Erreur interne') });
     });
   });

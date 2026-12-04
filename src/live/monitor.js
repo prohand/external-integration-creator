@@ -110,7 +110,7 @@ export class DevMonitor {
         }
       }
     } catch (err) {
-      log.warn(`Suivi du développement ${id} : ${err.message}`);
+      log.warn(msg('Suivi du développement {id} : {error}', { id, error: err.message }));
       this.hub.publish(devChannel(id), 'dev-error', { message: err.message, at: new Date().toISOString() });
       return this.last.get(id)?.snap ?? null;
     }

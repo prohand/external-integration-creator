@@ -718,7 +718,9 @@ L'interface existe en **français** et en **anglais**.
 - Par défaut : la langue du navigateur (français si le navigateur est en français, sinon anglais).
 - Le bouton **EN** / **FR** (en bas du menu sur ordinateur, en haut à droite sur téléphone et sur la page de connexion) change de langue. Le choix est gardé dans ce navigateur.
 - Les messages du serveur (erreurs, étapes du lancement, journaux, notes, résultats) sont traduits à l'affichage, y compris ceux déjà enregistrés. Les notifications push arrivent dans la langue de la page au moment où elles ont été activées sur l'appareil.
-- Restent en français : les textes publiés sur GitHub et sur le forum (issues, annonces « Je prends »…), les journaux du serveur (`docker compose logs`) et les alertes envoyées à l'extérieur.
+- **Réglages → Nouveaux dépôts → Langue des textes publiés sur GitHub** (français par défaut) : README, CLAUDE.md, issue de suivi, pull requests, commits et messages à Claude. La documentation garde ses 4 langues (`docs/fr.md`, `en.md`, `de.md`, `es.md`). Un dépôt lancé dans une langue reste reconnu si on change de langue ensuite.
+- **Réglages → Alertes → Langue des journaux et des alertes** (français par défaut) : journaux du serveur (`docker compose logs`) et alertes envoyées hors de l'appli. Les toutes premières lignes du démarrage restent en français (écrites avant la lecture des réglages).
+- Les annonces du forum restent **toujours en français** : le tracker de la communauté repère les réservations grâce à « Je prends ».
 
 ## Mode simulation
 

@@ -177,7 +177,7 @@ export function installSettings(app) {
     async () => {
       if (!alerts.enabled) throw new ApiError(400, msg('Aucune adresse d’alerte réglée : enregistrez-la d’abord.'));
       try {
-        await alerts.send({ title: 'External Integration Studio', message: 'Alerte d’essai : les alertes arrivent bien ici.' });
+        await alerts.send({ title: 'External Integration Studio', message: msg('Alerte d’essai : les alertes arrivent bien ici.') });
       } catch (err) {
         throw new ApiError(502, msg('Alerte d’essai non envoyée : {error}.', { error: err.message }));
       }

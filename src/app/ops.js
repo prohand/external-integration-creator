@@ -40,6 +40,7 @@ export function installOps(app) {
       format: db.state.settings?.alertFormat ?? DEFAULT_SETTINGS.alertFormat,
       token: db.state.secrets?.alertToken || '',
     }),
+    lang: () => db.state.settings?.serverLang ?? DEFAULT_SETTINGS.serverLang, // Réglages → Alertes
   });
   const backups = new Backups({ dataDir: config.dataDir, keep: config.backupKeep });
   /** Today's backup of state.json, when not done yet (called at start, then every hour). */
@@ -47,11 +48,11 @@ export function installOps(app) {
     health
       .track('sauvegarde', () => backups.run())
       .then((name) => {
-        if (name) log.info(`Sauvegarde écrite : ${name}`);
+        if (name) log.info(msg('Sauvegarde écrite : {name}', { name }));
         return alerts.clear('backup');
       })
       .catch((err) => {
-        log.warn(`Sauvegarde de state.json en échec : ${err.message}`);
+        log.warn(msg('Sauvegarde de state.json en échec : {error}', { error: err.message }));
         return alerts.notify('backup', { title: msg('Sauvegarde en échec'), message: msg('La sauvegarde automatique de state.json a échoué : {error}', { error: err.message }) });
       });
 
@@ -89,7 +90,7 @@ export function installOps(app) {
     // What was read with the state of before is forgotten (tokens, accounts, lists).
     app.forgetGithub();
     for (const cache of [app.cache, app.shortCache, app.featuresCache, app.importCache, app.threadsCache]) cache?.clear();
-    log.warn(`state.json restauré depuis ${name}${safety ? ` (état d’avant : backups/${safety})` : ''}`);
+    log.warn(safety ? msg('state.json restauré depuis {name} (état d’avant : backups/{safety})', { name, safety }) : msg('state.json restauré depuis {name}', { name }));
     return { ok: true, restored: name, safety, integrations: db.state.integrations.length };
   }
   router.post(

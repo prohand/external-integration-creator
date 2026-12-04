@@ -78,7 +78,7 @@ export function installCore(app) {
     await db.update((s) => {
       delete s.secrets.claudeToken;
     });
-    log.warn('Jeton Claude commun supprimé : chaque personne utilise son propre abonnement (Mon compte → Claude).');
+    log.warn(msg('Jeton Claude commun supprimé : chaque personne utilise son propre abonnement (Mon compte → Claude).'));
     await auth.audit(msg('Jeton Claude commun supprimé (chacun utilise son propre abonnement Claude)'));
     return true;
   }

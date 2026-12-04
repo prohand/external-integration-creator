@@ -18,6 +18,8 @@ import { msg } from '../i18n.js';
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installImport(app) {
   const { claudeSource, claudeTokenFor, config, db, ghFor, githubSource, githubTokenFor, patchInteg, postClaudeMessage, realInteg, resolveOwner, router, runner } = app;
+  // Language of the texts written on GitHub (Réglages), read when the text is written.
+  const githubLang = () => (db.state.settings?.githubLang === 'en' ? 'en' : 'fr');
 
   // --- « Importer des dépôts existants »: Gladys integrations not launched from this app ---
   const IMPORT_BATCH = 50;
@@ -96,7 +98,7 @@ export function installImport(app) {
     // A second message while Claude works would start a second run on the same subscription.
     const [lastRun] = await claudeRunsOf(gh, integ).catch(() => []);
     if (lastRun && lastRun.status !== 'completed') throw new ApiError(409, msg('Claude travaille déjà sur ce dépôt : attendez la fin.'));
-    const posted = await postClaudeMessage(integ, threadAskText(data.pull_request ? 'pr' : 'issue'), { on: number });
+    const posted = await postClaudeMessage(integ, threadAskText(data.pull_request ? 'pr' : 'issue', githubLang()), { on: number });
     if (posted.simulated) return { simulated: true };
     const at = new Date().toISOString();
     await patchInteg(integ.id, (target) => {
@@ -176,7 +178,7 @@ export function installImport(app) {
           continue;
         }
         try {
-          const fields = await importFields(gh, owner, repoName, { known: knownFiles.get(full) });
+          const fields = await importFields(gh, owner, repoName, { known: knownFiles.get(full), lang: githubLang() });
           // Claude's secret: only when asked (the repository may use someone else's subscription).
           const secretSaved = Boolean(fields.claude && body?.claudeSecret && token);
           if (secretSaved) {

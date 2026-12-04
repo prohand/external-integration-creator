@@ -157,12 +157,12 @@ export class AuthService {
 
   audit(action, { actor, target, ip, ok = true } = {}) {
     const entry = { at: nowIso(), action, actor: actor ?? null, target: target ?? null, ip: ip ?? null, ok };
-    (ok ? log.info : log.warn)(`Compte : ${action}`, { actor: entry.actor, target: entry.target, ip: entry.ip });
+    (ok ? log.info : log.warn)(msg('Compte : {action}', { action }), { actor: entry.actor, target: entry.target, ip: entry.ip });
     return this.db
       .update((s) => {
         s.audit = [entry, ...(s.audit ?? [])].slice(0, AUDIT_MAX);
       })
-      .catch((err) => log.error(`Journal non écrit : ${err.message}`));
+      .catch((err) => log.error(msg('Journal non écrit : {error}', { error: err.message })));
   }
 
   // --- first start --------------------------------------------------------------
@@ -182,7 +182,7 @@ export class AuthService {
     if (this.users().length) {
       await this.adoptLegacyForum();
       if (this.config.appPassword) {
-        log.info('APP_PASSWORD n’est plus utilisé (des comptes existent déjà) : vous pouvez le retirer de .env.');
+        log.info(msg('APP_PASSWORD n’est plus utilisé (des comptes existent déjà) : vous pouvez le retirer de .env.'));
       }
       return;
     }
@@ -196,19 +196,20 @@ export class AuthService {
         );
         await this.adoptLegacyForum();
         log.info(
-          `Compte administrateur « ${this.config.appUser} » créé avec APP_PASSWORD. ` +
-            'Connectez-vous, puis retirez APP_PASSWORD de .env.',
+          msg('Compte administrateur « {username} » créé avec APP_PASSWORD. Connectez-vous, puis retirez APP_PASSWORD de .env.', {
+            username: this.config.appUser,
+          }),
         );
         return;
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
         // A refused APP_USER / APP_PASSWORD must not stop the app: setup code instead.
-        log.warn(`APP_USER / APP_PASSWORD refusés (${err.message}) : code d’installation à la place.`);
+        log.warn(msg('APP_USER / APP_PASSWORD refusés ({error}) : code d’installation à la place.', { error: err.message }));
       }
     }
     this.setupCode = `${randomCode(4)}-${randomCode(4)}-${randomCode(4)}`.toUpperCase();
     log.warn(
-      `Première installation : ouvrez l’appli et entrez ce code pour créer le compte administrateur : ${this.setupCode}`,
+      msg('Première installation : ouvrez l’appli et entrez ce code pour créer le compte administrateur : {code}', { code: this.setupCode }),
     );
   }
 
@@ -229,7 +230,7 @@ export class AuthService {
       delete s.secrets.forumPending;
       if (s.settings) delete s.settings.forumUsername;
     });
-    log.info(`Compte du forum de l’appli rattaché à ${admin.username} (il est maintenant personnel).`);
+    log.info(msg('Compte du forum de l’appli rattaché à {username} (il est maintenant personnel).', { username: admin.username }));
   }
 
   needsSetup() {

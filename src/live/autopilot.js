@@ -15,7 +15,7 @@
 // -----------------------------------------------------------------------------
 
 import { withSource } from '../github.js';
-import { msg } from '../i18n.js';
+import { inLang, msg } from '../i18n.js';
 import { log } from '../log.js';
 import { claudeRunsOf, devSnapshot, ensureBranchCi } from './dev.js';
 import { dependabotRepos } from './inbox.js';
@@ -99,7 +99,7 @@ export class AutoPilot {
             if (integ.autopilot?.last?.outcome === 'error') await this.clearError(integ.id);
           }
         } catch (err) {
-          log.warn(`Fin du développement automatique (${integ.owner}/${integ.repoName}) : ${err.message}`);
+          log.warn(msg('Fin du développement automatique ({repo}) : {error}', { repo: `${integ.owner}/${integ.repoName}`, error: err.message }));
           await this.note(integ.id, { outcome: 'error', message: err.message }).catch(() => {});
         }
       }
@@ -129,7 +129,7 @@ export class AutoPilot {
     if (snap.pr?.state === 'merged') {
       if (pilot.publishedFor === snap.pr.number) return 'already-published';
       await this.save(integ.id, { ...pilot, publishedFor: snap.pr.number });
-      log.info(`${repo} : pull request #${snap.pr.number} fusionnée, publication automatique`);
+      log.info(msg('{repo} : pull request #{number} fusionnée, publication automatique', { repo, number: snap.pr.number }));
       await this.actions.startPublication(integ);
       await this.actions.cleanBranches?.(integ);
       return 'publish';
@@ -139,7 +139,7 @@ export class AutoPilot {
       // for a maintainer's approval): opened here once Claude has finished.
       if (snap.claudeRun?.status === 'completed' && snap.claudeRun.conclusion === 'success' && !snap.pr && snap.branch && snap.commits?.length) {
         await this.actions.openPr(integ, snap);
-        log.info(`${repo} : pull request de Claude ouverte automatiquement`);
+        log.info(msg('{repo} : pull request de Claude ouverte automatiquement', { repo }));
         return 'pr-opened';
       }
       return 'wait-merge';
@@ -157,26 +157,32 @@ export class AutoPilot {
         if ((pilot.limitResetAt ?? null) !== (stop.resetAt ?? null)) await this.save(integ.id, { ...pilot, limitResetAt: stop.resetAt ?? null });
         return 'claude-limit';
       }
-      const why =
+      const lang = this.githubLang();
+      const whyIn = (l) =>
         stop.reason === 'max-turns'
-          ? `la dernière exécution a atteint la limite de ${stop.turns} tours`
-          : 'la limite de l’abonnement est passée';
+          ? inLang(l, 'la dernière exécution a atteint la limite de {turns} tours', { turns: stop.turns })
+          : inLang(l, 'la limite de l’abonnement est passée');
+      const why = whyIn('fr'); // the log stays in French
       // On the open pull request when there is one: Claude goes on with its branch
       // (on the issue, claude-code-action would start a new branch).
       await this.actions.askClaude(
         integ,
-        `Reprends le travail là où tu t’es arrêté (${why}). Termine les points restants de la check-list, relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.`,
+        inLang(
+          lang,
+          'Reprends le travail là où tu t’es arrêté ({why}). Termine les points restants de la check-list, relance npm test, npm run lint et npm run format:check, puis pousse sur la même branche.',
+          { why: whyIn(lang) },
+        ),
         snap.pr?.state === 'open' ? { on: snap.pr.number } : undefined,
       );
       await this.save(integ.id, { ...pilot, resumedRun: snap.claudeRun.id, resumes: resumes + 1 });
-      log.info(`${repo} : Claude relancé automatiquement (${why}, ${resumes + 1}/${MAX_RESUMES})`);
+      log.info(msg('{repo} : Claude relancé automatiquement ({why}, {n}/{max})', { repo, why, n: resumes + 1, max: MAX_RESUMES }));
       return 'claude-resumed';
     }
 
     // Claude's branch without a pull request: open it.
     if (!snap.pr && snap.branch && snap.commits?.length) {
       await this.actions.openPr(integ, snap);
-      log.info(`${repo} : pull request de Claude ouverte automatiquement`);
+      log.info(msg('{repo} : pull request de Claude ouverte automatiquement', { repo }));
       return 'pr-opened';
     }
     if (snap.pr?.state !== 'open' || snap.pr.draft) return 'nothing';
@@ -193,7 +199,7 @@ export class AutoPilot {
         commit_title: `${snap.pr.title} (#${snap.pr.number})`,
       });
       await this.save(integ.id, { ...pilot, mergedAt: new Date().toISOString(), publishedFor: snap.pr.number });
-      log.info(`${repo} : CI verte, pull request #${snap.pr.number} fusionnée automatiquement, publication`);
+      log.info(msg('{repo} : CI verte, pull request #{number} fusionnée automatiquement, publication', { repo, number: snap.pr.number }));
       await this.actions.startPublication(integ);
       await this.actions.cleanBranches?.(integ);
       return 'merged';
@@ -202,15 +208,17 @@ export class AutoPilot {
     // Failed CI: Claude is asked to fix it, once per commit, a few times at most.
     const asks = pilot.fixAsks ?? 0;
     if (pilot.fixAskedFor === snap.ci.headSha || asks >= MAX_FIX_REQUESTS) return 'ci-failed';
-    const failures = (snap.ci.failures ?? []).map((f) => `${f.job}${f.step ? ` → ${f.step}` : ''}`).join(' ; ');
+    const lang = this.githubLang();
+    const failures = (snap.ci.failures ?? []).map((f) => `${f.job}${f.step ? ` → ${f.step}` : ''}`).join(lang === 'en' ? '; ' : ' ; ');
+    const where = { number: snap.pr.number, url: snap.ci.url ?? inLang(lang, 'voir les Actions'), failures };
     await this.actions.askClaude(
       integ,
-      `La CI échoue sur la pull request #${snap.pr.number} (${snap.ci.url ?? 'voir les Actions'})${failures ? ` : ${failures}` : ''}. ` +
-        'Corrige le problème sur la même branche, relance npm test, npm run lint et npm run format:check, puis pousse.',
+      `${failures ? inLang(lang, 'La CI échoue sur la pull request #{number} ({url}) : {failures}.', where) : inLang(lang, 'La CI échoue sur la pull request #{number} ({url}).', where)} ` +
+        inLang(lang, 'Corrige le problème sur la même branche, relance npm test, npm run lint et npm run format:check, puis pousse.'),
       { on: snap.pr.number }, // on the pull request: the fix goes on its branch, not a new one
     );
     await this.save(integ.id, { ...pilot, fixAskedFor: snap.ci.headSha, fixAsks: asks + 1 });
-    log.info(`${repo} : CI en échec, correction demandée à Claude (${asks + 1}/${MAX_FIX_REQUESTS})`);
+    log.info(msg('{repo} : CI en échec, correction demandée à Claude ({n}/{max})', { repo, n: asks + 1, max: MAX_FIX_REQUESTS }));
     return 'fix-asked';
   }
 
@@ -238,7 +246,7 @@ export class AutoPilot {
         }
         found.set(gh, repos);
       } catch (err) {
-        log.warn(`Recherche des pull requests Dependabot : ${err.message} (lecture dépôt par dépôt)`);
+        log.warn(msg('Recherche des pull requests Dependabot : {error} (lecture dépôt par dépôt)', { error: err.message }));
         found.set(gh, null);
       }
     }
@@ -257,13 +265,18 @@ export class AutoPilot {
       try {
         await gh.put(`${repo}/pulls/${pr.number}/merge`, { merge_method: 'squash', commit_title: `${pr.title} (#${pr.number})` });
         merged.push(pr.number);
-        log.info(`${integ.owner}/${integ.repoName} : pull request Dependabot #${pr.number} fusionnée (« ${pr.title} »)`);
+        log.info(msg('{repo} : pull request Dependabot #{number} fusionnée (« {title} »)', { repo: `${integ.owner}/${integ.repoName}`, number: pr.number, title: pr.title }));
       } catch (err) {
         // Conflict after another merge: Dependabot rebases it, the next pass merges it.
-        log.warn(`${integ.owner}/${integ.repoName} : pull request Dependabot #${pr.number} non fusionnée (${err.message})`);
+        log.warn(msg('{repo} : pull request Dependabot #{number} non fusionnée ({error})', { repo: `${integ.owner}/${integ.repoName}`, number: pr.number, error: err.message }));
       }
     }
     return merged;
+  }
+
+  /** Language of the texts written on GitHub (Réglages → « Langue des textes publiés sur GitHub »): 'fr' or 'en'. */
+  githubLang() {
+    return this.db.state?.settings?.githubLang === 'en' ? 'en' : 'fr';
   }
 
   /** Last pass, shown in the Développement tab: { at, outcome, message? }. */

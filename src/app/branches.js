@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { withSource } from '../github.js';
 import { log } from '../log.js';
 import { ApiError } from '../web.js';
-import { msg, msgn } from '../i18n.js';
+import { inLang, msg, msgn } from '../i18n.js';
 
 // Read with GraphQL (own quota), 20 repositories a call: kept 30 minutes, « Actualiser » forces.
 const BRANCHES_TTL_MS = 30 * 60_000;
@@ -69,7 +69,7 @@ export function installBranches(app) {
       await writeFile(tmp, JSON.stringify({ version: 1, entries: [...known].map(([id, { at, value, readAt }]) => [id, at, value, readAt ?? at]) }), { mode: 0o600 });
       await rename(tmp, branchesFile);
     } catch (err) {
-      log.warn(`Cache des branches non enregistré : ${err.message}`);
+      log.warn(msg('Cache des branches non enregistré : {error}', { error: err.message }));
     }
   }
 
@@ -137,7 +137,7 @@ export function installBranches(app) {
       }),
     )
       .then(() => saveBranches())
-      .catch((err) => log.warn(`Lecture des branches interrompue : ${err.message}`))
+      .catch((err) => log.warn(msg('Lecture des branches interrompue : {error}', { error: err.message })))
       .finally(() => {
         if (branchRead === job) branchRead = null;
       });
@@ -188,12 +188,13 @@ export function installBranches(app) {
   router.post('/api/launches/:id/branches/pr', async ({ params, body }) => {
     const { integ, branch } = branchOf(params, body);
     if (config.dryRun) return { simulated: true };
-    const title = branch.startsWith('claude/') ? `${integ.displayName} : travail de Claude (${branch})` : branch;
+    const lang = db.state.settings?.githubLang === 'en' ? 'en' : 'fr'; // language of the texts written on GitHub (Réglages)
+    const title = branch.startsWith('claude/') ? inLang(lang, '{name} : travail de Claude ({branch})', { name: integ.displayName, branch }) : branch;
     const { data } = await ghFor(integ.launchedBy?.id).post(`${repoPath(integ)}/pulls`, {
       title,
       head: branch,
       base: base(integ),
-      body: `Branche \`${branch}\` restée sans pull request.\n\nPull request ouverte par External Integration Studio.`,
+      body: `${inLang(lang, 'Branche {branch} restée sans pull request.', { branch: `\`${branch}\`` })}\n\n${inLang(lang, 'Pull request ouverte par External Integration Studio.')}`,
     });
     forget(integ);
     return { number: data.number, url: data.html_url };
@@ -324,7 +325,7 @@ export function installBranches(app) {
       })
       .catch((err) => {
         job.stopped = err.message;
-        log.warn(`Suppression de branches interrompue : ${err.message}`);
+        log.warn(msg('Suppression de branches interrompue : {error}', { error: err.message }));
       })
       .finally(() => {
         job.waitingUntil = null;
@@ -356,7 +357,7 @@ export function installBranches(app) {
       }
       return deleted;
     } catch (err) {
-      log.warn(`Nettoyage des branches de ${integ.owner}/${integ.repoName} : ${err.message}`);
+      log.warn(msg('Nettoyage des branches de {repo} : {error}', { repo: `${integ.owner}/${integ.repoName}`, error: err.message }));
       return [];
     }
   }

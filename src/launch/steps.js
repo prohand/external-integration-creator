@@ -11,12 +11,15 @@
 import { sealSecret } from '../crypto.js';
 import { checkName } from './checks.js';
 import { SOURCE_FILES, buildFiles, dockerImage } from './files.js';
-import { issueBody, issueTitle } from './texts.js';
+import { isTrackingIssueTitle, issueBody, issueTitle } from './texts.js';
 import { DEFAULT_SETTINGS, parseLogins, parseTopics } from '../settings.js';
 import { mergeSettings, readReference } from './reference.js';
-import { msg } from '../i18n.js';
+import { inLang, msg } from '../i18n.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Language of the texts written on GitHub (Réglages → « Langue des textes publiés sur GitHub »). */
+const githubLang = (ctx) => (ctx.settings?.githubLang === 'en' ? 'en' : 'fr');
 
 /** The message, after « Simulation : » in simulation mode. */
 const sim = (ctx, message) => (ctx.dryRun ? msg('Simulation : {message}', { message }) : message);
@@ -279,7 +282,7 @@ async function stepCustomize(ctx) {
   const refFiles = reference?.files ?? {};
   const CI = '.github/workflows/ci.yml';
   if (refFiles[CI]) sources[CI] = refFiles[CI];
-  const { files } = buildFiles(integ, sources, branch);
+  const { files } = buildFiles(integ, sources, branch, { lang: githubLang(ctx) });
   for (const [path, content] of Object.entries(refFiles)) {
     if (!(path in files)) files[path] = content;
   }
@@ -498,9 +501,21 @@ function collaboratorsMessage(dryRun, { invited, already, failed, permission }) 
   return msg('Échec : {failed} (droit : {permission}).', vars);
 }
 
+/** Description of a label: those of config/repo-settings.json in `lang`, the others as written. */
+function labelDescription(lang, text) {
+  const known = {
+    'Travail confié à Claude': inLang(lang, 'Travail confié à Claude'),
+    'Développement en cours': inLang(lang, 'Développement en cours'),
+    'Prêt pour le store Gladys': inLang(lang, 'Prêt pour le store Gladys'),
+  };
+  return Object.hasOwn(known, text) ? known[text] : text;
+}
+
 async function stepLabels(ctx) {
   const { settings, source } = await effective(ctx);
-  const labels = settings.labels ?? [];
+  const lang = githubLang(ctx);
+  // Names stay as they are (the app finds its labels by name); descriptions in the GitHub language.
+  const labels = (settings.labels ?? []).map((l) => ({ ...l, ...(l.description ? { description: labelDescription(lang, l.description) } : {}) }));
   for (const label of labels) {
     const { status } = await ctx.gh.post(`${repoPath(ctx.integ)}/labels`, label, { allow: [422] });
     if (status === 422) {
@@ -563,11 +578,12 @@ async function stepTrackingIssue(ctx) {
     if (status === 200) return { message: msg('Issue déjà créée : #{number}', { number: integ.issueNumber }) };
   }
   const claude = Boolean(integ.claude && ctx.secrets.claudeToken);
+  const lang = githubLang(ctx);
   // Retry after a timeout or a restart: the issue may have been created all the same
   // (and @claude already called). Taken back instead of posting a second one.
   if (!ctx.dryRun) {
     const list = await gh.get(`${repoPath(integ)}/issues?state=all&sort=created&direction=asc&per_page=100`);
-    const same = (Array.isArray(list) ? list : []).find((i) => !i.pull_request && i.title === issueTitle(integ.displayName));
+    const same = (Array.isArray(list) ? list : []).find((i) => !i.pull_request && isTrackingIssueTitle(i.title, integ.displayName));
     if (same) {
       integ.issueNumber = same.number;
       integ.links = { ...integ.links, issue: same.html_url };
@@ -578,8 +594,8 @@ async function stepTrackingIssue(ctx) {
   const { data } = await gh.post(
     `${repoPath(integ)}/issues`,
     {
-      title: issueTitle(integ.displayName),
-      body: issueBody({ ...integ, claude }),
+      title: issueTitle(integ.displayName, lang),
+      body: issueBody({ ...integ, claude, lang }),
       labels,
     },
     { simulate: () => ({ number: 1, html_url: `${repoUrl(integ)}/issues/1` }) },

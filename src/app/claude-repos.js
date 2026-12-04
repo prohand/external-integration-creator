@@ -14,7 +14,7 @@ import { withSource } from '../github.js';
 import { actionVersions, claudeWorkflow } from '../launch/texts.js';
 import { CLAUDE_WORKFLOW, trackingIssue } from '../live/import.js';
 import { ApiError } from '../web.js';
-import { msg } from '../i18n.js';
+import { inLang, msg } from '../i18n.js';
 
 const MAX_IDS = 100;
 const SECRET = 'CLAUDE_CODE_OAUTH_TOKEN';
@@ -137,6 +137,7 @@ export function installClaudeRepos(app) {
     const token = myToken(who);
     if (config.dryRun) return { simulated: true, results: [] };
     const options = app.claudeOptions();
+    const lang = db.state.settings?.githubLang === 'en' ? 'en' : 'fr'; // language of the texts written on GitHub (Réglages)
     const done = await withSource(msg('brancher Claude'), () =>
       eachRepo(list, async (gh, integ) => {
         if (integ.claude) return { status: 'skipped', message: msg('Claude déjà branché (claude.yml présent)') };
@@ -152,7 +153,7 @@ export function installClaudeRepos(app) {
           const ciText = ci.status === 404 ? '' : Buffer.from(ci.data?.content ?? '', 'base64').toString('utf8');
           const yml = claudeWorkflow({ ...actionVersions(ciText), maxTurns: options.maxTurns, model: options.claudeModel, effort: options.claudeEffort });
           await gh.put(`${repo}/contents/${CLAUDE_WORKFLOW}`, {
-            message: 'ci(claude): Claude Code répond à @claude dans les issues et les pull requests',
+            message: inLang(lang, 'ci(claude): Claude Code répond à @claude dans les issues et les pull requests'),
             content: Buffer.from(yml).toString('base64'),
             branch,
           });
@@ -166,7 +167,7 @@ export function installClaudeRepos(app) {
         // Where « Demander à Claude » writes (found again, or created without @claude: nothing starts).
         let issue = null;
         if (!integ.issueNumber) {
-          issue = await trackingIssue(gh, integ.owner, integ.repoName);
+          issue = await trackingIssue(gh, integ.owner, integ.repoName, { lang });
         }
         await patch(integ.id, {
           claude: true,

@@ -149,11 +149,17 @@ export class Runner {
     this.publish(id);
   }
 
+  /** Log line, one whole sentence per runner (« {label} {id} » could not be matched back in English: the label has spaces). */
+  #interrupted(id) {
+    if (this.field === 'publishSteps') return msg('Cette publication {id} interrompu', { id });
+    return msg('Ce lancement {id} interrompu', { id });
+  }
+
   /** Runs every step not run yet, starting at index `from` (always run). */
   start(id, from = 0) {
     if (this.active.has(id)) throw new ApiError(409, msg('{label} est déjà en cours.', { label: this.label }));
     const promise = this.run(id, from)
-      .catch((err) => log.error(`${this.label} ${id} interrompu`, { error: err.message }))
+      .catch((err) => log.error(this.#interrupted(id), { error: err.message }))
       .finally(() => {
         this.active.delete(id);
         this.publish(id);

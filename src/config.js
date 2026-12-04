@@ -4,6 +4,7 @@
 // -----------------------------------------------------------------------------
 
 import { MIN_PASSWORD_LENGTH } from './auth/crypto.js';
+import { msg } from './i18n.js';
 
 const DEFAULTS = {
   PORT: '3000',
@@ -64,7 +65,7 @@ function wholeNumber(name, value) {
 
 function metricsToken(value) {
   const token = String(value ?? '').trim();
-  if (token && (token.length < 16 || /\s/.test(token))) throw new ConfigError('METRICS_TOKEN est trop court : 16 caractères minimum, sans espace.');
+  if (token && (token.length < 16 || /\s/.test(token))) throw new ConfigError(msg('METRICS_TOKEN est trop court : 16 caractères minimum, sans espace.'));
   return token;
 }
 
@@ -155,9 +156,9 @@ function parsePublicUrl(value) {
   try {
     url = new URL(text);
   } catch {
-    throw new ConfigError(`PUBLIC_URL invalide : "${text}" (ex. https://creator.mondomaine.fr)`);
+    throw new ConfigError(msg('PUBLIC_URL invalide : "{url}" (ex. https://creator.mondomaine.fr)', { url: text }));
   }
-  if (!['http:', 'https:'].includes(url.protocol)) throw new ConfigError('PUBLIC_URL doit commencer par https://');
+  if (!['http:', 'https:'].includes(url.protocol)) throw new ConfigError(msg('PUBLIC_URL doit commencer par https://'));
   return url.origin;
 }
 
@@ -169,6 +170,6 @@ function parsePublicUrl(value) {
  */
 export function checkAccess(config) {
   if (config.appPassword && config.appPassword.length < MIN_PASSWORD_LENGTH) {
-    throw new ConfigError(`APP_PASSWORD est trop court : ${MIN_PASSWORD_LENGTH} caractères minimum.`);
+    throw new ConfigError(msg('APP_PASSWORD est trop court : {min} caractères minimum.', { min: MIN_PASSWORD_LENGTH }));
   }
 }

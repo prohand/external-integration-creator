@@ -157,7 +157,7 @@ export class ClaudeTokenGenerator {
   /** Leftovers of a generation stopped by a restart. */
   async cleanup() {
     await rm(this.root, { recursive: true, force: true, maxRetries: 3 }).catch((err) =>
-      log.warn(`Dossier ${this.root} non supprimé : ${err.message}`),
+      log.warn(msg('Dossier {dir} non supprimé : {error}', { dir: this.root, error: err.message })),
     );
   }
 
@@ -218,7 +218,7 @@ export class ClaudeTokenGenerator {
       await rm(job.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
       return;
     }
-    log.info(`Jeton Claude : téléchargement de Claude Code pour ${job.username}`);
+    log.info(msg('Jeton Claude : téléchargement de Claude Code pour {username}', { username: job.username }));
     const install = this.steps.install(job.dir);
     await this.runInstall(job, install.file, install.args);
     if (job.state !== 'installing') return;
@@ -354,7 +354,7 @@ export class ClaudeTokenGenerator {
     try {
       await this.onToken(job, token);
       this.stop(job, 'done');
-      log.info(`Jeton Claude généré pour ${job.username}`);
+      log.info(msg('Jeton Claude généré pour {username}', { username: job.username }));
     } catch (err) {
       this.stop(job, 'error', msg('Jeton reçu mais non enregistré : {error}', { error: err.message }));
     }
@@ -362,7 +362,7 @@ export class ClaudeTokenGenerator {
 
   fail(job, message) {
     if (this.active() !== job && job.state !== 'saving') return;
-    log.warn(`Jeton Claude : échec de la génération (${job.username}) : ${redact(message)}`);
+    log.warn(msg('Jeton Claude : échec de la génération ({username}) : {error}', { username: job.username, error: redact(message) }));
     this.stop(job, 'error', message);
   }
 
@@ -383,7 +383,7 @@ export class ClaudeTokenGenerator {
     }
     job.child = null;
     job.removed = rm(job.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((err) =>
-      log.warn(`Dossier ${job.dir} non supprimé : ${err.message}`),
+      log.warn(msg('Dossier {dir} non supprimé : {error}', { dir: job.dir, error: err.message })),
     );
   }
 

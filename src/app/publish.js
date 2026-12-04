@@ -7,7 +7,7 @@
 import { updateClaudeArgs } from '../launch/texts.js';
 import { loadRepoSettings } from '../settings.js';
 import { ApiError } from '../web.js';
-import { msg } from '../i18n.js';
+import { inLang, msg } from '../i18n.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installPublish(app) {
@@ -52,6 +52,13 @@ export function installPublish(app) {
     async () => {
       if (config.dryRun) throw new ApiError(409, msg('Mode simulation (DRY_RUN) : rien n’est modifié sur GitHub.'));
       const options = claudeOptions();
+      // Commit message in the language of the texts written on GitHub (Réglages).
+      const lang = db.state.settings?.githubLang === 'en' ? 'en' : 'fr';
+      const commitMessage = [
+        inLang(lang, 'chore(claude): {n} tours', { n: options.maxTurns }),
+        options.claudeModel ? inLang(lang, ', modèle {model}', { model: options.claudeModel }) : '',
+        options.claudeEffort ? `, effort ${options.claudeEffort}` : '',
+      ].join('');
       const path = '.github/workflows/claude.yml';
       const results = [];
       for (const integ of db.read().integrations.filter((i) => !i.simulate && i.repoCreated && i.claude)) {
@@ -83,7 +90,7 @@ export function installPublish(app) {
             continue;
           }
           await gh.put(`/repos/${repo}/contents/${path}`, {
-            message: `chore(claude): ${options.maxTurns} tours${options.claudeModel ? `, modèle ${options.claudeModel}` : ''}${options.claudeEffort ? `, effort ${options.claudeEffort}` : ''}`,
+            message: commitMessage,
             content: Buffer.from(next).toString('base64'),
             sha: data.sha,
             branch,

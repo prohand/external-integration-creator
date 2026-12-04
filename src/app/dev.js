@@ -5,12 +5,14 @@
 // -----------------------------------------------------------------------------
 
 import { devChannel } from '../live/monitor.js';
-import { msg } from '../i18n.js';
+import { inLang, msg, translate } from '../i18n.js';
 import { ApiError } from '../web.js';
 
 /** @param {object} app - what the parts share (see ../app.js) */
 export function installDev(app) {
   const { auth, config, db, ghFor, hub, monitor, postClaudeMessage, realInteg, router, runner } = app;
+  // Language of the texts written on GitHub (Réglages), read when the text is written.
+  const githubLang = () => (db.state.settings?.githubLang === 'en' ? 'en' : 'fr');
 
   // --- live development follow-up ---
   router.get('/api/launches/:id/dev', ({ params }) => monitor.latest(runner.find(params.id).id));
@@ -21,6 +23,7 @@ export function installDev(app) {
     hub.open(req, res, devChannel(id), last ? [{ event: 'dev', data: last }] : [], { allowed: () => Boolean(auth.authenticate(req, { touch: false })) });
   });
 
+  // The person's own text: sent as typed, whatever the language of the settings.
   router.post('/api/launches/:id/dev/message', ({ params, body }) =>
     postClaudeMessage(realInteg(params.id), body?.text),
   );
@@ -30,9 +33,13 @@ export function installDev(app) {
     const integ = realInteg(params.id);
     const snap = await monitor.latest(integ.id);
     const tests = snap?.alerts?.find((a) => a.kind === 'tests');
+    const lang = githubLang();
     const text = tests
-      ? `La CI échoue sur ta branche (${tests.url}) : ${tests.message} Corrige le problème, relance npm test, npm run lint et npm run format:check, puis pousse.`
-      : 'Reprends le travail là où tu t’es arrêté (la dernière exécution s’est arrêtée avant la fin).';
+      ? inLang(lang, 'La CI échoue sur ta branche ({url}) : {message} Corrige le problème, relance npm test, npm run lint et npm run format:check, puis pousse.', {
+          url: tests.url,
+          message: translate(lang, tests.message), // the alert of the follow-up page (French text of the server)
+        })
+      : inLang(lang, 'Reprends le travail là où tu t’es arrêté (la dernière exécution s’est arrêtée avant la fin).');
     const sent = await postClaudeMessage(integ, text);
     // « Claude arrêté » in « Mes intégrations » goes away at once (not at the next pass of the automatic end).
     if (!sent.simulated) {
@@ -59,12 +66,12 @@ export function installDev(app) {
   });
 
   /** Pull request of Claude's branch, opened with the launcher's token (its CI then runs). */
-  async function openClaudePr(integ, snap, title = `${integ.displayName} : première version`) {
+  async function openClaudePr(integ, snap, title = inLang(githubLang(), '{name} : première version', { name: integ.displayName })) {
     const { data } = await ghFor(integ.launchedBy?.id).post(`/repos/${integ.owner}/${integ.repoName}/pulls`, {
       title,
       head: snap.branch,
       base: integ.defaultBranch || 'main',
-      body: `${integ.issueNumber ? `Closes #${integ.issueNumber}\n\n` : ''}Pull request ouverte par External Integration Studio.`,
+      body: `${integ.issueNumber ? `Closes #${integ.issueNumber}\n\n` : ''}${inLang(githubLang(), 'Pull request ouverte par External Integration Studio.')}`,
     });
     monitor.soon(integ.id, 1000);
     return { url: data.html_url, number: data.number };

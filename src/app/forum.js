@@ -98,7 +98,7 @@ export function installForum(app) {
     const forum = forumOf(who);
     if (forum) {
       await revokeUserApiKey(config, { key: forum.key, clientId: forum.clientId }).catch((err) =>
-        log.warn(`Révocation de la clé du forum impossible : ${err.message}`),
+        log.warn(msg('Révocation de la clé du forum impossible : {error}', { error: err.message })),
       );
     }
     await saveForum(who, { forum: null, pending: null });

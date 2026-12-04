@@ -8,13 +8,24 @@
 
 import { MANIFEST } from './features.js';
 import { isGladysRepoName } from '../github.js';
-import { msg } from '../i18n.js';
+import { inLang, msg } from '../i18n.js';
 
 // Security rule: only repositories named gladys-… are looked at. GitHub lists
 // return every repository: the others are dropped at once, never shown nor read.
 export const MAX_PAGES = 30; // 3000 repositories (beyond: `truncated`)
 const PARALLEL = 8; // manifests read at the same time
 export const IMPORT_ISSUE_TITLE = 'Suivi External Integration Studio';
+// Its title when the texts written on GitHub are in English (Réglages). Both are
+// recognised: a repository imported before (French) or after (English), whatever
+// the setting is now.
+export const IMPORT_ISSUE_TITLE_EN = 'External Integration Studio tracking';
+const IMPORT_ISSUE_TITLES = new Set([IMPORT_ISSUE_TITLE, IMPORT_ISSUE_TITLE_EN]);
+
+/** Title of the tracking issue created at the import, in `lang` ('fr' or 'en'). */
+export const importIssueTitle = (lang) => (lang === 'en' ? IMPORT_ISSUE_TITLE_EN : IMPORT_ISSUE_TITLE);
+
+/** Is `title` the one of a tracking issue created at the import (in French or in English)? */
+export const isImportIssueTitle = (title) => IMPORT_ISSUE_TITLES.has(String(title ?? '').trim());
 export const CLAUDE_WORKFLOW = '.github/workflows/claude.yml';
 
 /** Name of the manifest: a string, or the French / English text. */
@@ -252,9 +263,11 @@ const TRACKING_PAGES = 10;
  * Tracking issue of the requests to Claude in a repository not launched from the
  * app: the one already there, else a new one (created without @claude: nothing
  * starts). { number, url }, or null when there is none and `createIssue` is false.
+ * `lang`: language of the issue created (Réglages → « Langue des textes publiés sur GitHub »);
+ * the one already there is found whatever its language.
  * @param {import('../github.js').GitHub} gh
  */
-export async function trackingIssue(gh, owner, repoName, { createIssue = true } = {}) {
+export async function trackingIssue(gh, owner, repoName, { createIssue = true, lang = 'fr' } = {}) {
   const repoPath = `/repos/${owner}/${repoName}`;
   // Every page (issues and pull requests mixed, oldest first: the tracking issue is
   // among the first ones). A list that cannot be read is never taken for « none »:
@@ -264,7 +277,7 @@ export async function trackingIssue(gh, owner, repoName, { createIssue = true } 
     for (let page = 1; page <= TRACKING_PAGES && !found; page += 1) {
       const issues = await gh.get(`${repoPath}/issues?state=all&sort=created&direction=asc&per_page=100&page=${page}`);
       const list = Array.isArray(issues) ? issues : [];
-      found = list.find((i) => !i.pull_request && i.title === IMPORT_ISSUE_TITLE) ?? null;
+      found = list.find((i) => !i.pull_request && isImportIssueTitle(i.title)) ?? null;
       if (list.length < 100) break;
     }
   } catch (err) {
@@ -279,10 +292,10 @@ export async function trackingIssue(gh, owner, repoName, { createIssue = true } 
   if (found) return { number: found.number, url: found.html_url };
   if (!createIssue) return null;
   const { data } = await gh.post(`${repoPath}/issues`, {
-    title: IMPORT_ISSUE_TITLE,
+    title: importIssueTitle(lang),
     body:
-      'Issue de suivi des demandes à Claude envoyées depuis External Integration Studio ' +
-      '(déclencheurs, actions de scène, widgets, traductions…).\n\n---\n_Créée à l’import du dépôt dans External Integration Studio._\n',
+      inLang(lang, 'Issue de suivi des demandes à Claude envoyées depuis External Integration Studio (déclencheurs, actions de scène, widgets, traductions…).') +
+      `\n\n---\n_${inLang(lang, 'Créée à l’import du dépôt dans External Integration Studio.')}_\n`,
   });
   return { number: data.number, url: data.html_url };
 }
@@ -294,9 +307,10 @@ export async function trackingIssue(gh, owner, repoName, { createIssue = true } 
  * for the requests to Claude (created without @claude: nothing starts).
  * `known`: { manifest, claudeYml } already read on the default branch with the
  * other repositories of the batch (text, or null when absent): not read again.
+ * `lang`: language of the tracking issue if it is created (see trackingIssue).
  * @param {import('../github.js').GitHub} gh
  */
-export async function importFields(gh, owner, repoName, { createIssue = true, known = {} } = {}) {
+export async function importFields(gh, owner, repoName, { createIssue = true, known = {}, lang = 'fr' } = {}) {
   const repoPath = `/repos/${owner}/${repoName}`;
   const repo = await gh.get(repoPath);
   const branch = repo.default_branch || 'main';
@@ -317,7 +331,7 @@ export async function importFields(gh, owner, repoName, { createIssue = true, kn
       : null;
   const claudeYml = known.claudeYml !== undefined ? known.claudeYml : await gh.readFile(owner, repoName, CLAUDE_WORKFLOW, branch);
   const claude = claudeYml !== null;
-  const issue = claude ? await trackingIssue(gh, owner, repoName, { createIssue }) : null;
+  const issue = claude ? await trackingIssue(gh, owner, repoName, { createIssue, lang }) : null;
   const description = manifest.description && typeof manifest.description === 'object' ? manifest.description : {};
   return {
     owner,

@@ -11,7 +11,7 @@
 
 import { createCipheriv, createECDH, createPrivateKey, generateKeyPairSync, hkdfSync, randomBytes, sign } from 'node:crypto';
 import { log } from '../log.js';
-import { translate } from '../i18n.js';
+import { msg, translate } from '../i18n.js';
 
 const b64 = (buffer) => Buffer.from(buffer).toString('base64url');
 const unb64 = (text) => Buffer.from(String(text ?? ''), 'base64url');
@@ -214,7 +214,7 @@ export class Push {
         }
       } catch (err) {
         this.failed += 1;
-        log.warn(`Notification non envoyée (${title}) : ${err.message}`);
+        log.warn(msg('Notification non envoyée ({title}) : {error}', { title, error: err.message }));
       }
     }
     return delivered;
