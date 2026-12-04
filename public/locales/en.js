@@ -6,11 +6,13 @@
 // -----------------------------------------------------------------------------
 
 import core from './en/core.js';
+import auth from './en/auth.js';
 import dashboard from './en/dashboard.js';
 import mine from './en/mine.js';
 
 export default {
   ...core,
+  ...auth,
   ...dashboard,
   ...mine,
 };
